@@ -7,6 +7,8 @@ import tw.edu.fcu.campus.common.Db;
 import tw.edu.fcu.campus.config.DbInit;
 import tw.edu.fcu.campus.config.DemoClock;
 import tw.edu.fcu.campus.llm.ExtractService;
+import tw.edu.fcu.campus.notify.ApnsSender;
+import tw.edu.fcu.campus.notify.MailChannel;
 import tw.edu.fcu.campus.profile.SkillProfileService;
 
 import java.util.List;
@@ -21,9 +23,11 @@ public class UserController {
     private final ExtractService extract;
     private final PeopleService people;
     private final DemoClock clock;
+    private final MailChannel mail;
+    private final ApnsSender apns;
 
-    public UserController(UserService users, Db db, DbInit dbInit, ExtractService extract, PeopleService people, DemoClock clock) {
-        this.users = users; this.db = db; this.dbInit = dbInit; this.extract = extract; this.people = people; this.clock = clock;
+    public UserController(UserService users, Db db, DbInit dbInit, ExtractService extract, PeopleService people, DemoClock clock, MailChannel mail, ApnsSender apns) {
+        this.users = users; this.db = db; this.dbInit = dbInit; this.extract = extract; this.people = people; this.clock = clock; this.mail = mail; this.apns = apns;
     }
 
     // ----- 公開 -----
@@ -47,6 +51,9 @@ public class UserController {
                 // 伺服器的現在時間：畫面上的「還有幾小時」「今天、昨天」用它算，不用瀏覽器的時間（示範模式的日期是固定的，Demo 時還會快轉）
                 Map.entry("now", clock.instant().toString()),
                 Map.entry("demoDate", clock.pinnedDate() == null ? "" : clock.pinnedDate().toString()),   // 示範基準日；空字串表示用真實日期
+                Map.entry("mailEnabled", mail.enabled()),                             // 這台伺服器有沒有設定寄信、推播：帳號設定的「通知」用來說明通知會送到哪裡
+                Map.entry("mailMessageGapMinutes", mail.messageGapMinutes()),
+                Map.entry("pushEnabled", apns.configured()),
                 Map.entry("certificateCatalog", db.list("""
                         SELECT c.id, c.name, c.issuer, c.score, c.note,
                                (SELECT string_agg(s.name, '、' ORDER BY s.name) FROM certificate_catalog_skills cs JOIN skills s ON s.id = cs.skill_id WHERE cs.catalog_id = c.id) skills

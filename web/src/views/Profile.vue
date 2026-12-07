@@ -32,7 +32,7 @@
         </div>
         <div class="switchrow">
           <div><b>公開證照、作品與得獎的名稱</b>
-            <div class="sub small">預設不公開：別人只看得到你的技能階級與「已驗證／修課成績／自述」。開啟後，履歷會多一區列出名稱、日期與是否已驗證；證明連結、成績與分數一律不公開。</div></div>
+            <div class="sub small">預設公開：登入的同學在你的履歷上看得到證照與作品的名稱、發證單位、日期，得獎的比賽、等級、名次、日期，以及相關技能與是否已驗證。關閉後，別人只看得到你的技能階級與「已驗證／修課成績／自述」。不論開或關，證明連結、成績與分數一律不公開。</div></div>
           <button id="sw-records" type="button" class="switch" role="switch" :aria-checked="!!p.showRecords" aria-label="公開證照、作品與得獎的名稱" :disabled="busy" @click="toggle('showRecords')"></button>
         </div>
       </section>

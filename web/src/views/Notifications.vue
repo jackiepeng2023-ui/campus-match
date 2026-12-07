@@ -9,6 +9,7 @@
       <nav class="hub-side" aria-label="通知類別">
         <button v-for="c in cats" :key="c.key" type="button" :class="{ on: cat === c.key }" :aria-pressed="cat === c.key" @click="cat = c.key">
           <span>{{ c.label }}</span><span v-if="c.count" class="badge" style="border-color:#fff">{{ c.count }}</span></button>
+        <router-link v-if="student" to="/account?tab=settings">通知設定 ›</router-link>
       </nav>
 
       <section class="hub-main">
@@ -68,10 +69,12 @@ import { onEvent } from '../realtime'
 import Squirrel from '../components/Squirrel.vue'
 
 const router = useRouter()
+const student = store.user.role !== 'ADMIN'
 const items = ref([]), unread = ref(0), loaded = ref(false), busy = ref(false), cat = ref('all'), myTeams = ref([])
 const GROUP = {
   INVITE: 'eng', APPLY: 'eng', REMINDER: 'eng', ACCEPTED: 'eng', DECLINED: 'eng', WITHDRAWN: 'eng', EXPIRED: 'eng', FULL: 'eng',
-  FORMED: 'team', CASE_CANCELLED: 'team', CASE_EXPIRED: 'team', MEMBER_LEFT: 'team', MEMBER_REMOVED: 'team', REG_REMINDER: 'team', REVIEW: 'team',
+  FORMED: 'team', CASE_CANCELLED: 'team', CASE_EXPIRED: 'team', MEMBER_JOINED: 'team', MEMBER_LEFT: 'team', MEMBER_REMOVED: 'team',
+  REGISTERED: 'team', REG_REMINDER: 'team', REVIEW: 'team',
 }
 const groupOf = (type) => GROUP[type] || 'other'
 const kindOf = (type) => ({ eng: '申請與邀請', team: '隊伍與報名', other: '帳號與資料' }[groupOf(type)])

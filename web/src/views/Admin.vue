@@ -25,6 +25,14 @@
           <div class="row" style="margin-top:10px"><button class="btn secondary sm" @click="advance(24)">+24 小時</button><button class="btn secondary sm" @click="advance(49)">+49 小時</button><button class="btn secondary sm" @click="advance(73)">+73 小時</button><button class="btn secondary sm" @click="advance(24*8)">+8 天</button><button class="btn ghost sm" @click="resetClock">歸零</button></div>
           <pre v-if="jobs" class="prompt" style="max-height:140px;margin-top:10px">{{ jobs }}</pre>
         </div>
+        <div class="card" id="mail-status">
+          <h3>Email 通知 <span class="sub small">通知除了站內，也寄到學生註冊的信箱；「隊伍動態」與「新訊息」學生可以自己關</span></h3>
+          <div class="row"><span class="pill" :class="mail.enabled ? 'green' : ''">{{ mail.enabled ? '已設定寄信主機' : '未設定寄信主機：只有站內通知' }}</span>
+            <template v-if="mail.enabled"><span class="pill">已寄出 {{ mail.sent }} 封</span><span class="pill" :class="mail.failed ? 'red' : ''">失敗 {{ mail.failed }} 封</span>
+              <span v-if="mail.dropped" class="pill red">佇列已滿放棄 {{ mail.dropped }} 封</span><span v-if="mail.queued" class="pill">還在寄 {{ mail.queued }} 封</span>
+              <span v-if="!mail.linksInMail" class="pill orange">沒有設定網站網址：信裡沒有連結</span></template></div>
+          <p class="hint" style="margin-top:8px">{{ mail.enabled ? '封數從這次啟動算起。失敗的原因在伺服器的紀錄裡，紀錄不含收件人的信箱；失敗的信不會重寄。' + (mail.demoAddresses ? '寄信主機是本機，示範帳號（example.edu）的信也會送到那裡。' : '示範帳號的信箱（example.edu）不是真的，不會寄。') : '設定 APP_MAIL_HOST 等環境變數後重新啟動就會寄信（見 README）。' }}</p>
+        </div>
         <div class="card"><h3>媒合漏斗</h3><canvas ref="funnelEl" height="180"></canvas></div>
         <div class="card"><h3>推薦品質</h3><div class="stat-grid"><div class="stat"><div class="k">被核准人數</div><div class="v">{{ q.accepted }}</div></div><div class="stat"><div class="k">在推薦快照中</div><div class="v">{{ q.inSnapshot }}</div></div><div class="stat"><div class="k">平均名次</div><div class="v">{{ q.avgRank ?? '—' }}</div></div><div class="stat"><div class="k">前 5 名內</div><div class="v">{{ q.top5 }}</div></div></div><p class="sub small">快照只記錄發案方「查看推薦」後的名單；歷史種子案件未經推薦，因此不在快照中。</p></div>
       </div>
@@ -155,7 +163,7 @@ import { Chart, BarController, BarElement, CategoryScale, LinearScale, Tooltip, 
 import { get, put, post, del } from '../api'
 import { store, labels, fmtTime } from '../store'
 Chart.register(BarController, BarElement, CategoryScale, LinearScale, Tooltip, Legend)
-const p = ref(null), weights = ref({}), cred = ref({}), params = ref({}), clock = ref({}), jobs = ref(''), q = ref({}), network = ref([]), logs = ref([])
+const p = ref(null), weights = ref({}), cred = ref({}), params = ref({}), clock = ref({}), mail = ref({}), jobs = ref(''), q = ref({}), network = ref([]), logs = ref([])
 const cs = ref(null), csTab = ref('pending'), csQ = ref(''), pending = ref([]), progQ = ref('')
 const nc = ref({ departmentId: null, name: '', degree: 'BACHELOR', entryYear: null, requirement: 'ELECTIVE', gradeYear: null, term: null, credits: null, skillIds: [] })
 async function loadCourses() { await store.loadMeta(); cs.value = await get('/admin/courses/summary'); if (!nc.value.entryYear) nc.value.entryYear = store.meta.currentAcademicYear; await loadPending() }
@@ -174,7 +182,7 @@ const sum = computed(() => Object.values(weights.value).reduce((a, b) => a + (+b
 async function load() {
   p.value = await get('/admin/params')
   p.value.weights.forEach(w => weights.value[w.key] = +w.value); p.value.credibility.forEach(c => cred.value[c.matchLevel] = +c.coefficient); p.value.params.forEach(s => params.value[s.key] = s.value); p.value.levelBands.forEach(b => bands.value[b.degreeGroup + b.tier] = b.minScore)
-  clock.value = await get('/admin/clock'); q.value = await get('/analytics/recommendation-quality'); network.value = await get('/analytics/network'); logs.value = await get('/admin/event-logs?limit=40')
+  clock.value = await get('/admin/clock'); mail.value = await get('/admin/mail'); q.value = await get('/analytics/recommendation-quality'); network.value = await get('/analytics/network'); logs.value = await get('/admin/event-logs?limit=40')
   const funnel = await get('/analytics/funnel'), gap = (await get('/analytics/skill-gap')).slice(0, 12)
   await nextTick()
   if (!funnelEl.value || !gapEl.value) return                // 資料還沒回來就離開這一頁：畫布已經不在，不畫圖

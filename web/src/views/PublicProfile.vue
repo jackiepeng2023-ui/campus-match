@@ -3,7 +3,7 @@
     <div class="crumb"><a href="#" @click.prevent="router.back()">‹ 回上一頁</a></div>
     <div class="head" style="margin-bottom:10px">
       <div><h1>{{ r.isMe ? '我的個人履歷' : r.name + ' 的履歷' }}</h1>
-        <p class="lead">{{ r.isMe ? '這是別人看到的樣子。' : '只列技能階級、合作偏好與合作互評；成績與分數只有本人看得到。' }}</p></div>
+        <p class="lead">{{ r.isMe ? '這是別人看到的樣子。' : '列出技能階級、合作偏好、合作互評，以及本人公開的證照、作品與得獎名稱；成績、分數與證明連結只有本人看得到。' }}</p></div>
       <router-link v-if="r.isMe" to="/profile?tab=edit" class="btn">編輯履歷</router-link>
       <router-link v-else-if="r.openToInvite && student" to="/teams?tab=people" class="btn white">到「找同學」邀請</router-link>
     </div>

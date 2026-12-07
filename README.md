@@ -23,11 +23,14 @@
 > 和 2.0 不同、啟動前要知道的事：
 > 1. 專題、短期支援、研究協作已停用；成長儀表板與知識圖譜的畫面已移除（AI 成長建議 Prompt 搬到個人頁）。
 > 2. 正式模式（`APP_SEED_MODE=reference`）必須設 `APP_JWT_SECRET`、`APP_DEMO_CLOCK=false`、`APP_RESET_ON_START=false`，否則拒絕啟動。
-> 3. 測試改成 `backend/tools/fomo_e2e.py`（主線，137 項）與 `web/tools/fomo_ui.cjs`（網頁，109 項）；2.0 的 `demo_e2e.py`、`ui_smoke.cjs` 已移除。
+> 3. 測試改成 `backend/tools/fomo_e2e.py`（主線，141 項）、`web/tools/fomo_ui.cjs`（網頁，117 項）與 `backend/tools/notify_e2e.py`（通知開關與 Email，58 項，要先啟動收信替身 `mail_sink.py`）；2.0 的 `demo_e2e.py`、`ui_smoke.cjs` 已移除。
 > 4. 示範模式的系統日期從基準日起算（`APP_DEMO_TODAY`，預設 `2026-12-08`），不一定是真實的今天：示範隊伍掛在真實的比賽上，這樣資料與測試才不會隨真實日期過期。
 >    登入頁會寫出系統日期。`APP_DEMO_TODAY=real` 改用真實日期；正式模式不看這個設定。
 > 5. 網頁開發時 WebSocket 也走代理；後端不在 8080 時用 `VITE_PROXY_TARGET` 指定。
 > 6. AI 助理給學生看的回覆、卡片與步驟不顯示分數，用白話（原本的「契合度」「媒合分數」「規則模式」不再出現；沒有接模型時叫「固定流程」）。
+> 7. 通知除了站內，也可以寄到註冊的信箱：設定 `APP_MAIL_HOST` 等環境變數才會寄（§11.2）；沒有設定時和之前一樣只有站內通知。
+>    帳號設定有「隊伍動態」「新訊息」兩個開關，其餘通知固定開著。示範帳號的信箱（example.edu）不是真的，不會寄，寄信主機是本機時例外。
+> 8. 履歷上證照、作品、得獎的名稱改成預設公開，本人可以在「編輯履歷」關掉；證明連結、成績與分數仍然只有本人看得到。
 >    下面 2.0 段落裡的畫面描述與「什麼資料會送到 Claude API」已不是現況，以《實作紀錄：六件確認事項》第 3 節為準。
 >
 > **以下是 2.0 的說明**，提到案件類型、成長儀表板、`demo_e2e.py`、`ui_smoke.cjs` 的段落還沒改寫（排在 M7）。
@@ -476,7 +479,7 @@ Base URL `/api/v1`；除註冊、登入、`/meta`、`/health` 外皆需 `Authori
 | 推薦 | `GET /roles/{roleId}/recommendations`、`GET /me/recommended-cases` |
 | 結案與互評 | `POST /cases/{id}/close-requests`、`POST /close-requests/{id}/votes`、`GET /cases/{id}/reviews/pending`、`POST /cases/{id}/reviews`、`GET /me/reviews` |
 | 成長 | `GET /me/growth`、`GET /me/growth/graph`、`GET /me/growth/obsidian`、`POST /me/growth-prompt` |
-| 通知 | `GET /me/notifications`、`POST /me/notifications/read-all`、`POST /me/device-tokens` |
+| 通知 | `GET /me/notifications`、`POST /me/notifications/read-all`、`POST /me/device-tokens`；通知開關是 `PUT /me/profile` 的 `notifyTeam`、`notifyMessage`；寄信狀態 `GET /admin/mail`（ADMIN，只有封數） |
 | 分析（ADMIN） | `GET /analytics/overview`、`/skill-gap`、`/funnel`、`/network`、`/recommendation-quality` |
 | 管理（ADMIN） | 參數與等級門檻 `GET/PUT /admin/params`；證據驗證 `GET /admin/evidence`、`PUT /admin/evidence/{credential\|award}/{id}`；證照對照表 `POST/DELETE /admin/certificates`；競賽 `GET/POST /admin/competitions`、`PUT/DELETE /admin/competitions/{id}`、`PUT …/approval`；教師 `POST /admin/teachers`、`PUT /admin/teachers/{id}`、`PUT …/active`（下架／恢復）、`PUT …/skills/{skillId}`、`GET /admin/teacher-skills/pending`；AI 擷取 `GET /admin/extract/status`、`POST /admin/extract/course-skills`、`POST /admin/extract/competition`；**AI 助理指標** `GET /admin/assistant/metrics`；科目對照、系所、時鐘、重置、稽核紀錄 |
 
@@ -517,6 +520,12 @@ Base URL `/api/v1`；除註冊、登入、`/meta`、`/health` 外皆需 `Authori
 | `SPRING_DATASOURCE_URL`／`USERNAME`／`PASSWORD` | `jdbc:postgresql://localhost:5432/campus`／`campus`／`campus` | 資料庫連線 |
 | `PORT` | `8080` | HTTP 埠 |
 | `APNS_KEY_PATH`／`APNS_KEY_ID`／`APNS_TEAM_ID`／`APNS_BUNDLE_ID`／`APNS_SANDBOX` | 空／`tw.edu.fcu.campusmatch`／`true` | 推播；未設定時只送站內通知 |
+| `APP_MAIL_HOST`／`APP_MAIL_PORT` | 空／`587` | Email 通知的寄信主機（SMTP）；主機留空就不寄信，通知只出現在站內 |
+| `APP_MAIL_USERNAME`／`APP_MAIL_PASSWORD` | 空 | 寄信帳號；留空表示寄信主機不需要登入。**密碼不要寫進版本庫** |
+| `APP_MAIL_FROM` | 空 | 寄件人，可寫成 `Fomo鬆 <no-reply@example.edu>`；留空用登入帳號，再沒有就用 `no-reply@寄信主機`。格式錯誤會拒絕啟動 |
+| `APP_MAIL_STARTTLS`／`APP_MAIL_SSL` | `true`／`false` | 587 埠用 STARTTLS（對方不支援就不寄，不會退回明文）；465 埠把 `APP_MAIL_SSL` 設成 `true` |
+| `APP_MAIL_MESSAGE_GAP` | `30` | 新訊息提醒信的間隔（分鐘）：同一個人的同一個對話，這段時間內只寄一封；`0` = 每則都寄 |
+| `APP_BASE_URL` | 空 | 網站的網址（例如 `https://fomo.example.edu`），通知信裡的連結用；留空時信裡只寫要到哪一頁看 |
 
 設定只讀 `APP_ANTHROPIC_*` 這組名稱：主機上其他用途的 `ANTHROPIC_*` 變數不會被當成本系統的設定。啟動時 log 會印出實際使用的端點與模型（不印金鑰）。
 
@@ -566,6 +575,7 @@ npm run build && rm -rf ../backend/src/main/resources/static && cp -r dist ../ba
 | 閉環端到端 | `python3 backend/tools/demo_e2e.py` | 8 步閉環＋證據驗證＋門檻調整，每步斷言 |
 | AI 助理端到端 | 先啟動測試替身：`python3 backend/tools/mock_anthropic.py 8089`，後端以 `APP_ANTHROPIC_BASE_URL=http://localhost:8089 APP_ANTHROPIC_API_KEY=test-key` 啟動 → `python3 backend/tools/napai_e2e.py` | 79 項：多步驟任務、平行工具、跨回合脈絡、依錯誤修正、步數上限、拒答、429 重試、5xx 降級、輸出檢核、去識別化（檢查實際送出的請求）、同意與撤回、每日上限、人工確認、軌跡、指標、三個 Agent 單獨使用、競賽與教師管理、教師下架、刪除對話、刪除帳號 |
 | 正式模式 | `python3 backend/tools/reference_smoke.py`（啟動方式見檔頭） | 20 項：無示範資料、註冊與同意、科目表、能力盤點、證據驗證、三個 Agent、規則模式助理、時鐘與重置被擋 |
+| 通知開關與 Email（3.1） | 先啟動收信替身：`python3 backend/tools/mail_sink.py 8025 8026`，後端以 `APP_MAIL_HOST=localhost APP_MAIL_PORT=8025 APP_MAIL_STARTTLS=false APP_BASE_URL=http://localhost:8080` 啟動 → `python3 backend/tools/notify_e2e.py` | 58 項：兩個開關、有人加入與退出的通知、信的內容與連結、新訊息的提醒（不在線上才寄、不放內容、30 分鐘一封）、寄信主機故障時操作照常。收信替身只在本機收信，不會轉寄 |
 | 網頁 | `node web/tools/ui_smoke.cjs`（需 Playwright） | 14 個畫面：無 console／頁面／API 錯誤；畫面文字不含 undefined、NaN、寫壞的日期；截圖輸出到 `docs/screenshots/` |
 | iOS 契約 | `ios/Checks/contract.sh` | 21 項：App 的 `APIClient`＋`Models` 對實際後端（見 `ios/README.md`） |
 | iOS 型別 | `ios/Checks/typecheck.sh` | 17 個檔案，對介面樁 |
@@ -702,6 +712,8 @@ docs/
 | 刪除帳號 | `DELETE /me` 立即去識別化並刪除：成績、證據、證照與作品、技能、得獎、AI 助理對話與動作、通知；模型用量紀錄解除與本人的連結 |
 | 教師資料 | 只收系所公開網頁上的專長、研究方向、指導經歷與網址；不收聯絡方式；老師可要求下架 |
 | 雙盲互評 | 雙方送出後才公開；少於 3 人的案件不顯示單案分數 |
+| 通知信（3.1，D93） | 只寄到本人註冊的信箱，一封一位收件人；內容和站內通知相同（會有隊名與隊友姓名）。新訊息的提醒信不放訊息內容、不寫是誰傳的。伺服器紀錄只寫使用者編號，不寫信箱。信箱沒有驗證（§18 第 13 項） |
+| 履歷上的公開名稱（3.1，D89） | 證照、作品、得獎的名稱、發證單位、獎項等級與名次、日期、相關技能、是否已驗證，預設已登入的學生看得到，本人可以關；證明連結、成績與分數不公開 |
 | 稽核 | 狀態變更、AI 同意與撤回、動作確認與取消、教師下架寫入 `event_logs` |
 
 ---
@@ -722,6 +734,8 @@ docs/
 | 10 | 單一執行個體：助理的背景執行緒與排程都在同一個程序 | 多執行個體部署需改為資料庫鎖與外部佇列 | 決賽規模足夠 |
 | 11 | 規則模式的意圖判斷是關鍵字比對 | 換個說法可能判斷不到（評測 C6、S2） | 這正是 LLM 模式要補的部分 |
 | 12 | 課綱擷取依賴逢甲課程檢索系統的公開頁面 | 對方改版或限制存取時失效 | 失效時退回科目名稱對照；可用 `APP_SYLLABUS_FETCH=false` 關閉 |
+| 13 | 註冊的信箱沒有驗證（3.1） | 填錯或填了別人的信箱，通知信會寄到別人那裡 | 上線前做信箱驗證或改用學校的單一登入；在那之前只在展示環境開 Email 通知 |
+| 14 | Email 通知只對本機的收信替身測過（3.1） | 真的寄信主機（STARTTLS、登入、寄件人限制、退信）沒有實跑 | 上線前用學校或實際要用的寄信服務寄一輪；寄信失敗不重寄，管理頁看得到失敗封數 |
 
 ---
 

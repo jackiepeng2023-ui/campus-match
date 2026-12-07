@@ -85,6 +85,20 @@
         </dl>
 
         <template v-if="student">
+          <h3 id="notify-settings" style="margin:26px 0 10px">通知</h3>
+          <p class="sub small">{{ channels }}</p>
+          <div class="switchrow" style="margin-top:10px">
+            <div><b>隊伍動態</b>
+              <div class="sub small">你的隊伍有人加入、退出，或隊長請人離開時通知你。關閉後，這幾種事不再出現在通知中心，也不寄信、不推播；隊伍頁和隊伍群組裡仍然看得到。</div></div>
+            <button id="sw-notify-team" type="button" class="switch" role="switch" :aria-checked="!!prefs.notifyTeam" aria-label="隊伍動態的通知" :disabled="busy" @click="setNotify('notifyTeam')"></button>
+          </div>
+          <div class="switchrow">
+            <div><b>新訊息</b>
+              <div class="sub small">有人傳訊息給你、而你不在線上時，用 Email 與手機推播提醒你。提醒只寫「你有新訊息」，不放訊息內容{{ gapNote }}。關閉後不提醒；「訊息」頁的未讀數照常。</div></div>
+            <button id="sw-notify-message" type="button" class="switch" role="switch" :aria-checked="!!prefs.notifyMessage" aria-label="新訊息的提醒" :disabled="busy" @click="setNotify('notifyMessage')"></button>
+          </div>
+          <p class="hint" style="margin-top:8px">固定會通知、不能關的：收到申請或邀請、對方的回覆（接受、婉拒、取消、逾時）、快到期的提醒、成隊、報名截止提醒、隊伍解散、你被請離隊伍、給隊友的回饋等。這些事需要你處理，或直接影響你的隊伍。</p>
+
           <h3 style="margin:26px 0 10px">同意與隱私</h3>
           <div class="switchrow">
             <div><b>AI 助理使用外部語言模型</b>
@@ -111,7 +125,7 @@
 // 個人管理中心：頭像進來的整頁。「我的找隊友」看自己的隊伍、申請與邀請；「帳號設定」放基本資料、同意、畢業與刪除、登出。
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { get, post, del } from '../api'
+import { get, post, put, del } from '../api'
 import { store, labels, md, fmtDate, fmtTime, hoursLeft, grade, statusTag } from '../store'
 import { onEvent } from '../realtime'
 import Squirrel from '../components/Squirrel.vue'
@@ -121,6 +135,19 @@ const route = useRoute(), router = useRouter()
 const student = store.user.role !== 'ADMIN'
 const tab = computed(() => student && route.query.tab !== 'settings' ? 'teams' : 'settings')
 const me = computed(() => store.user)
+const prefs = computed(() => store.user.profile || {})
+// 通知會送到哪裡：站內一定有；Email 與手機推播要看這台伺服器有沒有設定（/meta 的 mailEnabled、pushEnabled）
+const channels = computed(() => {
+  const m = store.meta
+  if (!m) return '通知會出現在站內的通知中心。'
+  const u = store.user, mailed = m.mailEnabled && u.emailNotifications
+  const extra = [mailed ? `寄到你註冊的信箱（${u.email}）` : '', m.pushEnabled ? '推播到已登記的手機 App' : ''].filter(Boolean)
+  const missing = !m.mailEnabled && !m.pushEnabled ? '這台伺服器還沒有設定寄信與手機推播，目前只有站內通知。'
+    : !m.mailEnabled ? '這台伺服器還沒有設定寄信，目前不會寄到信箱。'
+    : (mailed ? '' : `這個帳號的信箱（${u.email}）是示範或測試用的，不是真的信箱，通知信不會寄出。`) + (m.pushEnabled ? '' : '這台伺服器還沒有設定手機推播。')
+  return '通知會出現在站內的通知中心' + (extra.length ? '，也會' + extra.join('、') : '') + '。' + missing
+})
+const gapNote = computed(() => store.meta?.mailEnabled && store.meta.mailMessageGapMinutes > 0 ? `；同一個對話 ${store.meta.mailMessageGapMinutes} 分鐘內只寄一封信` : '')
 const teams = ref([]), engagements = ref([]), loaded = ref(false), busy = ref(false)
 const ACTIVE = ['OPEN', 'FORMED', 'IN_PROGRESS']
 const active = computed(() => teams.value.filter(t => ACTIVE.includes(t.status)))
@@ -139,9 +166,11 @@ async function guard(fn, done) {
   try { await fn(); if (done) store.notify(done, 'success') } catch (e) { store.notify(e.reasons?.length ? `${e.message}：${e.reasons.join('；')}` : e.message, 'error') } finally { busy.value = false }
 }
 const respond = (e, what) => guard(async () => { await post(`/engagements/${e.id}/${what}`); await load(); store.loadConversations() }, { accept: '成為隊友了，隊伍群組已經加好', decline: '已婉拒', withdraw: '已取消' }[what])
+const setNotify = (key) => { const on = !prefs.value[key]; return guard(async () => { await put('/me/profile', { [key]: on }); await store.loadMe() }, NOTIFY_DONE[key][on ? 1 : 0]) }
+const NOTIFY_DONE = { notifyTeam: ['已關閉：有人加入、退出隊伍時不再通知', '已開啟：有人加入、退出隊伍時通知你'], notifyMessage: ['已關閉：不在線上時不再提醒新訊息', '已開啟：不在線上時提醒新訊息'] }
 const setAi = (agree) => guard(async () => { await post('/me/consents/ai', { agree }); await store.loadMe() }, agree ? '已開啟' : '已關閉，AI 助理改用固定流程回覆')
 const graduated = () => guard(async () => { await post('/me/graduation', { status: 'GRADUATED' }); await store.loadMe() }, '已記錄')
 const deleteMe = () => guard(async () => { await del('/me'); store.logout() })
 const off = onEvent((ev) => { if (['team.updated', 'engagement.updated', 'resync'].includes(ev.type)) load() })
-onMounted(load); onUnmounted(off)
+onMounted(() => { load(); store.loadMeta().catch(() => { /* 拿不到就只說站內通知 */ }) }); onUnmounted(off)
 </script>

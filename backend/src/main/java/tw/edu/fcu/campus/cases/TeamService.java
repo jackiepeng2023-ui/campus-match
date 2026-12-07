@@ -260,7 +260,9 @@ public class TeamService {
         if (Db.i(c.get("owner_id")) == uid) throw ApiException.conflict("OWNER_CANNOT_LEAVE", "隊長不能退出。不打算參加的話，可以解散隊伍");
         String name = db.scalar(String.class, "SELECT name FROM users WHERE id = :u", "u", uid);
         boolean reopened = removeMember(c, uid, false);
-        notify.notify(Db.i(c.get("owner_id")), "MEMBER_LEFT", "有隊友退出", name + " 退出了「" + c.get("title") + "」" + (reopened ? "，隊伍回到招募中" : ""), "/cases/" + caseId);
+        // 隊伍動態：隊長與其他隊友都通知（退出的人已經不在名單裡）
+        for (var m : db.list("SELECT user_id FROM case_members WHERE case_id = :c ORDER BY user_id", "c", caseId))
+            notify.notify(Db.i(m.get("user_id")), "MEMBER_LEFT", "有隊友退出", name + " 退出了「" + c.get("title") + "」" + (reopened ? "，隊伍回到招募中" : ""), "/cases/" + caseId);
         return Map.of("left", true, "caseId", caseId);
     }
 
@@ -270,8 +272,12 @@ public class TeamService {
         var c = locked(caseId);
         if (Db.i(c.get("owner_id")) != uid) throw ApiException.forbidden("只有隊長可以調整名單");
         if (targetId == uid) throw ApiException.badRequest("不能把自己移出隊伍；不打算參加的話，可以解散隊伍");
-        removeMember(c, targetId, true);
+        String name = db.scalar(String.class, "SELECT name FROM users WHERE id = :u", "u", targetId);
+        boolean reopened = removeMember(c, targetId, true);
         notify.notify(targetId, "MEMBER_REMOVED", "你已離開隊伍", "隊長調整了「" + c.get("title") + "」的名單，你已不在這支隊伍", "/teams");
+        // 隊伍動態：其他隊友（隊長自己做的，不用通知隊長）
+        for (var m : db.list("SELECT user_id FROM case_members WHERE case_id = :c AND user_id <> :o ORDER BY user_id", "c", caseId, "o", uid))
+            notify.notify(Db.i(m.get("user_id")), "MEMBER_LEFT", "有隊友離開隊伍", "隊長調整了「" + c.get("title") + "」的名單，" + name + " 已不在這支隊伍" + (reopened ? "；隊伍回到招募中" : ""), "/cases/" + caseId);
         return cases.detail(caseId, uid, false);
     }
 

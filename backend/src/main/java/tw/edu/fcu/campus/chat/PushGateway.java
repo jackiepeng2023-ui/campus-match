@@ -145,12 +145,15 @@ public class PushGateway extends TextWebSocketHandler {
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void on(ChatEvents.Push e) { send(e.userIds(), e.payload()); }
 
-    /** 新訊息：在線上的成員用 WebSocket；不在線上的改送 APNs，只寫「你有新訊息」，內文不經過 Apple */
+    /**
+     * 新訊息：在線上的成員用 WebSocket。同學自己送出的訊息，不在線上的成員另外收到 Email 與 APNs 的提醒，
+     * 只寫「你有新訊息」，內文不經過信箱與 Apple。系統訊息與申請、邀請附的那句話不另外提醒（已經有對應的通知）。
+     */
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void on(ChatEvents.MessagePosted e) {
         send(e.recipientIds(), e.payload());
         for (int u : e.recipientIds())
-            if ((e.senderId() == null || u != e.senderId()) && !online(u)) notify.pushOnly(u, "Fomo鬆", "你有新訊息", "/messages/" + e.conversationId());
+            if (e.alert() && (e.senderId() == null || u != e.senderId()) && !online(u)) notify.messageAlert(u, e.conversationId());
     }
 
     /** 站內通知：小鈴鐺即時更新 */

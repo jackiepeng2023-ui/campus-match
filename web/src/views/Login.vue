@@ -39,11 +39,11 @@
             <label :class="{ on: r.openToInvite === true }"><input type="radio" name="r-open" :value="true" v-model="r.openToInvite" required />開放：隊長找得到我、可以邀請我</label>
             <label :class="{ on: r.openToInvite === false }"><input type="radio" name="r-open" :value="false" v-model="r.openToInvite" required />先不要：我自己找隊伍申請</label>
           </div>
-          <p class="hint">開放時，其他登入的同學看得到你的姓名、系所、年級、技能階級、合作偏好與合作互評；看不到學號、Email、成績與分數。</p>
+          <p class="hint">開放時，其他登入的同學看得到你的姓名、系所、年級、技能階級、合作偏好、合作互評，以及你公開的證照、作品與得獎名稱；看不到學號、Email、成績與分數。</p>
         </fieldset>
         <div style="background:var(--bg);padding:14px;border-radius:14px;margin:14px 0">
           <label style="display:flex;gap:9px;align-items:flex-start;font-weight:400"><input type="checkbox" v-model="r.consent" style="margin-top:3px" />
-            <span class="small"><strong>必要</strong>｜我同意平台為了「幫我找隊友」蒐集我的修課成績、證照、作品集、得獎與技能資料。原始成績與技能分數只有我本人看得到，別人只看到技能階級與「已驗證／自述」。資料在畢業 3 個月後去識別化、6 個月後刪除；我可以隨時刪除帳號。（個人資料保護法第 19、20 條、第 11 條第 3 項；條款 {{ meta?.termsVersion }}）</span></label>
+            <span class="small"><strong>必要</strong>｜我同意平台為了「幫我找隊友」蒐集我的修課成績、證照、作品集、得獎與技能資料。原始成績與技能分數只有我本人看得到；別人看到的是技能階級、「已驗證／自述」，以及證照、作品、得獎的名稱與日期（這一項預設公開，可以在個人頁的「編輯履歷」關掉）。<template v-if="meta?.mailEnabled">平台會把通知寄到我註冊的 Email，例如申請、邀請、成隊與報名截止提醒；「隊伍動態」與「新訊息」的通知可以在帳號設定關掉。</template>資料在畢業 3 個月後去識別化、6 個月後刪除；我可以隨時刪除帳號。（個人資料保護法第 19、20 條、第 11 條第 3 項；條款 {{ meta?.termsVersion }}）</span></label>
           <label style="display:flex;gap:9px;align-items:flex-start;font-weight:400;margin-top:12px"><input type="checkbox" v-model="r.aiConsent" style="margin-top:3px" />
             <span class="small"><strong>選填</strong>｜我同意使用「AI 助理」：我輸入的訊息與我的技能檔（學制、系所、各技能的階級與可信狀態，<u>不含姓名、學號、Email 與原始成績</u>）會傳送到外部語言模型服務（Anthropic Claude API，由境外的服務商處理）；其他學生以代號表示。不同意仍可使用全部功能，AI 助理改用固定流程回覆、不傳送任何資料。之後可以在個人管理中心的「帳號設定」隨時撤回。</span></label>
         </div>

@@ -36,6 +36,16 @@ app:
     timeout-seconds: ${APP_ANTHROPIC_TIMEOUT:90}
     price-in: ${APP_ANTHROPIC_PRICE_IN:2.0}         # 成本估算用單價（美元／百萬 token）；換模型時請一併調整，實際以帳單為準
     price-out: ${APP_ANTHROPIC_PRICE_OUT:10.0}
+  base-url: ${APP_BASE_URL:}                      # 網站的網址（例如 https://fomo.example.edu）：通知信裡的連結用；留空時信裡只寫要到哪一頁看
+  mail:                                           # Email 通知（D93）。host 留空就不寄信，通知只出現在站內（與已登記裝置的推播）
+    host: ${APP_MAIL_HOST:}
+    port: ${APP_MAIL_PORT:587}
+    username: ${APP_MAIL_USERNAME:}               # 留空表示寄信主機不需要登入
+    password: ${APP_MAIL_PASSWORD:}
+    from: ${APP_MAIL_FROM:}                       # 寄件人，可以寫成「Fomo鬆 <no-reply@example.edu>」；留空用登入帳號
+    starttls: ${APP_MAIL_STARTTLS:true}           # 587 埠用 STARTTLS（對方不支援就不寄，不會退回明文）
+    ssl: ${APP_MAIL_SSL:false}                    # 465 埠請設 true
+    message-gap-minutes: ${APP_MAIL_MESSAGE_GAP:30}   # 新訊息提醒信：同一個人的同一個對話，這段時間內只寄一封；0 = 每則都寄
   syllabus-fetch: ${APP_SYLLABUS_FETCH:true}      # 是否向逢甲課程檢索系統擷取公開課綱（關閉時只用科目名稱對照技能）
 apns:
   key-path: ${APNS_KEY_PATH:}

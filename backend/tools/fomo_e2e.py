@@ -125,7 +125,9 @@ def notices(token, type_): return [n for n in call("GET", "/me/notifications", N
 # ---------------------------------------------------------------------------------------------------------------
 admin = login("admin@example.edu")
 call("POST", "/admin/reset", {}, admin, 200)
-skills = {s["name"]: s["id"] for s in call("GET", "/meta", None, None, 200)[1]["skills"]}
+meta = call("GET", "/meta", None, None, 200)[1]
+skills = {s["name"]: s["id"] for s in meta["skills"]}
+MAIL_OFF = meta["mailEnabled"] is False                                         # 這支測試平常對沒有設定寄信主機的環境跑；Email 通知另有 tools/notify_e2e.py
 
 step(0, "示範資料：隊伍牆、適合我、等待回覆的邀請")
 A = login(1); meA = call("GET", "/me", None, A, 200)[1]
@@ -194,7 +196,9 @@ ok("找同學的卡片有技能階級、每週時數、系所遠近、合作標�
    and all(s["tier"] in ("初階", "中階", "進階") for x in pp["items"] for s in x["skills"]))
 tx = next(x for x in reversed(rec) if x["userId"] not in {v[1]["id"] for v in people.values()})
 X = login(tx["userId"])
-ok("個人檔案預設是開放被邀請", call("GET", "/me", None, X, 200)[1]["profile"]["openToInvite"] is True)
+px = call("GET", "/me", None, X, 200)[1]["profile"]
+ok("個人檔案預設是開放被邀請", px["openToInvite"] is True)
+ok("履歷上證照、作品、得獎的名稱預設公開；兩個通知開關預設開啟", px["showRecords"] is True and px["notifyTeam"] is True and px["notifyMessage"] is True)
 call("PUT", "/me/profile", {"openToInvite": False}, X, 200)
 pp2 = call("GET", f"/people?caseId={T}&size=50", None, A, 200)[1]
 recs2 = call("GET", f"/roles/{ROLE}/recommendations", None, A, 200)[1]["recommended"]
@@ -214,8 +218,9 @@ res = call("GET", f"/users/{tx['userId']}/resume", None, A, 200)[1]
 ok("別人的履歷看得到自我介紹與合作偏好", res["intro"] == "想做資料分析的題目" and res["prefTeam"] == "TEAM" and res["timeSlots"] == ["0-3", "5-0"] and res["openToInvite"] is True and res["showRecords"] is True)
 call("PUT", "/me/profile", {"showRecords": False, "intro": "", "prefTeam": "", "timeSlots": [], "hoursPerWeek": tx["hoursPerWeek"]}, X, 200)
 res, mine = call("GET", f"/users/{tx['userId']}/resume", None, A, 200)[1], call("GET", f"/users/{tx['userId']}/resume", None, X, 200)[1]
-ok("沒有打開公開時，別人看不到證照與得獎的名稱；清空的欄位回到未填", res["credentials"] == [] and res["awards"] == [] and res["showRecords"] is False and res["intro"] is None
+ok("本人關掉公開之後，別人看不到證照與得獎的名稱；清空的欄位回到未填", res["credentials"] == [] and res["awards"] == [] and res["showRecords"] is False and res["intro"] is None
    and res["prefTeam"] is None and res["timeSlots"] == [] and mine["isMe"] is True)
+call("PUT", "/me/profile", {"showRecords": True}, X, 200)                      # 改回預設
 ok("重新開放後回到名單", any(x["userId"] == tx["userId"] for x in call("GET", f"/people?caseId={T}&size=50", None, A, 200)[1]["items"]))
 # 舊的個人資料 API（iOS 2.0 在用）：找一位有得獎、也有舊制互評的示範學生，從別人與本人兩邊各看一次
 old = None
@@ -227,15 +232,15 @@ OT, om = old
 theirs, own = call("GET", f"/users/{om['id']}", None, A, 200)[1], call("GET", f"/users/{om['id']}", None, OT, 200)[1]
 ok("舊的個人資料 API：別人拿不到評價平均、相符度、互評分數；可信度係數固定回 1.0", theirs["stats"]["avgRating"] is None and theirs["stats"]["avgMatch"] is None
    and theirs["stats"]["peerScore"] is None and theirs["stats"]["credibility"] == 1.0 and theirs["stats"]["awardScore"] == 0, f"{om['name']}：本人的可信度係數 {own['stats']['credibility']}")
-ok("沒有打開公開時，舊 API 也不列別人的得獎；欄位都還在（iOS 2.0 的模型需要）", theirs["awards"] == []
-   and set(theirs["stats"]) >= {"avgRating", "avgMatch", "reviewCount", "awardScore", "responseRate", "responded", "missed", "credibility", "closedCases", "activeCases"})
+ok("預設公開：舊 API 列出別人的得獎名稱，但沒有分數與證明連結；欄位都還在（iOS 2.0 的模型需要）", len(theirs["awards"]) == len(om["awards"])
+   and all(a["score"] == 0 and a["proofUrl"] is None and a["competition"] for a in theirs["awards"])
+   and set(theirs["stats"]) >= {"avgRating", "avgMatch", "reviewCount", "awardScore", "responseRate", "responded", "missed", "credibility", "closedCases", "activeCases"}, theirs["awards"][0]["competition"])
 ok("本人用同一支 API 看得到自己的數字與得獎", own["stats"]["avgMatch"] == om["stats"]["avgMatch"] and own["stats"]["credibility"] == om["stats"]["credibility"]
    and len(own["awards"]) == len(om["awards"]) and own["awards"][0]["score"] > 0)
-call("PUT", "/me/profile", {"showRecords": True}, OT, 200)
-theirs = call("GET", f"/users/{om['id']}", None, A, 200)[1]
-ok("打開公開之後，舊 API 列出得獎名稱，但沒有分數與證明連結", len(theirs["awards"]) == len(om["awards"]) and all(a["score"] == 0 and a["proofUrl"] is None and a["competition"] for a in theirs["awards"])
-   and theirs["stats"]["avgMatch"] is None, theirs["awards"][0]["competition"])
 call("PUT", "/me/profile", {"showRecords": False}, OT, 200)
+theirs = call("GET", f"/users/{om['id']}", None, A, 200)[1]
+ok("本人關掉公開之後，舊 API 不列別人的得獎；評價數字照樣拿不到", theirs["awards"] == [] and theirs["stats"]["avgMatch"] is None)
+call("PUT", "/me/profile", {"showRecords": True}, OT, 200)                     # 改回預設
 # 給學生看的說法（規格書第 11、12 節）：比賽頁的提醒不帶條件代碼；AI 助理的回覆、每一步的摘要與卡片沒有分數，也沒有系統內部用語
 warn = None
 for n in range(2, 21):
@@ -353,6 +358,9 @@ ok("取消後對話唯讀，對方收到通知", conv_of(D, inv2["id"])["readOnl
 inv3 = call("POST", f"/roles/{ROLE}/engagements", {"direction": "INVITE", "userId": meD["id"]}, A, 200)[1]
 team = call("POST", f"/engagements/{inv3['id']}/accept", {}, D, 200)[1]
 ok("被邀請的人接受後加入隊伍", len(team["members"]) == 3 and team["need"] == 1)
+joined = notices(B, "MEMBER_JOINED")
+ok("隊伍動態：原本的隊友收到「有新隊友加入」，隊長與加入的人沒有這一則", len(joined) == 1 and joined[0]["body"] == f"{meD['name']} 加入了「創業一號」" and joined[0]["link"] == f"/cases/{T}"
+   and notices(A, "MEMBER_JOINED") == [] and notices(D, "MEMBER_JOINED") == [], joined[0]["body"] if joined else "")
 inv4 = call("POST", f"/roles/{ROLE}/engagements", {"direction": "INVITE", "userId": meE["id"]}, A, 200)[1]
 s, out = call("POST", f"/roles/{ROLE}/engagements", {"direction": "INVITE", "userId": meF["id"]}, A)
 ok("等待回覆的邀請也算名額，不能超發", s == 409 and code(out) == "NO_SEAT", out["message"])
@@ -386,7 +394,8 @@ team = call("GET", f"/cases/{T}", None, A, 200)[1]
 ok("隊友退出：名額釋出，隊伍回到招募中", team["status"] == "OPEN" and len(team["members"]) == 2 and team["need"] == 2, messages(A, GA)[-1]["body"])
 s, _ = call("GET", f"/cases/{T}/conversation", None, D); s2, _ = call("GET", f"/conversations/{GA}/messages", None, D)
 ok("退出的人看不到隊伍群組", s == 404 and s2 == 404 and all(c["id"] != GA for c in call("GET", "/conversations", None, D, 200)[1]))
-ok("隊長收到有人退出的通知", len(notices(A, "MEMBER_LEFT")) == 1)
+ok("隊長與其他隊友收到有人退出的通知，退出的人沒有", len(notices(A, "MEMBER_LEFT")) == 1 and len(notices(B, "MEMBER_LEFT")) == 1 and notices(D, "MEMBER_LEFT") == [],
+   notices(B, "MEMBER_LEFT")[0]["body"])
 app_d = call("POST", f"/roles/{ROLE2}/engagements", {"direction": "APPLY"}, D, 200)[1]
 ok("退出之後可以申請同一場比賽的另一隊", app_d["status"] == "PENDING")
 app_f2 = call("POST", f"/roles/{ROLE}/engagements", {"direction": "APPLY"}, F, 200)[1]
@@ -396,6 +405,8 @@ s, out = call("DELETE", f"/cases/{T}/members/{meA['id']}", None, A); ok("隊長�
 team = call("DELETE", f"/cases/{T}/members/{meF['id']}", None, A, 200)[1]
 s, _ = call("GET", f"/conversations/{GA}/messages", None, F)
 ok("請離：對方離開隊伍與群組，並收到通知", len(team["members"]) == 2 and s == 404 and len(notices(F, "MEMBER_REMOVED")) == 1, messages(A, GA)[-1]["body"])
+ok("請離：其他隊友收到「有隊友離開隊伍」，隊長自己沒有", [n["title"] for n in notices(B, "MEMBER_LEFT")] == ["有隊友離開隊伍", "有隊友退出"] and len(notices(A, "MEMBER_LEFT")) == 1,
+   notices(B, "MEMBER_LEFT")[0]["body"])
 
 step(9, "報名追蹤")
 solo = call("POST", "/cases", {"competitionId": next(c for c in comps if (c.get("teamMin") or 0) >= 3 and c["daysLeft"] > comp["daysLeft"])["id"], "title": "一人小隊", "need": 2,
@@ -491,6 +502,11 @@ step(12, "管理員看得到流程紀錄，看不到對話內容")
 actions = {l["action"] for l in call("GET", "/admin/event-logs?limit=5000", None, admin, 200)[1]}
 ok("開隊、提前成隊、退出、請離、標記報名都有操作紀錄", {"OPEN_TEAM", "FORM_EARLY", "MEMBER_LEFT", "MEMBER_REMOVED", "REGISTERED"} <= actions, "、".join(sorted(actions & {"OPEN_TEAM", "FORM_EARLY", "MEMBER_LEFT", "MEMBER_REMOVED", "REGISTERED", "UNREGISTERED", "FORMED_AT_DEADLINE", "EXPIRE"})))
 ok("管理員的對話列表是空的", call("GET", "/conversations", None, admin, 200)[1] == [])
+if MAIL_OFF:
+    st = call("GET", "/admin/mail", None, admin, 200)[1]
+    ok("沒有設定寄信主機：前面的流程只產生站內通知，沒有寄出也沒有失敗的信", st["enabled"] is False and st["sent"] == 0 and st["failed"] == 0 and st["queued"] == 0
+       and call("GET", "/me", None, A, 200)[1]["emailNotifications"] is False)
+else: print("  （這個環境有設定寄信主機，略過「不寄信」的檢查）")
 
 step(13, "互評標籤（FR-17）")
 tags_of = lambda uid, tok: {t["code"]: t["count"] for t in call("GET", f"/users/{uid}/resume", None, tok, 200)[1]["tags"]}

@@ -73,7 +73,7 @@ public class PeopleService {
                 SELECT c.id, c.title, coalesce(nullif(cp.short_name, ''), cp.name) competition, c.closed_at "closedAt", (c.owner_id = :u) "isOwner"
                 FROM case_members mb JOIN cases c ON c.id = mb.case_id JOIN competitions cp ON cp.id = c.competition_id
                 WHERE mb.user_id = :u AND c.status = 'CLOSED' AND c.close_result = 'COMPLETED' ORDER BY c.closed_at DESC""", "u", userId));
-        // 證照、作品集、得獎的名稱：本人打開公開才給別人看；證明連結與分數不回傳
+        // 證照、作品集、得獎的名稱：預設給別人看，本人可以關（D89，2026-12-08 改成預設公開）；證明連結與分數不回傳
         boolean show = Boolean.TRUE.equals(u.get("showRecords"));
         m.put("showRecords", show);
         if (show || isMe) {

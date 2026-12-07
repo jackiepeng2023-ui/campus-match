@@ -7,6 +7,7 @@ import tw.edu.fcu.campus.common.ApiException;
 import tw.edu.fcu.campus.common.Db;
 import tw.edu.fcu.campus.config.DemoClock;
 import tw.edu.fcu.campus.config.JwtService;
+import tw.edu.fcu.campus.notify.MailChannel;
 import tw.edu.fcu.campus.notify.NotificationService;
 import tw.edu.fcu.campus.profile.SkillProfileService;
 
@@ -23,9 +24,10 @@ public class UserService {
     private final DemoClock clock;
     private final NotificationService notify;
     private final SkillProfileService profile;
+    private final MailChannel mail;
 
-    public UserService(Db db, PasswordEncoder encoder, JwtService jwt, StatsService stats, DemoClock clock, NotificationService notify, SkillProfileService profile) {
-        this.db = db; this.encoder = encoder; this.jwt = jwt; this.stats = stats; this.clock = clock; this.notify = notify; this.profile = profile;
+    public UserService(Db db, PasswordEncoder encoder, JwtService jwt, StatsService stats, DemoClock clock, NotificationService notify, SkillProfileService profile, MailChannel mail) {
+        this.db = db; this.encoder = encoder; this.jwt = jwt; this.stats = stats; this.clock = clock; this.notify = notify; this.profile = profile; this.mail = mail;
     }
 
     // ---------- 註冊 / 登入 ----------
@@ -33,6 +35,8 @@ public class UserService {
     public record RegisterIn(String studentNo, String name, String email, String password, String degree, Integer year,
                              Integer departmentId, Integer entryYear, String expectedGraduation, Integer hoursPerWeek, Boolean consent, Boolean aiConsent,
                              Boolean openToInvite) {}
+
+    private static final java.util.regex.Pattern EMAIL = java.util.regex.Pattern.compile("[^@\\s]+@[^@\\s.]+(\\.[^@\\s.]+)+");
 
     /** 同意條款版本：v2 起加入「AI 助理」用途（技能檔以去識別化形式送至外部語言模型，D56） */
     public static final String TERMS_VERSION = "v2";
@@ -47,19 +51,21 @@ public class UserService {
     public Map<String, Object> register(RegisterIn in) {
         if (in.consent() == null || !in.consent()) throw ApiException.badRequest("必須同意個資使用與保存期限條款");
         if (blank(in.studentNo()) || blank(in.name()) || blank(in.email()) || blank(in.password())) throw ApiException.badRequest("學號、姓名、Email、密碼為必填");
+        String email = in.email().trim().toLowerCase();
+        if (!EMAIL.matcher(email).matches()) throw ApiException.badRequest("Email 格式不正確");          // 通知會寄到這個信箱（D93）
         if (!Set.of("BACHELOR", "MASTER", "PHD").contains(in.degree())) throw ApiException.badRequest("學制須為 BACHELOR／MASTER／PHD");
         if (in.year() == null || in.year() < 1 || in.year() > 7) throw ApiException.badRequest("年級須介於 1–7");
         if (in.departmentId() == null || db.count("SELECT count(*) FROM departments WHERE id = :d", "d", in.departmentId()) == 0) throw ApiException.badRequest("系所不存在");
         int entryYear = in.entryYear() == null ? currentAcademicYear() - (in.year() - 1) : in.entryYear();   // 未填則由年級推算
         if (entryYear < 90 || entryYear > currentAcademicYear() + 1) throw ApiException.badRequest("入學學年度須為民國年（例如 115）");
-        if (db.count("SELECT count(*) FROM users WHERE student_no = :s OR email = :e", "s", in.studentNo(), "e", in.email()) > 0)
+        if (db.count("SELECT count(*) FROM users WHERE student_no = :s OR email = :e", "s", in.studentNo().trim(), "e", email) > 0)
             throw ApiException.conflict("DUPLICATE", "學號或 Email 已註冊");
         LocalDate grad;
         try { grad = LocalDate.parse(in.expectedGraduation()); } catch (Exception e) { throw ApiException.badRequest("預計畢業日格式須為 YYYY-MM-DD"); }
         int id = db.insertReturningId("""
                 INSERT INTO users (student_no, name, email, password_hash, degree, year, department_id, entry_year, expected_graduation, created_at)
                 VALUES (:s, :n, :e, :p, :d, :y, :dep, :ey, :g, :t) RETURNING id""",
-                "s", in.studentNo().trim(), "n", in.name().trim(), "e", in.email().trim().toLowerCase(), "p", encoder.encode(in.password()),
+                "s", in.studentNo().trim(), "n", in.name().trim(), "e", email, "p", encoder.encode(in.password()),
                 "d", in.degree(), "y", in.year(), "dep", in.departmentId(), "ey", entryYear, "g", grad, "t", Db.ts(clock.instant()));
         LocalDate today = LocalDate.now(clock);
         db.exec("INSERT INTO user_availability VALUES (:u, :h, :f, :t)", "u", id, "h", in.hoursPerWeek() == null ? 8 : in.hoursPerWeek(), "f", today, "t", today.plusMonths(6));
@@ -98,6 +104,7 @@ public class UserService {
         m.put("levelBands", profile.bandsOf(uid).list());
         m.put("aiConsent", hasAiConsent(uid));
         m.put("profile", profileFields(uid));
+        m.put("emailNotifications", mail.reaches(uid));          // 通知信會不會寄到這個帳號的信箱（帳號設定的「通知」用它說明）
         m.put("stats", stats.of(uid).toMap());
         m.put("unreadNotifications", db.count("SELECT count(*) FROM notifications WHERE user_id = :u AND read_at IS NULL", "u", uid));
         return m;
@@ -284,7 +291,8 @@ public class UserService {
     public Map<String, Object> profileFields(int uid) {
         var r = db.required("""
                 SELECT open_to_invite "openToInvite", intro, avatar, pref_team "prefTeam", pref_comm "prefComm", pref_plan "prefPlan",
-                       desired_roles "desiredRoles", time_slots, show_records "showRecords" FROM users WHERE id = :u""", "找不到使用者", "u", uid);
+                       desired_roles "desiredRoles", time_slots, show_records "showRecords",
+                       notify_team "notifyTeam", notify_message "notifyMessage" FROM users WHERE id = :u""", "找不到使用者", "u", uid);
         Map<String, Object> m = new LinkedHashMap<>(r);
         m.put("timeSlots", PeopleService.slots((String) m.remove("time_slots")));
         return m;
@@ -293,9 +301,11 @@ public class UserService {
     /**
      * 每一欄都可以不送（不送就不改）。文字欄位送空字串表示清空；偏好送空字串表示「不填」。
      * timeSlots 是「星期-時段」的清單：星期 0–6（一到日）、時段 0–3（上午、中午、下午、晚上）。
+     * notifyTeam、notifyMessage 是帳號設定的兩個通知開關（D93）；其他通知固定開著，沒有對應的欄位。
      */
     public record ProfileIn(Boolean openToInvite, String intro, String avatar, String prefTeam, String prefComm, String prefPlan,
-                            String desiredRoles, List<String> timeSlots, Boolean showRecords, Integer hoursPerWeek) {}
+                            String desiredRoles, List<String> timeSlots, Boolean showRecords, Integer hoursPerWeek,
+                            Boolean notifyTeam, Boolean notifyMessage) {}
 
     @Transactional
     public Map<String, Object> updateProfile(int uid, ProfileIn in) {
@@ -321,6 +331,8 @@ public class UserService {
                 UPDATE users SET
                   open_to_invite = coalesce(cast(:open AS boolean), open_to_invite),
                   show_records   = coalesce(cast(:show AS boolean), show_records),
+                  notify_team    = coalesce(cast(:nteam AS boolean), notify_team),
+                  notify_message = coalesce(cast(:nmsg AS boolean), notify_message),
                   intro          = CASE WHEN cast(:intro AS text) IS NULL THEN intro ELSE nullif(cast(:intro AS text), '') END,
                   avatar         = CASE WHEN cast(:avatar AS text) IS NULL THEN avatar ELSE nullif(cast(:avatar AS text), '') END,
                   pref_team      = CASE WHEN cast(:pt AS text) IS NULL THEN pref_team ELSE nullif(cast(:pt AS text), '') END,
@@ -329,7 +341,7 @@ public class UserService {
                   desired_roles  = CASE WHEN cast(:roles AS text) IS NULL THEN desired_roles ELSE nullif(cast(:roles AS text), '') END,
                   time_slots     = CASE WHEN cast(:slots AS text) IS NULL THEN time_slots ELSE nullif(cast(:slots AS text), '') END
                 WHERE id = :u""",
-                "open", in.openToInvite(), "show", in.showRecords(), "intro", strip(in.intro()), "avatar", strip(in.avatar()),
+                "open", in.openToInvite(), "show", in.showRecords(), "nteam", in.notifyTeam(), "nmsg", in.notifyMessage(), "intro", strip(in.intro()), "avatar", strip(in.avatar()),
                 "pt", strip(in.prefTeam()), "pc", strip(in.prefComm()), "pp", strip(in.prefPlan()), "roles", strip(in.desiredRoles()), "slots", slots, "u", uid);
         if (in.hoursPerWeek() != null) {
             LocalDate today = LocalDate.now(clock);

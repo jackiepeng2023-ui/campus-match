@@ -55,7 +55,9 @@
 
       <section v-if="r.showRecords || r.isMe" class="cv-section cv-wide">
         <h2>證照、作品與得獎</h2>
-        <p v-if="r.isMe && !r.showRecords" class="hintbar" style="margin-bottom:14px">這一區目前只有你看得到。到「編輯履歷」打開「公開證照、作品與得獎的名稱」，別人才看得到。</p>
+        <p v-if="r.isMe" class="hintbar" style="margin-bottom:14px">{{ r.showRecords
+          ? '這一區登入的同學都看得到：名稱、發證單位或獎項名次、日期、相關技能與是否已驗證；沒有證明連結、成績與分數。不想公開的話，到「編輯履歷」關掉「公開證照、作品與得獎的名稱」。'
+          : '你關掉了公開，這一區目前只有你看得到。到「編輯履歷」打開「公開證照、作品與得獎的名稱」，別人就看得到。' }}</p>
         <div class="grid grid-2" style="gap:0 55px">
           <div>
             <div v-for="c in r.credentials" :key="'c' + c.id" class="cv-entry">

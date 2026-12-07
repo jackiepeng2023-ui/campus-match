@@ -193,7 +193,8 @@ async function api(method, path, token, body) {
   await B.waitForSelector('.mainnav a:has-text("訊息") .badge', { timeout: 8000 }).catch(() => {});
   ok('被邀請的同學看到通知與訊息的紅點', await B.locator('a.round.bell .badge').count() === 1 && await B.locator('.mainnav a:has-text("訊息") .badge').count() === 1);
   await B.click('a.round.bell'); await B.waitForSelector('.hub-main .nitem');
-  ok('鈴鐺進通知中心整頁，左邊是類別', B.url().endsWith('#/notifications') && await B.locator('.hub-side button').count() === 6);
+  ok('鈴鐺進通知中心整頁，左邊是類別，最下面連到通知設定', B.url().endsWith('#/notifications') && await B.locator('.hub-side button').count() === 6
+    && await B.getAttribute('.hub-side a:has-text("通知設定")', 'href') === '#/account?tab=settings');
   await B.click('.hub-side button:has-text("待處理")'); await B.waitForSelector('.nitem button:has-text("接受")');
   ok('「待處理」列出等我回覆的邀請，可以直接接受或婉拒', (await B.locator('.nitem h3').first().innerText()).includes('創業一號'));
   await shot(B, '通知中心-待處理');
@@ -245,8 +246,27 @@ async function api(method, path, token, body) {
     && await A.locator('.nitem:has-text("Imagine 提案組")').count() === 1 && await A.locator(`.nitem:has-text("${fitTitle}")`).count() === 1);
   await shot(A, '個人管理中心');
   await A.click('.hub-side button:has-text("帳號設定")'); await A.waitForSelector('.kvlist');
-  ok('帳號設定有基本資料、AI 助理的同意開關、登出', await A.locator('.switch[role=switch]').count() === 1 && await A.locator('.hub-main button:has-text("登出這台裝置")').count() === 1);
+  ok('帳號設定有基本資料、通知的兩個開關、AI 助理的同意開關、登出', await A.locator('.switch[role=switch]').count() === 3 && await A.locator('.hub-main button:has-text("登出這台裝置")').count() === 1);
+  const tokA0 = await A.evaluate(() => localStorage.getItem('token'));
+  await A.waitForFunction(() => document.querySelector('.hub-main').innerText.includes('這台伺服器'), null, { timeout: 8000 }).catch(() => {});   // 通知會送到哪裡要等 /meta 回來（沒等到就由下一行報失敗）
+  const settings = await A.locator('.hub-main').innerText();
+  ok('通知：「隊伍動態」「新訊息」兩個開關預設開啟，並寫明哪些通知固定開著、通知會送到哪裡', await A.getAttribute('#sw-notify-team', 'aria-checked') === 'true'
+    && await A.getAttribute('#sw-notify-message', 'aria-checked') === 'true' && settings.includes('固定會通知、不能關的：收到申請或邀請') && settings.includes('報名截止提醒')
+    && settings.includes('通知會出現在站內的通知中心。這台伺服器還沒有設定寄信與手機推播，目前只有站內通知。'));
   await shot(A, '個人管理中心-帳號設定');
+  await A.click('#sw-notify-team'); await A.waitForFunction(() => document.querySelector('#sw-notify-team').getAttribute('aria-checked') === 'false');
+  await A.waitForSelector('.toast.success');
+  ok('關掉「隊伍動態」：開關變灰、有提示，伺服器也記住了', (await A.locator('.toast').innerText()).includes('有人加入、退出隊伍時不再通知')
+    && (await api('GET', '/me', tokA0)).profile.notifyTeam === false && (await api('GET', '/me', tokA0)).profile.notifyMessage === true);
+  await A.waitForFunction(() => !document.querySelector('.toast'));
+  await A.click('#sw-notify-message'); await A.waitForFunction(() => document.querySelector('#sw-notify-message').getAttribute('aria-checked') === 'false');
+  await A.reload(); await A.waitForSelector('#sw-notify-team');
+  ok('重新整理後兩個開關都還是關的', await A.getAttribute('#sw-notify-team', 'aria-checked') === 'false' && await A.getAttribute('#sw-notify-message', 'aria-checked') === 'false');
+  await A.click('#sw-notify-team'); await A.waitForFunction(() => document.querySelector('#sw-notify-team').getAttribute('aria-checked') === 'true');
+  await A.waitForFunction(() => !document.querySelector('.toast'));
+  await A.click('#sw-notify-message'); await A.waitForFunction(() => document.querySelector('#sw-notify-message').getAttribute('aria-checked') === 'true');
+  ok('再打開就回到預設', (await api('GET', '/me', tokA0)).profile.notifyTeam === true && (await api('GET', '/me', tokA0)).profile.notifyMessage === true);
+  await A.waitForFunction(() => !document.querySelector('.toast'));
 
   await nav(A, '找老師'); await A.waitForSelector('.ltable tbody tr.sec');
   const teachersAll = (await api('GET', '/teachers', await A.evaluate(() => localStorage.getItem('token')))).length;
@@ -279,7 +299,8 @@ async function api(method, path, token, body) {
   await A.click('.subtabs a:has-text("編輯履歷")'); await A.waitForSelector('#sw-open');
   ok('編輯履歷左邊分七段，先開「基本資料」', (await A.locator('.edit-hub .hub-side button > span:first-child').allInnerTexts()).join('、') === '基本資料、專業技能、證照與作品集、得獎紀錄、合作偏好、修課成績、合作互評'
     && await A.getAttribute('.edit-hub .hub-side button.on', 'aria-pressed') === 'true' && (await A.locator('.edit-hub .hub-side button.on > span:first-child').innerText()) === '基本資料');
-  ok('編輯履歷有「開放找隊友與 AI 媒合」開關，預設開啟', await A.getAttribute('#sw-open', 'aria-checked') === 'true' && await A.getAttribute('#sw-records', 'aria-checked') === 'false');
+  ok('編輯履歷有「開放找隊友與 AI 媒合」「公開證照、作品與得獎的名稱」兩個開關，都預設開啟', await A.getAttribute('#sw-open', 'aria-checked') === 'true'
+    && await A.getAttribute('#sw-records', 'aria-checked') === 'true' && (await A.locator('.switchrow:has(#sw-records)').innerText()).includes('預設公開'));
   await A.click('.avapick button >> nth=2'); await A.fill('#pf-intro', '想把課堂上學的企劃和財務分析用在真的題目上，正在找會做介面和簡報的隊友。');
   await A.click('section:has(#pf-intro) button:has-text("儲存")'); await A.waitForSelector('.toast.success');
   ok('選了松鼠頭像之後，右上角的頭像也換成那一張', await pics(A, '.top .round.me img') === 1);
@@ -306,8 +327,22 @@ async function api(method, path, token, body) {
   ok('儲存的自我介紹、頭像、合作偏好、時段出現在履歷上', (await A.locator('.cv-intro').innerText()).includes('財務分析') && await pics(A, '.cv-header .ava img') === 1
     && (await A.locator('.cv-sheet').innerText()).includes('喜歡團隊合作') && (await A.locator('.cv-sheet').innerText()).includes('平日晚上；週六上午'));
   await B.goto(BASE + '/#/users/1'); await B.waitForSelector('.cv-sheet');
-  ok('別人看我的履歷：看得到合作偏好，看不到沒公開的證照與得獎', (await B.locator('.cv-sheet').innerText()).includes('企劃、簡報主講') && !(await B.locator('.cv-section h2').allInnerTexts()).some(t => t.includes('證照')));
+  const records = B.locator('.cv-section:has(h2:has-text("證照"))');
+  ok('別人看我的履歷：看得到合作偏好；證照、作品與得獎預設公開，只有名稱與日期，沒有連結、成績與分數', (await B.locator('.cv-sheet').innerText()).includes('企劃、簡報主講')
+    && await records.count() === 1 && await records.locator('.cv-entry').count() >= 1 && await records.locator('a').count() === 0 && await records.locator('.hintbar').count() === 0
+    && !/https?:|\d+ 分（|\d+\.\d/.test(await records.innerText()), `${await records.locator('.cv-entry').count()} 筆`);
   await shot(B, '看履歷');
+  ok('本人在自己的履歷上看得到「這一區登入的同學都看得到」的說明', (await A.locator('.cv-section:has(h2:has-text("證照")) .hintbar').innerText()).includes('這一區登入的同學都看得到'));
+  await A.click('.subtabs a:has-text("編輯履歷")'); await section(A, '基本資料', '#sw-records');
+  await A.waitForFunction(() => !document.querySelector('.toast'));
+  await A.click('#sw-records'); await A.waitForFunction(() => document.querySelector('#sw-records').getAttribute('aria-checked') === 'false');
+  await B.reload(); await B.waitForSelector('.cv-sheet');
+  ok('本人關掉公開之後，別人的履歷上沒有這一區', !(await B.locator('.cv-section h2').allInnerTexts()).some(t => t.includes('證照')));
+  await A.click('.subtabs a:has-text("履歷總覽")'); await A.waitForSelector('.cv-intro');
+  ok('本人仍然看得到這一區，說明改成「目前只有你看得到」', (await A.locator('.cv-section:has(h2:has-text("證照")) .hintbar').innerText()).includes('這一區目前只有你看得到'));
+  await A.click('.subtabs a:has-text("編輯履歷")'); await section(A, '基本資料', '#sw-records');
+  await A.waitForFunction(() => !document.querySelector('.toast'));
+  await A.click('#sw-records'); await A.waitForFunction(() => document.querySelector('#sw-records').getAttribute('aria-checked') === 'true');     // 改回預設
   await A.click('.subtabs a:has-text("成長方向")'); await A.waitForSelector('.gap-item');
   ok('成長方向列出想參加的比賽還缺哪些技能，不顯示分數', await A.locator('.gap-item').count() >= 2 && !/\d+\.\d/.test(await A.locator('main').innerText()));
   ok('兩格都填之前不能產生 Prompt', await A.locator('button:has-text("產生 Prompt")').isDisabled());
@@ -370,6 +405,7 @@ async function api(method, path, token, body) {
   await M.goto(BASE + '/#/admin'); await M.waitForSelector('.card');
   await M.waitForFunction(() => document.querySelectorAll('canvas[style*="display"]').length >= 2);      // 兩張圖表畫好
   await M.waitForSelector('text=最近的對話');                                                            // 最後一批資料回來
+  ok('管理頁有 Email 通知的狀態：沒有設定寄信主機時寫明只有站內通知', (await M.locator('#mail-status').innerText()).includes('未設定寄信主機：只有站內通知'));
   await shot(M, '管理頁', false);
   await M.goto(BASE + '/#/messages'); await M.waitForSelector('text=還沒有對話');
   ok('管理員的訊息頁是空的，空白處有松鼠', await pics(M, '.im-main .sticker') === 1);

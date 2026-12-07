@@ -436,6 +436,11 @@ public class CaseService {
                 notify.notify(Db.i(m.get("user_id")), "FORMED", "成隊了", "「" + title + "」人到齊了。下一步：到比賽官網完成報名", "/cases/" + caseId);
             events.publishEvent(new TeamFormed(caseId, title, false, false, null));
             notify.log(uid, "case", caseId, "FORMED", null);
+        } else {
+            // 隊伍動態：告訴其他隊友有人加入。加入的人與隊長已經知道（其中一方按了接受，另一方收到「成為隊友了」）；剛好收滿時由「成隊了」通知，不重複。
+            String joinerName = db.scalar(String.class, "SELECT name FROM users WHERE id = :u", "u", joiner);
+            for (var m : db.list("SELECT user_id FROM case_members WHERE case_id = :c AND user_id NOT IN (:j, :o) ORDER BY user_id", "c", caseId, "j", joiner, "o", ownerId))
+                notify.notify(Db.i(m.get("user_id")), "MEMBER_JOINED", "有新隊友加入", joinerName + " 加入了「" + title + "」", "/cases/" + caseId);
         }
         notify.log(uid, "engagement", engagementId, "ACCEPT", null);
         return detail(caseId, uid, false);

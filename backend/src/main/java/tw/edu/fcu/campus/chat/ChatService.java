@@ -186,7 +186,7 @@ public class ChatService {
         int perMinute = rate == null ? 30 : rate;
         if (perMinute > 0 && db.count("SELECT count(*) FROM messages WHERE sender_id = :u AND created_at > :t", "u", uid, "t", Db.ts(clock.instant().minusSeconds(60))) >= perMinute)
             throw new ApiException(429, "RATE_LIMITED", "傳得太快了，等一下再傳");
-        return insert(convId, uid, "TEXT", text, clientId);
+        return insert(convId, uid, "TEXT", text, clientId, true);
     }
 
     /** 更新已讀位置；回傳我全部對話的未讀總數（給導覽列的紅點） */
@@ -207,8 +207,11 @@ public class ChatService {
                   AND (m.sender_id IS NULL OR m.sender_id <> :u)""", "u", uid);
     }
 
-    /** 寫入一則訊息、更新對話的最後一則、把發送者標成已讀，並排入推送。呼叫前必須已經鎖住對話列。 */
-    private Map<String, Object> insert(int convId, Integer senderId, String kind, String body, String clientId) {
+    /**
+     * 寫入一則訊息、更新對話的最後一則、把發送者標成已讀，並排入推送。呼叫前必須已經鎖住對話列。
+     * alert：不在線上的成員要不要另外收到「你有新訊息」的提醒（只有同學自己在聊天室送出的訊息要）。
+     */
+    private Map<String, Object> insert(int convId, Integer senderId, String kind, String body, String clientId, boolean alert) {
         Instant now = clock.instant();
         Long id = db.jdbc.queryForObject("""
                 INSERT INTO messages (conversation_id, sender_id, kind, body, client_id, created_at) VALUES (:c, :s, :k, :b, :cid, :t) RETURNING id""",
@@ -216,7 +219,7 @@ public class ChatService {
         db.exec("UPDATE conversations SET last_message_id = :m, last_message_at = :t WHERE id = :c", "m", id, "t", Db.ts(now), "c", convId);
         if (senderId != null) markReadUpTo(convId, senderId, id);
         Map<String, Object> msg = db.one(MESSAGE + "WHERE m.id = :id", "id", id);
-        events.publishEvent(new ChatEvents.MessagePosted(convId, id, senderId, members(convId), mapOf("type", "message.new", "conversationId", convId, "message", msg)));
+        events.publishEvent(new ChatEvents.MessagePosted(convId, id, senderId, members(convId), mapOf("type", "message.new", "conversationId", convId, "message", msg), alert));
         return msg;
     }
 
@@ -279,7 +282,7 @@ public class ChatService {
     /** 系統訊息：流程上發生的事。actorId 是做這件事的人，他自己不會被標成未讀。 */
     Map<String, Object> system(int convId, String body, Integer actorId) {
         lock(convId);
-        Map<String, Object> msg = insert(convId, null, "SYSTEM", body, null);
+        Map<String, Object> msg = insert(convId, null, "SYSTEM", body, null, false);
         if (actorId != null) markReadUpTo(convId, actorId, ((Number) msg.get("id")).longValue());
         return msg;
     }
@@ -287,7 +290,7 @@ public class ChatService {
     /** 申請或邀請時附的那一句話，當成對話的第一則文字訊息（不受每分鐘則數限制） */
     Map<String, Object> text(int convId, int senderId, String body) {
         lock(convId);
-        return insert(convId, senderId, "TEXT", body.length() > MAX_BODY ? body.substring(0, MAX_BODY) : body, null);
+        return insert(convId, senderId, "TEXT", body.length() > MAX_BODY ? body.substring(0, MAX_BODY) : body, null, false);
     }
 
     void push(Collection<Integer> userIds, Object... kv) {

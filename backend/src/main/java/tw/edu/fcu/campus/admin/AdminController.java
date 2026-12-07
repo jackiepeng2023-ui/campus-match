@@ -7,6 +7,7 @@ import tw.edu.fcu.campus.common.Db;
 import tw.edu.fcu.campus.config.DbInit;
 import tw.edu.fcu.campus.common.Current;
 import tw.edu.fcu.campus.config.DemoClock;
+import tw.edu.fcu.campus.notify.MailChannel;
 import tw.edu.fcu.campus.profile.SkillProfileService;
 
 import java.time.Duration;
@@ -26,15 +27,16 @@ public class AdminController {
     private final DbInit dbInit;
     private final UserService users;
     private final SkillProfileService profile;
+    private final MailChannel mail;
     private final boolean demoClock;
 
     /** 會影響 Skill Profile 的參數：變更後全體重新盤點 */
     private static final Set<String> PROFILE_PARAMS = Set.of("self_declared_cap", "course_grade_verified", "max_skills_per_evidence",
             "case_evidence_min_match_x10", "case_confirm_match_x10");
 
-    public AdminController(Db db, DemoClock clock, SchedulerService scheduler, DbInit dbInit, UserService users, SkillProfileService profile,
+    public AdminController(Db db, DemoClock clock, SchedulerService scheduler, DbInit dbInit, UserService users, SkillProfileService profile, MailChannel mail,
                            @Value("${app.demo-clock}") boolean demoClock) {
-        this.db = db; this.clock = clock; this.scheduler = scheduler; this.dbInit = dbInit; this.users = users; this.profile = profile; this.demoClock = demoClock;
+        this.db = db; this.clock = clock; this.scheduler = scheduler; this.dbInit = dbInit; this.users = users; this.profile = profile; this.mail = mail; this.demoClock = demoClock;
     }
 
     @GetMapping("/params")
@@ -178,12 +180,17 @@ public class AdminController {
     @PostMapping("/run-jobs")
     public Map<String, Object> runJobs() { return scheduler.runAll(); }
 
+    /** Email 通知的狀態：有沒有設定寄信主機、這次啟動以來寄出與失敗的封數（不含收件人） */
+    @GetMapping("/mail")
+    public Map<String, Object> mail() { return mail.status(); }
+
     /** 重建 schema 與種子資料（彩排之間使用） */
     @PostMapping("/reset")
     public Map<String, Object> reset() throws Exception {
         if (!demoClock) throw ApiException.forbidden("正式環境不允許重置");
         clock.reset();
         dbInit.reload();
+        mail.reset();
         return Map.of("ok", true, "now", clock.instant().toString());
     }
 
