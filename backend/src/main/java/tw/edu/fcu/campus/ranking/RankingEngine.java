@@ -12,7 +12,7 @@ import java.util.Map;
  * 規則守門：G1 身分、G2 必要技能、G3 時間、G4 名額 全部通過才排序。
  * 分數 = 100 × (wS·S + wT·T + wR·R + wP·P + wC·C)，各項 0–1（D37）。
  * S 以 Skill Profile 的技能分數（0–100，由證據推估、不疊加）計算，門檻以三階（初階／中階／進階）比較（D53）；
- * S 乘上可信度係數（D38）；R = 0.75×互評 + 0.25×得獎（D41）。理由只揭露階級與可信狀態（已驗證／修課成績／自述），不揭露分數（D16）。
+ * S 乘上可信度係數（D38）；R = 0.75×互評 + 0.25×得獎（D41）。互評 = 平均每則互評收到的標籤數 ÷ 3（3.1 起互評改成標籤，規格書第 8.8 節）。理由只揭露階級與可信狀態（已驗證／修課成績／自述），不揭露分數（D16）。
  */
 public final class RankingEngine {
 
@@ -97,7 +97,7 @@ public final class RankingEngine {
         double peer = c.peerScore() == null ? 0.5 : c.peerScore();
         double R = 0.75 * peer + 0.25 * Math.min(c.awardScore(), 1.0);
         if (c.peerScore() == null) reasons.add("尚無互評紀錄（冷啟動 0.5）");
-        else reasons.add("隊友評價 " + String.format("%.1f", peer * 5) + "／5");
+        else reasons.add("合作標籤：平均每則互評 " + String.format("%.1f", peer * 3) + " 個");
         if (c.awardScore() > 0) reasons.add("得獎加成 " + String.format("%.2f", Math.min(c.awardScore(), 1.0)));
 
         // P 回應率

@@ -11,20 +11,30 @@
       <div class="card" style="padding:10px">
         <button class="btn secondary sm" style="width:100%" @click="newSession">＋ 新對話</button>
         <div v-for="s in sessions" :key="s.id" class="sess-row">
-          <a class="sess" :class="{ on: s.id === sid }" @click="openSession(s.id)" :title="s.title">{{ s.title || '（未命名）' }}</a>
-          <button class="sess-del" title="刪除這個對話（含執行軌跡）" :disabled="busy" @click="removeSession(s)">×</button>
+          <button type="button" class="sess" :class="{ on: s.id === sid }" :title="s.title" @click="openSession(s.id)">{{ s.title || '（未命名）' }}</button>
+          <button type="button" class="sess-del" title="刪除這個對話（含執行軌跡）" :aria-label="'刪除對話「' + (s.title || '未命名') + '」'" :disabled="busy" @click="removeSession(s)">×</button>
         </div>
         <p v-if="sessions.length" class="sub small" style="margin:8px 4px 0">對話存在本系統；刪除後訊息與執行軌跡一併清除。</p>
       </div>
     </div>
 
-    <div class="stack">
+    <!-- 浮動視窗的「紀錄」分頁：過去的對話，點一則回到「對話」分頁接著聊 -->
+    <div v-if="pane === 'history'" class="ai-hist">
+      <p v-if="!sessions.length" class="sub" style="margin:0">還沒有對話紀錄。問過問題之後，會列在這裡。</p>
+      <div v-for="s in sessions" :key="s.id" class="hist-row">
+        <button type="button" class="hist-open" :class="{ on: s.id === sid }" @click="pick(s.id)"><b>{{ s.title || '（未命名）' }}</b><span class="sub small">{{ fmtTime(s.updatedAt) }} · {{ s.messages }} 則訊息</span></button>
+        <button type="button" class="hist-del" :aria-label="'刪除對話「' + (s.title || '未命名') + '」'" title="刪除這個對話" :disabled="busy" @click="removeSession(s)">×</button>
+      </div>
+      <p v-if="sessions.length" class="sub small" style="margin:4px 2px 0">對話存在本系統，只有你看得到；刪除後訊息一併清除。</p>
+    </div>
+
+    <div v-show="pane !== 'history'" class="stack">
       <div class="card" v-if="!messages.length">
         <div class="with-art intro" style="align-items:flex-start">
           <Squirrel pose="wink" :size="84" />
           <div style="min-width:0">
             <h2>說出你的目標，我來拆步驟</h2>
-            <p class="sub" style="margin:0">我會依序呼叫「能力盤點模組」與三個媒合 Agent（競賽、學生、教師），每一步都看得到；要開隊或邀請隊友時，我只會準備草稿，由你按確認。</p>
+            <p class="sub" style="margin:0">我會先整理你的技能，再找適合的比賽、互補的隊友和專長相符的老師，每一步都看得到；要開隊或邀請隊友時，我只會準備草稿，由你按確認。</p>
           </div>
         </div>
         <div class="suggest" style="margin-top:14px"><button v-for="q in starters" :key="q" @click="send(q)">{{ q }}</button></div>
@@ -50,17 +60,17 @@
           <div class="answer" style="margin-top:12px" v-if="m.content">{{ m.content }}</div>
           <div style="margin-top:12px" v-if="m.cards && m.cards.length">
             <template v-for="(c, i) in m.cards" :key="i">
-              <div v-if="c.type === 'profile'" class="acard"><h4><span class="pill">能力盤點</span>Skill Profile：{{ c.total }} 項技能
+              <div v-if="c.type === 'profile'" class="acard"><h4><span class="pill">整理技能</span>你的技能：{{ c.total }} 項
                 <span class="sub small">{{ Object.entries(c.byTier).map(([k, v]) => k + ' ' + v).join('、') }}｜{{ Object.entries(c.byTrust).map(([k, v]) => k + ' ' + v).join('、') }}</span></h4>
                 <div class="row"><span v-for="s in c.top" :key="s.name" class="chip">{{ s.name }} <span class="lv">{{ s.tier }}</span> <span class="pill" :class="trustColor(s.trust)">{{ s.trustLabel }}</span></span><router-link to="/profile" class="small">看全部與證據 →</router-link></div></div>
-              <div v-else-if="c.type === 'competitions'" class="acard"><h4><span class="pill blue">競賽 Agent</span>推薦競賽 <span class="sub small">可報名 {{ c.totalEligible }} 筆（已截止 {{ c.skipped.closed }}、學制不符 {{ c.skipped.ineligible }}、技能無交集 {{ c.skipped.unrelated }}）</span></h4>
+              <div v-else-if="c.type === 'competitions'" class="acard"><h4><span class="pill blue">找比賽</span>推薦的比賽 <span class="sub small">可報名 {{ c.totalEligible }} 筆（已截止 {{ c.skipped.closed }}、學制不符 {{ c.skipped.ineligible }}、技能無交集 {{ c.skipped.unrelated }}）</span></h4>
                 <CompetitionCard v-for="x in c.recommended" :key="x.id" :c="x"><div class="suggest" style="margin-top:6px" v-if="i === lastCardIndex(m, 'competitions') && !busy"><button @click="send('幫我找「' + (x.shortName || x.name) + '」的隊友')">找這個競賽的隊友</button><button @click="send('「' + (x.shortName || x.name) + '」誰可以指導？')">找指導老師</button></div></CompetitionCard>
                 <div v-if="!c.recommended.length" class="sub small">目前沒有符合資格、與你的技能相關且還能報名的競賽。</div><AgentTrace :lines="c.trace" /></div>
-              <div v-else-if="c.type === 'competition'" class="acard"><h4><span class="pill blue">競賽 Agent</span>競賽評估</h4><CompetitionCard :c="c" show-reasons />
+              <div v-else-if="c.type === 'competition'" class="acard"><h4><span class="pill blue">找比賽</span>這場比賽適不適合</h4><CompetitionCard :c="c" show-reasons />
                 <div class="sub small" style="margin-top:6px">資料查證日 {{ c.checkedAt }}，日期與資格以<a :href="c.url || c.sourceUrl" target="_blank" rel="noopener">官方公告</a>為準。</div></div>
-              <div v-else-if="c.type === 'competition_list'" class="acard"><h4><span class="pill blue">競賽 Agent</span>搜尋「{{ c.keyword }}」：{{ c.items.length }} 筆</h4><CompetitionCard v-for="x in c.items" :key="x.id" :c="x" /></div>
-              <div v-else-if="c.type === 'teammates'" class="acard"><h4><span class="pill green">學生 Agent</span>互補隊友 <span class="sub small">團隊缺口 {{ c.gaps.length }} 項 · 候選人 {{ c.totalCandidates }} 位</span></h4><TeammatesCard :data="c" :limit="4" /></div>
-              <div v-else-if="c.type === 'teachers'" class="acard"><h4><span class="pill purple">教師 Agent</span>指導老師 <span class="sub small">專長相符 {{ c.totalMatched }} 位</span></h4><TeachersCard :data="c" /></div>
+              <div v-else-if="c.type === 'competition_list'" class="acard"><h4><span class="pill blue">找比賽</span>搜尋「{{ c.keyword }}」：{{ c.items.length }} 筆</h4><CompetitionCard v-for="x in c.items" :key="x.id" :c="x" /></div>
+              <div v-else-if="c.type === 'teammates'" class="acard"><h4><span class="pill green">找隊友</span>互補的隊友 <span class="sub small">團隊缺口 {{ c.gaps.length }} 項 · 候選人 {{ c.totalCandidates }} 位</span></h4><TeammatesCard :data="c" :limit="4" /></div>
+              <div v-else-if="c.type === 'teachers'" class="acard"><h4><span class="pill purple">找老師</span>指導老師 <span class="sub small">專長相符 {{ c.totalMatched }} 位</span></h4><TeachersCard :data="c" /></div>
               <ActionCard v-else-if="c.type === 'action'" :card="c" @changed="loadSessions" />
             </template>
           </div>
@@ -81,13 +91,15 @@
 <script setup>
 import { ref, computed, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { get, post, del } from '../api'
-import { store, labels, trustColor } from '../store'
+import { store, labels, trustColor, fmtTime } from '../store'
 import CompetitionCard from '../components/CompetitionCard.vue'
 import TeammatesCard from '../components/TeammatesCard.vue'
 import TeachersCard from '../components/TeachersCard.vue'
 import ActionCard from '../components/ActionCard.vue'
 import AgentTrace from '../components/AgentTrace.vue'
 import Squirrel from '../components/Squirrel.vue'
+defineProps({ pane: { type: String, default: 'chat' } })                   // 浮動視窗用：'chat' 或 'history'；整頁版不傳
+const emit = defineEmits(['opened'])
 const st = ref(null), sessions = ref([]), sid = ref(null), messages = ref([]), text = ref(''), busy = ref(false), bottom = ref(null)
 const starters = ['我想參加比賽，幫我規劃', '我的技能強弱項是什麼？', '推薦我可以參加的比賽', '幫我找互補的隊友', '誰可以指導？']
 const toolGroups = computed(() => { const g = {}; for (const t of st.value?.tools || []) (g[t.agent] ||= []).push(t.name); return g })
@@ -97,6 +109,7 @@ const scroll = () => nextTick(() => bottom.value?.scrollIntoView({ behavior: 'sm
 async function loadSessions() { sessions.value = await get('/assistant/sessions'); st.value = await get('/assistant/status') }
 async function openSession(id) { sid.value = id; messages.value = (await get('/assistant/sessions/' + id)).messages; scroll(); const run = messages.value.find(m => m.status === 'RUNNING'); if (run) { busy.value = true; poll(run.id) } }
 function newSession() { sid.value = null; messages.value = [] }
+async function pick(id) { try { await openSession(id); emit('opened') } catch (e) { store.notify(e.message, 'error') } }
 async function removeSession(s) {
   if (!confirm(`刪除對話「${s.title || '未命名'}」？訊息與執行軌跡會一併刪除，無法復原。`)) return
   try { await del('/assistant/sessions/' + s.id); if (sid.value === s.id) newSession(); sessions.value = await get('/assistant/sessions') } catch (e) { store.notify(e.message, 'error') }
@@ -132,4 +145,5 @@ async function downloadTrace() {
 }
 onMounted(async () => { await store.loadMeta(); await loadSessions() })
 onBeforeUnmount(() => { alive = false; clearTimeout(timer) })
+defineExpose({ newSession })              // 浮動視窗的「新對話」按鈕會呼叫
 </script>

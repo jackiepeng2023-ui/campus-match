@@ -1,0 +1,147 @@
+<template>
+  <div>
+    <div class="head art">
+      <div><h1>個人管理中心</h1><p class="lead">{{ student ? '你的隊伍、申請與邀請，還有帳號設定都在這裡。' : '管理員帳號的設定。' }}</p></div>
+      <Squirrel pose="stand" :size="104" />
+    </div>
+
+    <div class="hub">
+      <nav class="hub-side" aria-label="個人管理">
+        <button v-if="student" type="button" :class="{ on: tab === 'teams' }" :aria-pressed="tab === 'teams'" @click="go('teams')"><span>我的找隊友</span><span v-if="waiting" class="badge" style="border-color:#fff">{{ waiting }}</span></button>
+        <button type="button" :class="{ on: tab === 'settings' }" :aria-pressed="tab === 'settings'" @click="go('settings')">帳號設定</button>
+        <router-link v-if="student" to="/profile">我的個人履歷 ›</router-link>
+        <router-link to="/notifications">通知中心 ›</router-link>
+        <button type="button" @click="store.logout()">登出</button>
+      </nav>
+
+      <!-- 我的找隊友 -->
+      <section v-if="tab === 'teams'" class="hub-main">
+        <h2>我的找隊友</h2>
+        <p class="sub small">你參加的隊伍，和還在等回覆的申請與邀請。</p>
+        <div v-if="!loaded" class="empty">載入中…</div>
+        <template v-else>
+          <div class="row between" style="margin-top:18px"><h3 style="margin:0">我的隊伍（{{ active.length }}）</h3><router-link to="/teams" class="btn sm white">去找隊伍</router-link></div>
+          <div v-if="!active.length" class="empty"><b>你還沒有隊伍</b>到「找隊友」找一隊申請，或選一場比賽自己開隊。</div>
+          <div v-else class="nlist">
+            <div v-for="t in active" :key="t.id" class="nitem">
+              <div class="body">
+                <h3>{{ t.title }} <span class="tag" :class="statusTag(t.status)" style="margin-left:6px">{{ labels.status[t.status] }}</span> <span v-if="t.ownerId === store.user.id" class="tag peach">我是隊長</span></h3>
+                <div class="sub small">目前 {{ t.filled + 1 }}／{{ t.teamSize }} 人 · 報名截止 {{ md(fmtDate(t.applyDeadline)) }}{{ t.skillNames ? ' · 想找：' + t.skillNames : '' }}</div>
+                <div v-if="t.pendingApplications" class="small urgent" style="margin-top:4px">有 {{ t.pendingApplications }} 筆申請在等你回覆</div>
+              </div>
+              <div class="acts"><router-link :to="'/teams/' + t.id" class="btn sm">進隊伍頁</router-link></div>
+            </div>
+          </div>
+
+          <h3 style="margin:26px 0 0">申請與邀請（{{ pending.length }} 筆等回覆）</h3>
+          <div v-if="!engagements.length" class="empty">還沒有申請或邀請的紀錄。</div>
+          <div v-else class="nlist">
+            <div v-for="e in engagements" :key="e.id" class="nitem" :class="{ unread: e.status === 'PENDING' }">
+              <div class="body">
+                <h3>{{ e.caseTitle }} <span class="tag" :class="e.status === 'PENDING' ? 'yellow' : e.status === 'ACCEPTED' ? 'green' : 'grey'" style="margin-left:6px">{{ labels.eng[e.status] || e.status }}</span></h3>
+                <div class="sub small">{{ e.direction === 'INVITE' ? `隊長 ${e.ownerName}（${e.ownerDepartment}）邀請你` : `你申請加入，隊長 ${e.ownerName}（${e.ownerDepartment}）` }} · {{ fmtTime(e.createdAt) }}
+                  <template v-if="e.status === 'PENDING'"> · 還有 {{ hoursLeft(e.dueAt) }} 小時</template></div>
+              </div>
+              <div class="acts">
+                <template v-if="e.status === 'PENDING' && e.direction === 'INVITE'">
+                  <button class="btn sm" :disabled="busy" @click="respond(e, 'accept')">接受</button><button class="btn sm white" :disabled="busy" @click="respond(e, 'decline')">婉拒</button>
+                </template>
+                <ConfirmButton v-else-if="e.status === 'PENDING'" question="要取消這筆申請嗎？" yes="取消申請" :disabled="busy" @confirm="respond(e, 'withdraw')">取消申請</ConfirmButton>
+                <router-link :to="'/messages?e=' + e.id" class="btn sm white">{{ e.status === 'PENDING' ? '去聊聊' : '看對話' }}</router-link>
+              </div>
+            </div>
+          </div>
+
+          <template v-if="ended.length">
+            <h3 style="margin:26px 0 0">結束的隊伍（{{ ended.length }}）</h3>
+            <div class="nlist">
+              <div v-for="t in ended" :key="t.id" class="nitem">
+                <div class="body"><h3>{{ t.title }} <span class="tag grey" style="margin-left:6px">{{ labels.status[t.status] }}</span></h3>
+                  <div class="sub small">{{ fmtDate(t.startDate) }} ～ {{ fmtDate(t.endDate) }}</div></div>
+                <div class="acts">
+                  <router-link v-if="t.pendingReviews" :to="`/cases/${t.id}/review`" class="btn sm">給隊友回饋（{{ t.pendingReviews }}）</router-link>
+                  <router-link :to="'/teams/' + t.id" class="btn sm white">看隊伍</router-link>
+                </div>
+              </div>
+            </div>
+          </template>
+        </template>
+      </section>
+
+      <!-- 帳號設定 -->
+      <section v-else class="hub-main">
+        <h2>帳號設定</h2>
+        <p class="sub small">基本資料來自註冊時填的內容。</p>
+        <dl class="kvlist" style="margin-top:16px">
+          <dt>姓名</dt><dd>{{ me.name }}</dd>
+          <template v-if="student">
+            <dt>學號</dt><dd>{{ me.studentNo }}</dd>
+            <dt>Email</dt><dd>{{ me.email }}</dd>
+            <dt>系所</dt><dd>{{ me.college }}／{{ me.department }}</dd>
+            <dt>學制與年級</dt><dd>{{ labels.degree[me.degree] }} {{ grade(me.degree, me.year) }}{{ me.entryYear ? '（' + me.entryYear + ' 學年度入學）' : '' }}</dd>
+            <dt>預計畢業</dt><dd>{{ me.expectedGraduation }}</dd>
+          </template>
+          <template v-else><dt>Email</dt><dd>{{ me.email }}</dd><dt>身分</dt><dd>管理員</dd></template>
+        </dl>
+
+        <template v-if="student">
+          <h3 style="margin:26px 0 10px">同意與隱私</h3>
+          <div class="switchrow">
+            <div><b>AI 助理使用外部語言模型</b>
+              <div class="sub small">開啟後，你輸入給 AI 助理的訊息與你的技能階級會傳到外部語言模型服務（Anthropic Claude API，由境外的服務商處理）；不含姓名、學號、Email、原始成績與分數，其他同學一律用代號。關閉時 AI 助理改用內建規則，不傳送任何資料。</div></div>
+            <button type="button" class="switch" role="switch" :aria-checked="!!me.aiConsent" aria-label="AI 助理使用外部語言模型" :disabled="busy" @click="setAi(!me.aiConsent)"></button>
+          </div>
+          <p class="hint" style="margin-top:8px">「開放找隊友」的開關、技能、合作偏好在<router-link to="/profile?tab=edit">個人頁的「編輯履歷」</router-link>。</p>
+
+          <h3 style="margin:26px 0 10px">畢業與資料保存</h3>
+          <p class="sub small">畢業 3 個月後去識別化、6 個月後刪除本人資料（含佐證與 AI 助理對話）；去識別化的隊伍與互評紀錄保留供統計。你也可以隨時刪除帳號。</p>
+          <div class="row">
+            <ConfirmButton question="確認已經畢業？之後會依上面的期限處理資料。" yes="我已畢業" :disabled="busy" @confirm="graduated">我已畢業</ConfirmButton>
+            <ConfirmButton question="刪除後不能復原，本人資料會立即去識別化並刪除。" yes="刪除帳號" danger :disabled="busy" @confirm="deleteMe">刪除帳號</ConfirmButton>
+          </div>
+        </template>
+
+        <h3 style="margin:26px 0 10px">登出</h3>
+        <button type="button" class="btn white" @click="store.logout()">登出這台裝置</button>
+      </section>
+    </div>
+  </div>
+</template>
+<script setup>
+// 個人管理中心：頭像進來的整頁。「我的找隊友」看自己的隊伍、申請與邀請；「帳號設定」放基本資料、同意、畢業與刪除、登出。
+import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { get, post, del } from '../api'
+import { store, labels, md, fmtDate, fmtTime, hoursLeft, grade, statusTag } from '../store'
+import { onEvent } from '../realtime'
+import Squirrel from '../components/Squirrel.vue'
+import ConfirmButton from '../components/ConfirmButton.vue'
+
+const route = useRoute(), router = useRouter()
+const student = store.user.role !== 'ADMIN'
+const tab = computed(() => student && route.query.tab !== 'settings' ? 'teams' : 'settings')
+const me = computed(() => store.user)
+const teams = ref([]), engagements = ref([]), loaded = ref(false), busy = ref(false)
+const ACTIVE = ['OPEN', 'FORMED', 'IN_PROGRESS']
+const active = computed(() => teams.value.filter(t => ACTIVE.includes(t.status)))
+const ended = computed(() => teams.value.filter(t => !ACTIVE.includes(t.status) && t.status !== 'DRAFT'))
+const pending = computed(() => engagements.value.filter(e => e.status === 'PENDING'))
+const waiting = computed(() => pending.value.filter(e => e.direction === 'INVITE').length + active.value.reduce((n, t) => n + (t.pendingApplications || 0), 0))
+const go = (t) => router.replace({ path: '/account', query: t === 'settings' ? { tab: 'settings' } : {} })
+
+async function load() {
+  if (!student) { loaded.value = true; return }
+  try { [teams.value, engagements.value] = await Promise.all([get('/cases?member=true'), get('/me/engagements')]) } catch (e) { store.notify(e.message, 'error') }
+  loaded.value = true
+}
+async function guard(fn, done) {
+  busy.value = true
+  try { await fn(); if (done) store.notify(done, 'success') } catch (e) { store.notify(e.reasons?.length ? `${e.message}：${e.reasons.join('；')}` : e.message, 'error') } finally { busy.value = false }
+}
+const respond = (e, what) => guard(async () => { await post(`/engagements/${e.id}/${what}`); await load(); store.loadConversations() }, { accept: '成為隊友了，隊伍群組已經加好', decline: '已婉拒', withdraw: '已取消' }[what])
+const setAi = (agree) => guard(async () => { await post('/me/consents/ai', { agree }); await store.loadMe() }, agree ? '已開啟' : '已關閉，AI 助理改用內建規則')
+const graduated = () => guard(async () => { await post('/me/graduation', { status: 'GRADUATED' }); await store.loadMe() }, '已記錄')
+const deleteMe = () => guard(async () => { await del('/me'); store.logout() })
+const off = onEvent((ev) => { if (['team.updated', 'engagement.updated', 'resync'].includes(ev.type)) load() })
+onMounted(load); onUnmounted(off)
+</script>

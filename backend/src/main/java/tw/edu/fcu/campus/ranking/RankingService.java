@@ -62,11 +62,12 @@ public class RankingService {
     }
 
     // ---------- 候選人 ----------
-    public record UserRow(int id, String name, String college, String dept, String degree, int year, int hours, LocalDate from, LocalDate to) {}
+    /** open：開放被邀請（FR-03）。關掉的人不進推薦名單，但他自己申請時照常評估 */
+    public record UserRow(int id, String name, String college, String dept, String degree, int year, int hours, LocalDate from, LocalDate to, boolean open) {}
 
     public List<UserRow> loadStudents(Integer onlyUserId) {
         return db.list("""
-                SELECT u.id, u.name, u.degree, u.year, d.name dept, col.name college,
+                SELECT u.id, u.name, u.degree, u.year, d.name dept, col.name college, u.open_to_invite,
                        coalesce(a.hours_per_week, 0) hours, a.available_from, a.available_to
                 FROM users u JOIN departments d ON d.id = u.department_id JOIN colleges col ON col.id = d.college_id
                 LEFT JOIN user_availability a ON a.user_id = u.id
@@ -74,7 +75,7 @@ public class RankingService {
                 .stream().map(r -> new UserRow(Db.i(r.get("id")), (String) r.get("name"), (String) r.get("college"), (String) r.get("dept"),
                         (String) r.get("degree"), Db.i(r.get("year")), Db.i(r.get("hours")),
                         r.get("available_from") == null ? null : ((Date) r.get("available_from")).toLocalDate(),
-                        r.get("available_to") == null ? null : ((Date) r.get("available_to")).toLocalDate())).toList();
+                        r.get("available_to") == null ? null : ((Date) r.get("available_to")).toLocalDate(), Boolean.TRUE.equals(r.get("open_to_invite")))).toList();
     }
 
     /** 一位學生的 Skill Profile（供引擎與三個媒合 Agent 共用）：分數、階級、可信狀態標籤 */
@@ -144,7 +145,7 @@ public class RankingService {
     public Map<String, Object> recommendForRole(int roleId, int requesterId, boolean isAdmin) {
         RoleCtx ctx = loadRole(roleId);
         if (ctx.ownerId() != requesterId && !isAdmin) throw ApiException.forbidden("只有發案方能查看推薦名單");
-        List<UserRow> users = loadStudents(null);
+        List<UserRow> users = loadStudents(null).stream().filter(UserRow::open).toList();          // 只推薦開放被邀請的人（FR-03）
         var levels = loadSkills(null);
         var st = stats.all(users.stream().map(UserRow::id).toList());
         Set<Integer> members = members(ctx.caseId()), pending = pendingForRole(roleId);

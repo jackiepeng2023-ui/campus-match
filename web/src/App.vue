@@ -7,76 +7,72 @@
           <router-link v-for="t in tabs" :key="t.to" :to="t.to" :class="{ on: t.on }" :aria-current="t.on ? 'page' : null">{{ t.label }}<span v-if="t.badge" class="badge">{{ t.badge }}</span></router-link>
         </nav>
         <div class="tools">
-          <router-link v-if="store.user.role !== 'ADMIN'" to="/assistant" class="round ai" aria-label="AI 助理"><Squirrel pose="wink" :size="40" /></router-link>
-          <button type="button" class="round" :aria-label="store.unread ? `通知，${store.unread} 則未讀` : '通知'" @click="toggleBell">
+          <router-link v-if="student" to="/assistant" class="round ai" aria-label="AI 助理"><Squirrel pose="wink" :size="40" /></router-link>
+          <router-link to="/notifications" class="round bell" :class="{ on: route.path === '/notifications' }" :aria-label="store.unread ? `通知中心，${store.unread} 則未讀` : '通知中心'" title="通知中心">
             <Ico name="bell" /><span v-if="store.unread" class="badge">{{ store.unread > 99 ? '99+' : store.unread }}</span>
-          </button>
-          <button type="button" class="round me" aria-label="個人選單" @click="menu = !menu; bell = false">{{ initial(store.user.name) }}</button>
-          <div v-if="bell" class="menu" role="dialog" aria-label="通知">
-            <div class="row between" style="padding:4px 8px"><strong>通知</strong><button class="btn tiny white" @click="readAll">全部已讀</button></div>
-            <div v-if="!notifs.length" class="empty">沒有通知</div>
-            <div v-for="n in notifs" :key="n.id" class="item" :class="{ unread: !n.readAt }" @click="openNotice(n)">
-              <div><strong>{{ n.title }}</strong> <span class="muted small">{{ fmtTime(n.createdAt) }}</span></div>
-              <div class="sub small">{{ n.body }}</div>
-            </div>
-          </div>
-          <div v-if="menu" class="menu" style="width:230px" role="menu">
-            <div style="padding:8px 12px 10px"><strong>{{ store.user.name }}</strong><div class="sub small">{{ store.user.role === 'ADMIN' ? '管理員' : store.user.department }}</div></div>
-            <router-link v-if="store.user.role !== 'ADMIN'" class="linkrow" to="/profile">個人頁</router-link>
-            <router-link v-if="store.user.role !== 'ADMIN'" class="linkrow" to="/assistant">AI 助理</router-link>
-            <router-link v-if="store.user.role === 'ADMIN'" class="linkrow" to="/admin">管理</router-link>
-            <button type="button" class="linkrow" @click="store.logout()">登出</button>
-          </div>
+          </router-link>
+          <router-link to="/account" class="round me" :class="{ on: route.path === '/account' }" :aria-label="`個人管理中心（${store.user.name}）`" title="個人管理中心"><img v-if="myAvatar" :src="myAvatar" alt="" /><template v-else>{{ initial(store.user.name) }}</template></router-link>
         </div>
       </div>
     </header>
     <div v-if="store.user && rt.state === 'polling'" class="offline" role="status">即時連線中斷，先改成每 10 秒更新一次，正在重新連線。</div>
-    <div v-if="bell || menu" style="position:fixed;inset:0;z-index:25" @click="bell = menu = false"></div>
 
-    <main :class="store.user ? 'page' : ''"><router-view :key="viewKey" /></main>
+    <main :class="store.user ? ['page', { fabpad: showAi }] : ''"><router-view :key="viewKey" /></main>
 
     <nav class="tabbar" v-if="store.user" aria-label="主選單">
       <router-link v-for="t in tabs" :key="t.to" :to="t.to" :class="{ on: t.on }"><Ico :name="t.icon" :size="22" />{{ t.label }}<span v-if="t.badge" class="badge">{{ t.badge }}</span></router-link>
     </nav>
-    <router-link v-if="showFab" to="/assistant" class="fab" aria-label="AI 助理"><Squirrel pose="wink" :size="42" /><span class="lbl">AI 助理</span></router-link>
+
+    <!-- AI 助理：桌機是右下角的浮動視窗（訊息頁的右下角是「傳送」，不放）；手機從頁首的按鈕進整頁 -->
+    <button v-if="showAi && !ai" type="button" class="fab" aria-label="打開 AI 助理" aria-haspopup="dialog" @click="openAi"><Squirrel pose="wink" :size="42" /><span class="lbl">AI 助理</span></button>
+    <aside v-if="aiMounted && student && route.path !== '/assistant'" v-show="ai && showAi" class="ai-pop" role="dialog" aria-label="AI 助理" @keydown.esc="ai = false">
+      <div class="ai-pop-head">
+        <Squirrel pose="wink" :size="36" /><b>AI 助理</b>
+        <button type="button" class="btn sm white" @click="panel?.newSession(); aiPane = 'chat'">新對話</button>
+        <router-link to="/assistant" class="btn sm white" aria-label="開成整頁" title="開成整頁" @click="ai = false"><Ico name="expand" :size="16" /></router-link>
+        <button type="button" class="close" aria-label="關閉 AI 助理" @click="ai = false">×</button>
+      </div>
+      <div class="ai-pop-tabs" role="tablist" aria-label="AI 助理的分頁">
+        <button type="button" role="tab" :aria-selected="aiPane === 'chat'" :class="{ on: aiPane === 'chat' }" @click="aiPane = 'chat'">對話</button>
+        <button type="button" role="tab" :aria-selected="aiPane === 'history'" :class="{ on: aiPane === 'history' }" @click="aiPane = 'history'">紀錄</button>
+      </div>
+      <div class="ai-pop-body"><Assistant ref="panel" :pane="aiPane" @opened="aiPane = 'chat'" /></div>
+    </aside>
     <div v-if="store.toast" class="toast" :class="store.toast.kind" role="status">{{ store.toast.message }}</div>
   </div>
 </template>
 <script setup>
-import { ref, computed, watch, onMounted } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
-import { store, fmtTime, initial } from './store'
-import { get, post } from './api'
+import { ref, computed, watch, onMounted, defineAsyncComponent } from 'vue'
+import { useRoute } from 'vue-router'
+import { store, initial } from './store'
 import { rt, connect, disconnect, onEvent } from './realtime'
 import Ico from './components/Ico.vue'
 import Squirrel from './components/Squirrel.vue'
+import { AVATARS } from './components/Avatar.vue'
+const Assistant = defineAsyncComponent(() => import('./views/Assistant.vue'))
 
-const route = useRoute(), router = useRouter()
-const bell = ref(false), menu = ref(false), notifs = ref([])
+const route = useRoute()
+const ai = ref(false), aiMounted = ref(false), panel = ref(null), aiPane = ref('chat')     // aiPane：浮動視窗的分頁，'chat' 或 'history'
+const student = computed(() => store.user && store.user.role !== 'ADMIN')
+const myAvatar = computed(() => AVATARS[store.user?.profile?.avatar] || null)      // 在個人頁選了松鼠頭像，右上角就換成那一張；沒選用姓名第一個字
 
+// 主選單五格：找比賽、找隊友、找老師、訊息、個人頁（管理員沒有個人頁，最後一格是「管理」）
 const tabs = computed(() => {
-  const p = route.path, admin = store.user?.role === 'ADMIN'
+  const p = route.path
   return [
-    { to: '/', label: '找隊友', icon: 'team', on: p === '/' || p.startsWith('/teams') || /^\/cases\/\d+$/.test(p) },
-    { to: '/competitions', label: '比賽', icon: 'trophy', on: p.startsWith('/competitions') },
+    { to: '/competitions', label: '找比賽', icon: 'trophy', on: p.startsWith('/competitions') },
+    { to: '/teams', label: '找隊友', icon: 'team', on: p.startsWith('/teams') || /^\/cases\/\d+/.test(p) },
+    { to: '/teachers', label: '找老師', icon: 'cap', on: p.startsWith('/teachers') },
     { to: '/messages', label: '訊息', icon: 'chat', on: p.startsWith('/messages'), badge: store.unreadMessages || null },
-    admin ? { to: '/admin', label: '管理', icon: 'gear', on: p === '/admin' } : { to: '/profile', label: '個人頁', icon: 'me', on: p === '/profile' || p.startsWith('/users') },
+    student.value ? { to: '/profile', label: '個人頁', icon: 'me', on: p === '/profile' || p.startsWith('/users') } : { to: '/admin', label: '管理', icon: 'gear', on: p === '/admin' },
   ]
 })
-// 訊息頁切換對話時不要整頁重建（列表會閃）；其他頁面換網址就重新載入
-const viewKey = computed(() => route.path.startsWith('/messages') ? 'messages' : route.fullPath)
-// 訊息頁的右下角是「傳送」按鈕，不放浮動按鈕（AI 助理在頭像選單裡也進得去）。手機上浮動按鈕會擋到卡片的按鈕，改放頁首（.round.ai）
-const showFab = computed(() => store.user && store.user.role !== 'ADMIN' && route.path !== '/assistant' && !route.path.startsWith('/messages'))
+// 同一頁只換查詢參數（找隊友的子分頁、個人頁的分頁、訊息頁切換對話）不重建整頁；換頁才重新載入
+const viewKey = computed(() => route.path.startsWith('/messages') ? 'messages' : route.path)
+const showAi = computed(() => student.value && route.path !== '/assistant' && !route.path.startsWith('/messages'))
+function openAi() { aiMounted.value = true; ai.value = true }
 
-async function toggleBell() {
-  bell.value = !bell.value; menu.value = false
-  if (bell.value) { const r = await get('/me/notifications'); notifs.value = r.items; store.unread = r.unread }
-}
-async function readAll() { await post('/me/notifications/read-all'); store.unread = 0; notifs.value.forEach(n => n.readAt = n.readAt || new Date().toISOString()) }
-function openNotice(n) { bell.value = false; if (n.link) router.push(n.link) }
-
-watch(() => route.fullPath, () => { bell.value = menu.value = false })
-// 登入後連上即時通道、載入對話列表；登出就斷線
-watch(() => store.user?.id, (id) => { if (id) { connect(); store.loadConversations() } else disconnect() }, { immediate: true })
+// 登入後連上即時通道、載入對話列表；登出就斷線，浮動視窗也收掉
+watch(() => store.user?.id, (id) => { if (id) { connect(); store.loadConversations() } else { disconnect(); ai.value = aiMounted.value = false } }, { immediate: true })
 onMounted(() => onEvent((ev) => store.onRealtime(ev)))
 </script>

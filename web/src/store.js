@@ -53,7 +53,7 @@ export const labels = {
   trust: { VERIFIED: '已驗證', COURSE: '修課成績', SELF: '自述' },              // D54 可信狀態
   evidence: { COURSE: '課程', CERTIFICATE: '證照', PORTFOLIO: '作品集', COMPETITION: '競賽', CASE: '結案', SELF: '自評' },
   importance: { CORE: '核心', SUPPORT: '輔助' },
-  agent: { PROFILE: '能力盤點', COMPETITION: '競賽 Agent', STUDENT: '學生 Agent', TEACHER: '教師 Agent', ACTION: '待確認動作', TOOL: '工具' },
+  agent: { PROFILE: '整理技能', COMPETITION: '找比賽', STUDENT: '找隊友', TEACHER: '找老師', ACTION: '待確認動作', TOOL: '工具' },
   stop: { END_TURN: '完成', RULE: '完成', FALLBACK: 'API 失敗，改規則模式', MAX_STEPS: '達工具呼叫上限而中止', MAX_TOKENS: '回覆過長被截斷', REFUSAL: '模型拒答', ERROR: '錯誤' },
 }
 export const trustColor = (t) => ({ VERIFIED: 'green', COURSE: 'blue', SELF: 'orange', 已驗證: 'green', 修課成績: 'blue', 自述: 'orange' }[t] || '')
@@ -85,3 +85,27 @@ export const shortTime = (s) => {
 }
 export const clock = (s) => s ? new Date(s).toLocaleTimeString('zh-TW', { hour12: false, hour: '2-digit', minute: '2-digit' }) : ''
 export const teamSizeText = (min, max) => max === 1 ? '個人賽' : min && max ? (min === max ? `${max} 人` : `${min}–${max} 人`) : max ? `最多 ${max} 人` : min ? `至少 ${min} 人` : '未公告'
+
+// ---- 履歷與合作偏好（個人頁、找同學共用）----
+export const PREF = {
+  prefTeam: { label: '合作形式', options: { TEAM: '喜歡團隊合作', SOLO: '偏好獨立作業', BOTH: '兩者都可以' } },
+  prefComm: { label: '溝通方式', options: { TEXT: '偏好文字溝通', VOICE: '偏好語音溝通', BOTH: '兩者都可以' } },
+  prefPlan: { label: '規劃習慣', options: { PLAN: '喜歡先規劃', FLEX: '偏好彈性調整', BOTH: '兩者都可以' } },
+}
+export const DAYS = ['週一', '週二', '週三', '週四', '週五', '週六', '週日'], PERIODS = ['上午', '中午', '下午', '晚上']
+/** 可合作時段的一句話摘要。slots 是「星期-時段」的清單（星期 0–6 一到日、時段 0–3 上午到晚上） */
+export function slotSummary(slots) {
+  const has = new Set(slots || [])
+  if (!has.size) return '尚未設定'
+  const take = (keys) => keys.every(k => has.has(k)) && (keys.forEach(k => has.delete(k)), true)
+  const parts = []
+  if (take([5, 6].flatMap(d => PERIODS.map((_, t) => `${d}-${t}`)))) parts.push('週末整天')
+  PERIODS.forEach((name, t) => { if (take([0, 1, 2, 3, 4].map(d => `${d}-${t}`))) parts.push('平日' + name) })
+  PERIODS.forEach((name, t) => { if (take([5, 6].map(d => `${d}-${t}`))) parts.push('週末' + name) })
+  DAYS.forEach((day, d) => { const ps = PERIODS.filter((_, t) => has.has(`${d}-${t}`)); if (ps.length) parts.push(day + ps.join('、')) })
+  return parts.length > 4 ? parts.slice(0, 4).join('；') + ` 等 ${(slots || []).length} 個時段` : parts.join('；')
+}
+/** 系所遠近的白話 */
+export const relationText = { CROSS_COLLEGE: '跨學院', CROSS_DEPT: '同學院不同系', SAME_DEPT: '與你同系', SAME_COLLEGE: '與你同學院', OTHER: '跨學院' }
+export const medalText = { 1: '金牌推薦', 2: '銀牌推薦', 3: '銅牌推薦' }
+

@@ -29,8 +29,10 @@ public class UserService {
     }
 
     // ---------- 註冊 / 登入 ----------
+    /** openToInvite：註冊時選「開放被邀請」或「先不要」（FR-03）。舊版用戶端沒有這一欄時視為開放，和 3.1 之前的行為相同。 */
     public record RegisterIn(String studentNo, String name, String email, String password, String degree, Integer year,
-                             Integer departmentId, Integer entryYear, String expectedGraduation, Integer hoursPerWeek, Boolean consent, Boolean aiConsent) {}
+                             Integer departmentId, Integer entryYear, String expectedGraduation, Integer hoursPerWeek, Boolean consent, Boolean aiConsent,
+                             Boolean openToInvite) {}
 
     /** 同意條款版本：v2 起加入「AI 助理」用途（技能檔以去識別化形式送至外部語言模型，D56） */
     public static final String TERMS_VERSION = "v2";
@@ -63,6 +65,7 @@ public class UserService {
         db.exec("INSERT INTO user_availability VALUES (:u, :h, :f, :t)", "u", id, "h", in.hoursPerWeek() == null ? 8 : in.hoursPerWeek(), "f", today, "t", today.plusMonths(6));
         db.exec("INSERT INTO consents (user_id, purpose, terms_version, agreed_at) VALUES (:u, 'MATCHING', :v, :t), (:u, 'RETENTION', :v, :t)", "u", id, "v", TERMS_VERSION, "t", Db.ts(clock.instant()));
         if (Boolean.TRUE.equals(in.aiConsent())) setAiConsent(id, true);
+        if (Boolean.FALSE.equals(in.openToInvite())) db.exec("UPDATE users SET open_to_invite = FALSE WHERE id = :u", "u", id);
         notify.log(id, "user", id, "REGISTER", null);
         return Map.of("token", jwt.issue(id, "STUDENT", in.name().trim()), "user", me(id));
     }
@@ -94,6 +97,7 @@ public class UserService {
         m.put("awards", awards(uid));
         m.put("levelBands", profile.bandsOf(uid).list());
         m.put("aiConsent", hasAiConsent(uid));
+        m.put("profile", profileFields(uid));
         m.put("stats", stats.of(uid).toMap());
         m.put("unreadNotifications", db.count("SELECT count(*) FROM notifications WHERE user_id = :u AND read_at IS NULL", "u", uid));
         return m;
@@ -177,13 +181,13 @@ public class UserService {
 
     // ---------- 自我評估（自述證據，D7、D54） ----------
     /** level：1 初階／2 中階／3 進階。寫入一筆 SELF 證據；是否影響排序取決於統一規則（不疊加、自述可封頂） */
-    public record SkillIn(Integer skillId, Integer level) {}
+    public record SkillIn(Integer skillId, Integer level, String note) {}
 
     @Transactional
     public Map<String, Object> upsertSkills(int uid, List<SkillIn> skills) {
         for (SkillIn s : skills) {
             if (s.skillId() == null || s.level() == null) throw ApiException.badRequest("技能與階級（1 初階／2 中階／3 進階）為必填");
-            profile.selfAssess(uid, s.skillId(), s.level());
+            profile.selfAssess(uid, s.skillId(), s.level(), s.note());
         }
         return me(uid);
     }
@@ -257,6 +261,74 @@ public class UserService {
         return me(uid);
     }
 
+    // ---------- 個人履歷：開放被邀請、自我介紹、頭像、合作偏好（FR-02、FR-03） ----------
+    private static final Set<String> AVATARS = Set.of("head", "wink", "phone", "cheer", "stand");
+    private static final Map<String, Set<String>> PREFS = Map.of(
+            "prefTeam", Set.of("TEAM", "SOLO", "BOTH"), "prefComm", Set.of("TEXT", "VOICE", "BOTH"), "prefPlan", Set.of("PLAN", "FLEX", "BOTH"));
+
+    /** 履歷上自己填的欄位（/me 的 profile 區塊） */
+    public Map<String, Object> profileFields(int uid) {
+        var r = db.required("""
+                SELECT open_to_invite "openToInvite", intro, avatar, pref_team "prefTeam", pref_comm "prefComm", pref_plan "prefPlan",
+                       desired_roles "desiredRoles", time_slots, show_records "showRecords" FROM users WHERE id = :u""", "找不到使用者", "u", uid);
+        Map<String, Object> m = new LinkedHashMap<>(r);
+        m.put("timeSlots", PeopleService.slots((String) m.remove("time_slots")));
+        return m;
+    }
+
+    /**
+     * 每一欄都可以不送（不送就不改）。文字欄位送空字串表示清空；偏好送空字串表示「不填」。
+     * timeSlots 是「星期-時段」的清單：星期 0–6（一到日）、時段 0–3（上午、中午、下午、晚上）。
+     */
+    public record ProfileIn(Boolean openToInvite, String intro, String avatar, String prefTeam, String prefComm, String prefPlan,
+                            String desiredRoles, List<String> timeSlots, Boolean showRecords, Integer hoursPerWeek) {}
+
+    @Transactional
+    public Map<String, Object> updateProfile(int uid, ProfileIn in) {
+        if (in.intro() != null && in.intro().strip().length() > 300) throw ApiException.badRequest("自我介紹最多 300 個字");
+        if (in.desiredRoles() != null && in.desiredRoles().strip().length() > 60) throw ApiException.badRequest("希望擔任的角色最多 60 個字");
+        if (in.avatar() != null && !in.avatar().isBlank() && !AVATARS.contains(in.avatar())) throw ApiException.badRequest("沒有這個頭像");
+        Map<String, String> prefs = new LinkedHashMap<>();
+        prefs.put("prefTeam", in.prefTeam()); prefs.put("prefComm", in.prefComm()); prefs.put("prefPlan", in.prefPlan());
+        for (var e : prefs.entrySet())
+            if (e.getValue() != null && !e.getValue().isBlank() && !PREFS.get(e.getKey()).contains(e.getValue())) throw ApiException.badRequest("合作偏好的選項不正確");
+        String slots = null;
+        if (in.timeSlots() != null) {
+            TreeSet<String> set = new TreeSet<>();
+            for (String s : in.timeSlots()) {
+                if (s == null || !s.matches("[0-6]-[0-3]")) throw ApiException.badRequest("時段格式不正確");
+                set.add(s);
+            }
+            slots = String.join(",", set);
+        }
+        if (in.hoursPerWeek() != null && (in.hoursPerWeek() < 0 || in.hoursPerWeek() > 80)) throw ApiException.badRequest("每週時數須介於 0–80");
+
+        db.exec("""
+                UPDATE users SET
+                  open_to_invite = coalesce(cast(:open AS boolean), open_to_invite),
+                  show_records   = coalesce(cast(:show AS boolean), show_records),
+                  intro          = CASE WHEN cast(:intro AS text) IS NULL THEN intro ELSE nullif(cast(:intro AS text), '') END,
+                  avatar         = CASE WHEN cast(:avatar AS text) IS NULL THEN avatar ELSE nullif(cast(:avatar AS text), '') END,
+                  pref_team      = CASE WHEN cast(:pt AS text) IS NULL THEN pref_team ELSE nullif(cast(:pt AS text), '') END,
+                  pref_comm      = CASE WHEN cast(:pc AS text) IS NULL THEN pref_comm ELSE nullif(cast(:pc AS text), '') END,
+                  pref_plan      = CASE WHEN cast(:pp AS text) IS NULL THEN pref_plan ELSE nullif(cast(:pp AS text), '') END,
+                  desired_roles  = CASE WHEN cast(:roles AS text) IS NULL THEN desired_roles ELSE nullif(cast(:roles AS text), '') END,
+                  time_slots     = CASE WHEN cast(:slots AS text) IS NULL THEN time_slots ELSE nullif(cast(:slots AS text), '') END
+                WHERE id = :u""",
+                "open", in.openToInvite(), "show", in.showRecords(), "intro", strip(in.intro()), "avatar", strip(in.avatar()),
+                "pt", strip(in.prefTeam()), "pc", strip(in.prefComm()), "pp", strip(in.prefPlan()), "roles", strip(in.desiredRoles()), "slots", slots, "u", uid);
+        if (in.hoursPerWeek() != null) {
+            LocalDate today = LocalDate.now(clock);
+            db.exec("""
+                    INSERT INTO user_availability VALUES (:u, :h, :f, :t)
+                    ON CONFLICT (user_id) DO UPDATE SET hours_per_week = :h""", "u", uid, "h", in.hoursPerWeek(), "f", today, "t", today.plusMonths(6));
+        }
+        if (in.openToInvite() != null) notify.log(uid, "user", uid, in.openToInvite() ? "OPEN_TO_INVITE" : "CLOSE_TO_INVITE", null);
+        return me(uid);
+    }
+
+    private static String strip(String s) { return s == null ? null : s.strip(); }
+
     // ---------- 刪除帳號：去識別化＋刪除個人資料（D26、D28） ----------
     @Transactional
     public void deleteAccount(int uid) {
@@ -267,7 +339,9 @@ public class UserService {
     public void deidentify(int uid) {
         db.exec("""
                 UPDATE users SET name = '已離開的成員', email = 'deleted-' || id || '@invalid', student_no = 'DEL-' || id,
-                       demo_tag = NULL, deidentified_at = coalesce(deidentified_at, :t) WHERE id = :u""", "t", Db.ts(clock.instant()), "u", uid);
+                       demo_tag = NULL, deidentified_at = coalesce(deidentified_at, :t),
+                       open_to_invite = FALSE, show_records = FALSE, intro = NULL, avatar = NULL, pref_team = NULL, pref_comm = NULL, pref_plan = NULL,
+                       desired_roles = NULL, time_slots = NULL WHERE id = :u""", "t", Db.ts(clock.instant()), "u", uid);
         db.exec("DELETE FROM device_tokens WHERE user_id = :u", "u", uid);
     }
 

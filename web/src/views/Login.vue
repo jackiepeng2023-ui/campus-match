@@ -33,6 +33,14 @@
           <div class="field" style="margin:0"><label for="r-grad">預計畢業年月</label><input id="r-grad" v-model="r.expectedGraduation" type="date" required /></div>
           <div class="field" style="margin:0;grid-column:1/-1"><label for="r-hours">每週可以投入幾小時</label><input id="r-hours" v-model.number="r.hoursPerWeek" type="number" min="0" max="80" /></div>
         </div>
+        <fieldset style="border:0;padding:0;margin:14px 0 0">
+          <legend class="small strong" style="margin-bottom:6px">要不要開放被邀請？（必選，之後可以在個人頁改）</legend>
+          <div class="choices" style="grid-template-columns:repeat(2,minmax(0,1fr));margin:0">
+            <label :class="{ on: r.openToInvite === true }"><input type="radio" name="r-open" :value="true" v-model="r.openToInvite" required />開放：隊長找得到我、可以邀請我</label>
+            <label :class="{ on: r.openToInvite === false }"><input type="radio" name="r-open" :value="false" v-model="r.openToInvite" required />先不要：我自己找隊伍申請</label>
+          </div>
+          <p class="hint">開放時，其他登入的同學看得到你的姓名、系所、年級、技能階級、合作偏好與合作互評；看不到學號、Email、成績與分數。</p>
+        </fieldset>
         <div style="background:var(--bg);padding:14px;border-radius:14px;margin:14px 0">
           <label style="display:flex;gap:9px;align-items:flex-start;font-weight:400"><input type="checkbox" v-model="r.consent" style="margin-top:3px" />
             <span class="small"><strong>必要</strong>｜我同意平台為了「幫我找隊友」蒐集我的修課成績、證照、作品集、得獎與技能資料。原始成績與技能分數只有我本人看得到，別人只看到技能階級與「已驗證／自述」。資料在畢業 3 個月後去識別化、6 個月後刪除；我可以隨時刪除帳號。（個人資料保護法第 19、20 條、第 11 條第 3 項；條款 {{ meta?.termsVersion }}）</span></label>
@@ -53,9 +61,9 @@ import { store } from '../store'
 import Squirrel from '../components/Squirrel.vue'
 const router = useRouter()
 const mode = ref('login'), account = ref(''), password = ref(''), busy = ref(false), error = ref(''), meta = ref(null)
-const r = ref({ studentNo: '', name: '', email: '', password: '', degree: 'BACHELOR', year: 1, departmentId: 1, entryYear: null, expectedGraduation: '2030-06-30', hoursPerWeek: 8, consent: false, aiConsent: false })
+const r = ref({ studentNo: '', name: '', email: '', password: '', degree: 'BACHELOR', year: 1, departmentId: 1, entryYear: null, expectedGraduation: '2030-06-30', hoursPerWeek: 8, consent: false, aiConsent: false, openToInvite: null })
 const entryTouched = ref(false)
-const demos = [{ account: 'student001@example.edu', label: '企管三・江筱涵' }, { account: 'student012@example.edu', label: '電機三・許詩涵（隊長）' }, { account: 'student005@example.edu', label: '創設二・王子軒（隊長）' },
+const demos = [{ account: 'student001@example.edu', label: '企管三・江筱涵' }, { account: 'student038@example.edu', label: '外文四・張俊傑（隊長）' }, { account: 'student005@example.edu', label: '創設二・王子軒（隊長）' },
   { account: 'student008@example.edu', label: '資工博三・蕭婉婷（隊長）' }, { account: 'student004@example.edu', label: '統計三・郭昱辰' }, { account: 'admin@example.edu', label: '管理員' }]
 const colleges = computed(() => { const m = {}; for (const d of meta.value?.departments || []) { (m[d.collegeId] ||= { id: d.collegeId, name: d.college, depts: [] }).depts.push(d) } return Object.values(m) })
 function syncEntryYear() { if (!entryTouched.value && meta.value) r.value.entryYear = meta.value.currentAcademicYear - ((r.value.year || 1) - 1) }
@@ -66,8 +74,9 @@ async function login() {
   catch (e) { error.value = e.message } finally { busy.value = false }
 }
 async function register() {
+  if (r.value.openToInvite === null) { error.value = '請選擇要不要開放被邀請'; return }
   busy.value = true; error.value = ''
-  try { const res = await post('/auth/register', r.value); setToken(res.token); store.user = res.user; router.push('/profile') }
+  try { const res = await post('/auth/register', r.value); setToken(res.token); store.user = res.user; router.push('/profile?tab=edit&sec=skills') }
   catch (e) { error.value = e.message } finally { busy.value = false }
 }
 </script>

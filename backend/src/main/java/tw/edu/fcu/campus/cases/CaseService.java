@@ -227,7 +227,8 @@ public class CaseService {
                        (SELECT string_agg(DISTINCT s.name, '、') FROM case_roles r JOIN case_role_skills rs ON rs.case_role_id = r.id JOIN skills s ON s.id = rs.skill_id WHERE r.case_id = c.id) "skillNames",
                        (SELECT string_agg(r.role_name, '、') FROM case_roles r WHERE r.case_id = c.id) "roleNames",
                        (SELECT count(*) FROM engagements e JOIN case_roles r ON r.id = e.case_role_id WHERE r.case_id = c.id AND e.status = 'PENDING' AND e.direction = 'APPLY') "pendingApplications",
-                       EXISTS (SELECT 1 FROM case_members m WHERE m.case_id = c.id AND m.user_id = :uid) "isMember"
+                       EXISTS (SELECT 1 FROM case_members m WHERE m.case_id = c.id AND m.user_id = :uid) "isMember",
+                       (SELECT count(*) FROM reviews rv WHERE rv.case_id = c.id AND rv.reviewer_id = :uid AND rv.submitted_at IS NULL AND NOT rv.missed) "pendingReviews"
                 FROM cases c JOIN users u ON u.id = c.owner_id JOIN departments d ON d.id = u.department_id JOIN colleges col ON col.id = d.college_id
                 WHERE (cast(:status AS text) IS NULL OR c.status = :status)
                   AND (cast(:type AS text) IS NULL OR c.type = :type)
@@ -340,6 +341,9 @@ public class CaseService {
             if (actorId != ownerId) throw ApiException.forbidden("只有隊長可以邀請");
             if (in.userId() == null) throw ApiException.badRequest("邀請需指定 userId");
             joiner = in.userId();
+            Boolean open = db.scalar(Boolean.class, "SELECT open_to_invite FROM users WHERE id = :u AND role = 'STUDENT' AND deidentified_at IS NULL", "u", joiner);
+            if (open == null) throw ApiException.notFound("找不到這位同學");
+            if (!open) throw ApiException.blocked("這位同學目前不接受邀請", List.of("對方把「開放被邀請」關掉了；他自己仍然可以申請加入"));
             int pendingInvites = db.count("SELECT count(*) FROM engagements WHERE case_role_id = :r AND direction = 'INVITE' AND status = 'PENDING'", "r", roleId);
             int invitable = Db.i(role.get("headcount")) - Db.i(role.get("filled_count")) - pendingInvites;
             if (invitable <= 0) throw ApiException.conflict("NO_SEAT", "可以邀請的名額用完了（還在等回覆的邀請也算名額）");

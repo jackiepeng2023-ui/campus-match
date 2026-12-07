@@ -58,6 +58,12 @@ public class NotificationService {
                         FROM notifications WHERE user_id = :u ORDER BY created_at DESC LIMIT 50""", "u", userId));
     }
 
+    /** 把一則通知標成已讀；回傳剩下的未讀數。不是自己的通知不會被改到。 */
+    public int read(int userId, int id) {
+        db.exec("UPDATE notifications SET read_at = :n WHERE id = :id AND user_id = :u AND read_at IS NULL", "n", Db.ts(clock.instant()), "id", id, "u", userId);
+        return unread(userId);
+    }
+
     public void readAll(int userId) {
         db.exec("UPDATE notifications SET read_at = :n WHERE user_id = :u AND read_at IS NULL", "n", Db.ts(clock.instant()), "u", userId);
     }

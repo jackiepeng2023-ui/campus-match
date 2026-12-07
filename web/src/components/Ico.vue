@@ -10,6 +10,10 @@
     <template v-else-if="name === 'chat'"><path d="M4 5h16v11H9l-5 4z" /></template>
     <template v-else-if="name === 'me'"><circle cx="12" cy="8" r="3.6" /><path d="M4.5 20a7.5 7.5 0 0 1 15 0" /></template>
     <template v-else-if="name === 'spark'"><path d="M12 3v4M12 17v4M3 12h4M17 12h4" /><path d="m6 6 2.5 2.5M15.500 15.500 18 18M18 6l-2.500 2.500M8.500 15.500 6 18" /></template>
+    <template v-else-if="name === 'cap'"><path d="M2 9.500 12 5l10 4.500-10 4.500z" /><path d="M6.500 12v4c1.600 1.500 3.500 2.200 5.500 2.200s3.900-.700 5.500-2.200v-4" /><path d="M22 9.500V15" /></template>
+    <template v-else-if="name === 'grid'"><rect x="4" y="4" width="6.500" height="6.500" rx="1.500" /><rect x="13.500" y="4" width="6.500" height="6.500" rx="1.500" /><rect x="4" y="13.500" width="6.500" height="6.500" rx="1.500" /><rect x="13.500" y="13.500" width="6.500" height="6.500" rx="1.500" /></template>
+    <template v-else-if="name === 'rows'"><path d="M4 6h16M4 12h16M4 18h16" /></template>
+    <template v-else-if="name === 'expand'"><path d="M14 4h6v6" /><path d="M20 4l-7 7" /><path d="M10 20H4v-6" /><path d="M4 20l7-7" /></template>
     <template v-else-if="name === 'gear'"><circle cx="12" cy="12" r="3" /><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.600 5.600l2.100 2.100M16.300 16.300l2.100 2.100M18.400 5.600l-2.100 2.100M7.700 16.300l-2.100 2.100" /></template>
   </svg>
 </template>

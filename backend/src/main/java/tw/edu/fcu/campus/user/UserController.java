@@ -18,8 +18,11 @@ public class UserController {
     private final Db db;
     private final DbInit dbInit;
     private final ExtractService extract;
+    private final PeopleService people;
 
-    public UserController(UserService users, Db db, DbInit dbInit, ExtractService extract) { this.users = users; this.db = db; this.dbInit = dbInit; this.extract = extract; }
+    public UserController(UserService users, Db db, DbInit dbInit, ExtractService extract, PeopleService people) {
+        this.users = users; this.db = db; this.dbInit = dbInit; this.extract = extract; this.people = people;
+    }
 
     // ----- 公開 -----
     @PostMapping("/auth/register") public Map<String, Object> register(@RequestBody UserService.RegisterIn in) { return users.register(in); }
@@ -67,6 +70,8 @@ public class UserController {
     @PostMapping("/me/consents/ai") public Map<String, Object> aiConsent(@RequestBody ConsentIn in) { return users.setAiConsent(Current.id(), in.agree() != null && in.agree()); }
     @PostMapping("/me/awards") public Map<String, Object> award(@RequestBody UserService.AwardIn in) { return users.addAward(Current.id(), in); }
     @DeleteMapping("/me/awards/{id}") public Map<String, Object> deleteAward(@PathVariable int id) { return users.deleteAward(Current.id(), id); }
+    /** 履歷上自己填的欄位：開放被邀請、自我介紹、頭像、合作偏好、可合作時段、每週時數、要不要公開證照與得獎的名稱 */
+    @PutMapping("/me/profile") public Map<String, Object> profile(@RequestBody UserService.ProfileIn in) { return users.updateProfile(Current.id(), in); }
     @PutMapping("/me/availability") public Map<String, Object> availability(@RequestBody UserService.AvailabilityIn in) { return users.updateAvailability(Current.id(), in); }
     @PostMapping("/me/graduation") public Map<String, Object> graduation(@RequestBody UserService.GraduationIn in) { return users.confirmGraduation(Current.id(), in); }
 
@@ -75,4 +80,14 @@ public class UserController {
 
     /** 公開檔案：只回傳技能階級與「自述／已驗證」，絕不含分數與原始成績（D16） */
     @GetMapping("/users/{id}") public Map<String, Object> publicProfile(@PathVariable int id) { return users.publicProfile(id); }
+
+    /** 別人看得到的履歷（網頁的個人頁與「看履歷」用）：技能階級、合作偏好、合作標籤、參賽紀錄；沒有任何分數 */
+    @GetMapping("/users/{id}/resume") public Map<String, Object> resume(@PathVariable int id) { return people.resume(id, Current.id()); }
+
+    /** 找同學：開放被邀請的同學。caseId 是我當隊長的隊伍時依那支隊伍還缺的技能排序；skillId、q 是篩選 */
+    @GetMapping("/people")
+    public Map<String, Object> people(@RequestParam(required = false) Integer caseId, @RequestParam(required = false) Integer skillId, @RequestParam(required = false) String q,
+                                      @RequestParam(required = false) Integer page, @RequestParam(required = false) Integer size) {
+        return people.people(Current.id(), caseId, skillId, q, page, size);
+    }
 }

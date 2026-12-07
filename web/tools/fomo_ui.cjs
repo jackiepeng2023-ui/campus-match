@@ -1,7 +1,8 @@
-// Fomo鬆 3.1 網頁測試（Playwright）：兩個瀏覽器分別當隊長與被邀請的同學，把主線走一遍：
-// 找隊友 → 選比賽 → 開隊 → 推薦與邀請 → 洽談（即時收到對方訊息）→ 接受 → 隊伍群組 → 標記已報名；再看手機版、個人頁、AI 助理、管理頁。
-// 檢查沒有 console／頁面／API 錯誤，畫面上沒有 undefined、NaN、[object Object]，圖片（橫幅與松鼠）都有載到；並輸出截圖。
-// 一開始會重置示範資料，只能對 Demo 模式的環境執行。
+// Fomo鬆 網頁測試（Playwright）：五格選單（找比賽、找隊友、找老師、訊息、個人頁）加上通知中心、個人管理中心、AI 助理浮動視窗。
+// 兩個瀏覽器分別當隊長與被邀請的同學，把主線走一遍：找比賽 → 開隊 → 找同學並邀請 → 洽談（即時收到對方訊息）→ 接受 → 隊伍群組 → 標記已報名 → 互評。
+// 每一頁都看框框式與表列式、手機寬度有沒有水平捲動；檢查沒有 console／頁面／API 錯誤，畫面上沒有 undefined、NaN、[object Object]，
+// 學生看得到的畫面沒有「閘門、契合度、Agent、Skill Profile、權重」這些詞，圖片（橫幅與松鼠）都有載到；並輸出截圖。
+// 一開始與結束都會重置示範資料（中間會快轉時鐘讓隊伍結束），只能對 Demo 模式的環境執行。
 //   node web/tools/fomo_ui.cjs [baseURL] [截圖資料夾]       密碼讀 APP_DEMO_PASSWORD；SHOT_SCALE=2 可輸出兩倍解析度
 const { chromium } = require('playwright');
 const fs = require('fs');
@@ -12,6 +13,7 @@ const SCALE = Number(process.env.SHOT_SCALE || 1);
 fs.mkdirSync(OUT, { recursive: true });
 const errors = [], passed = [];
 const BAD = [/undefined/, /\bNaN\b/, /\[object Object\]/, /Invalid Date/, /\b20\d\d,\d{1,2},\d{1,2}\b/, /\bnull\b/];
+const JARGON = /閘門|契合度|Agent|Skill Profile|權重/;                    // 規格書「友善」第 4 點：學生端不出現這些詞
 const ok = (name, cond, detail = '') => { if (!cond) { console.log(`FAIL ${name} ${detail}`); process.exitCode = 1; throw new Error(name); } passed.push(name); console.log(`  ✓ ${name}${detail ? '　' + detail : ''}`); };
 const account = (id) => `student${String(id).padStart(3, '0')}@example.edu`;
 
@@ -28,6 +30,7 @@ async function api(method, path, token, body) {
   async function open(who, viewport = { width: 1280, height: 900 }, mobile = false) {
     const ctx = await browser.newContext({ viewport, deviceScaleFactor: SCALE, locale: 'zh-TW', timezoneId: 'Asia/Taipei', isMobile: mobile, hasTouch: mobile });
     const page = await ctx.newPage();
+    page.student = !who.startsWith('admin');
     page.on('console', m => { if (m.type() === 'error') errors.push(who + ' console: ' + m.text()); });
     page.on('pageerror', e => errors.push(who + ' pageerror: ' + e.message));
     page.on('response', r => { if (r.status() >= 400 && r.url().includes('/api/')) errors.push(who + ' http ' + r.status() + ' ' + r.url()); });
@@ -37,9 +40,13 @@ async function api(method, path, token, body) {
     await page.waitForSelector('.top .logo');
     return page;
   }
-  async function shot(page, name, full = true) {
+  /** 檢查這個畫面（文字、圖片、水平捲動、用語）並截圖；檔名依拍的順序自動編號 */
+  let shots = 0;
+  async function shot(page, label, full = true) {
+    const name = String(++shots).padStart(2, '0') + '-' + label;
     await page.waitForFunction(() => !document.querySelector('.toast'), null, { timeout: 8000 }).catch(() => {});      // 等提示訊息消失再截圖
     if (full) await page.evaluate(() => window.scrollTo(0, 0));
+    await page.mouse.move(2, 2);                                                                       // 滑鼠移開，截圖不帶著上一步留下的 hover 樣式
     const broken = await page.evaluate(async () => {
       const imgs = [...document.images];
       await Promise.all(imgs.map(i => i.complete ? 0 : new Promise(r => { i.onload = i.onerror = r; })));
@@ -48,80 +55,165 @@ async function api(method, path, token, body) {
     if (broken.length) errors.push(`${name} 有圖片沒載到：${broken.join('、')}`);
     const text = await page.evaluate(() => document.body.innerText);
     for (const re of BAD) if (re.test(text)) errors.push(`${name} 畫面出現 ${re}：…${text.slice(Math.max(0, text.search(re) - 30), text.search(re) + 30).replace(/\n/g, ' ')}…`);
+    if (page.student && JARGON.test(text)) errors.push(`${name} 出現不該給學生看的用語：…${text.slice(Math.max(0, text.search(JARGON) - 20), text.search(JARGON) + 20).replace(/\n/g, ' ')}…`);
+    const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    if (over > 0) errors.push(`${name} 有水平捲動（多出 ${over}px）`);
     await page.screenshot({ path: `${OUT}/${name}.png`, fullPage: full });
   }
   const nav = (page, label) => page.click(`.mainnav a:has-text("${label}")`);
+  const view = async (page, label, wait) => { await page.click(`.vt button:has-text("${label}")`); await page.waitForSelector(wait); };
   // 指定的圖片有幾張、是不是都載到了（沒載到回傳 -1）
   const pics = (page, sel) => page.evaluate(async (sel) => {
     const imgs = [...document.querySelectorAll(sel)];
     await Promise.all(imgs.map(i => i.complete ? 0 : new Promise(r => { i.onload = i.onerror = r; })));
     return imgs.every(i => i.naturalWidth > 0) ? imgs.length : -1;
   }, sel);
+  const count = (page, sel, n) => page.waitForFunction(([sel, n]) => document.querySelectorAll(sel).length === n, [sel, n]);
+  const columns = (page, sel) => page.evaluate((sel) => getComputedStyle(document.querySelector(sel)).gridTemplateColumns.split(' ').length, sel);
 
   console.log('\n=== 登入頁');
   const L = await (await browser.newContext({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: SCALE, locale: 'zh-TW' })).newPage();
   await L.goto(BASE + '/#/login'); await L.waitForSelector('.login-brand .mascot');
   ok('登入頁有松鼠', await pics(L, '.login-brand img') === 1);
-  await shot(L, '00-登入', false);
+  await L.click('.segment button:has-text("註冊")'); await L.waitForSelector('input[name=r-open]');
+  ok('註冊時要選「開放被邀請」或「先不要」，沒有預設值', await L.locator('input[name=r-open]').count() === 2 && await L.locator('input[name=r-open]:checked').count() === 0);
+  await L.click('.segment button:has-text("登入")');
+  await L.screenshot({ path: `${OUT}/00-登入.png` });
   await L.context().close();
 
-  console.log('\n=== 隊長（示範帳號）：找隊友、訊息、比賽');
+  console.log('\n=== 示範帳號：五格選單、找比賽');
   const A = await open(account(1));
-  await A.waitForSelector('.tcard');
-  ok('找隊友列出招募中的隊伍', await A.locator('.tcard').count() >= 6, `${await A.locator('.tcard').count()} 支`);
-  ok('訊息分頁有未讀紅點', (await A.locator('.mainnav a:has-text("訊息") .badge').innerText()) === '2');
-  ok('找隊友頂端有橫幅，頁首標誌與 AI 助理按鈕有松鼠', await pics(A, '.banner img') === 1 && await pics(A, '.top .logo img') === 1 && await pics(A, 'a.fab img') === 1);
-  await shot(A, '01-找隊友');
-  await A.fill('input[type=search]', '找不到的關鍵字'); await A.press('input[type=search]', 'Enter'); await A.waitForSelector('.card.soft.empty .mascot');
-  ok('找不到隊伍時有松鼠和下一步', await pics(A, '.empty img') === 1 && await A.locator('.empty .btn').count() === 2);
-  await A.click('.empty button:has-text("看全部隊伍")'); await A.waitForSelector('.tcard');
-  await A.click('.fpill:has-text("適合我")'); await A.waitForFunction(() => document.querySelectorAll('.tcard').length === 2);
-  ok('「適合我」只留適合的隊伍，卡片上有白話理由', await A.locator('.tcard .tag.green').count() >= 2, (await A.locator('.tcard .tag.green').allInnerTexts()).join('、'));
+  await A.waitForSelector('.tiles3 .tcard');
+  const tabs = await A.locator('.mainnav a').allInnerTexts();
+  ok('主選單五格：找比賽、找隊友、找老師、訊息、個人頁', tabs.map(t => t.replace(/\s*\d+$/, '').trim()).join('、') === '找比賽、找隊友、找老師、訊息、個人頁', tabs.join(' | ').replace(/\n/g, ''));
+  ok('登入後先到「找比賽」', A.url().endsWith('#/competitions') && await A.locator('h1').innerText() === '找比賽');
+  ok('訊息分頁有未讀紅點，鈴鐺有未讀數', (await A.locator('.mainnav a:has-text("訊息") .badge').innerText()) === '2' && (await A.locator('a.round.bell .badge').innerText()) === '1');
+  const open0 = (await api('GET', '/competitions?status=open', await A.evaluate(() => localStorage.getItem('token')))).length;
+  ok('找比賽預設列出還能報名的比賽，每列 3 張卡片', await A.locator('.tcard').count() === Math.min(open0, 12) && await columns(A, '.tiles3') === 3, `${open0} 場`);
+  ok('找比賽的標題旁有松鼠', await pics(A, '.head.art img') === 1);
+  await shot(A, '找比賽');
+  await view(A, '表列式', '.ltable');
+  ok('切到表列式：同樣的比賽改成一列一筆', await A.locator('.ltable tbody tr').count() === Math.min(open0, 20) && await A.locator('.tcard').count() === 0);
+  await shot(A, '找比賽-表列式');
+  await A.reload(); await A.waitForSelector('.ltable');
+  ok('重新整理後記得上次選的表列式', await A.locator('.vt button.on').innerText() === '表列式');
+  await view(A, '框框式', '.tcard');
+  await A.selectOption('select[aria-label="報名狀態"]', 'closed'); await A.waitForSelector('.tcard .tag.grey');
+  ok('可以改看已截止的比賽，已截止的不能開隊', await A.locator('.tcard button:has-text("我要開隊")').count() === 0 && await A.locator('.tcard').count() > 0);
+  await A.selectOption('select[aria-label="報名狀態"]', 'open'); await A.waitForSelector('.tcard button:has-text("我要開隊")');
+  await A.click('.tcard:has-text("FITI") button:has-text("我要開隊")'); await A.waitForSelector('.modal #tname');
+  ok('卡片上的「我要開隊」開彈窗，比賽已經帶好', await A.locator('#tcomp option:checked').innerText().then(t => t.includes('FITI')));
+  await shot(A, '找比賽-我要開隊', false);
+  await A.keyboard.press('Escape'); await A.waitForSelector('.modal', { state: 'detached' });
+  ok('按 Esc 關掉彈窗', true);
+  await A.click('.tcard:has-text("FITI") a:has-text("看這場比賽")'); await A.waitForSelector('aside button:has-text("＋ 我要開隊")');
+  ok('比賽頁有比賽資訊、官方連結、找人的隊伍、開隊入口，還有連到「找老師」的入口', await A.locator('a:has-text("官方網站與報名")').count() === 1 && await A.locator('h2:has-text("正在找人的隊伍")').count() === 1
+    && await A.locator('#tname').count() === 0 && await A.locator('a:has-text("找專長相符的老師")').getAttribute('href').then(h => /#\/teachers\?competition=\d+$/.test(h)));
+  await shot(A, '比賽頁');
+  await A.click('aside button:has-text("＋ 我要開隊")'); await A.waitForSelector('.modal #tname');
+  ok('比賽頁的「＋ 我要開隊」開同一個彈窗，比賽已經帶好', await A.locator('#tcomp option:checked').innerText().then(t => t.includes('FITI')));
+  await A.keyboard.press('Escape'); await A.waitForSelector('.modal', { state: 'detached' });
+
+  console.log('\n=== 訊息中心、找隊友（找隊伍）');
   await nav(A, '訊息'); await A.waitForSelector('.im-head');
+  ok('訊息中心有「全部、洽談、隊伍群組」三個類別', (await A.locator('.im-cats .fpill').allInnerTexts()).map(t => t.replace(/\s*\d+$/, '').trim()).join('、') === '全部、洽談、隊伍群組');
   ok('寬螢幕直接打開有未讀的對話，可以接受或婉拒邀請', await A.locator('.im-head button:has-text("接受")').count() === 1 && await A.locator('.im-msg .bubble').count() === 1);
   await A.waitForFunction(() => !document.querySelector('.mainnav .badge'));
   ok('打開對話後未讀歸零', true);
-  await shot(A, '02-訊息-收到邀請', false);
-  await nav(A, '比賽'); await A.waitForSelector('.tcard');
-  ok('比賽頁的標題旁有松鼠', await pics(A, '.head.art img') === 1);
-  await shot(A, '03-比賽');
+  ok('訊息頁不放 AI 助理的浮動按鈕', await A.locator('button.fab').count() === 0);
+  await shot(A, '訊息中心-收到邀請', false);
 
-  console.log('\n=== 開隊、推薦、邀請');
-  await A.click('.tcard h3 a:has-text("FITI")'); await A.waitForSelector('#tname');
+  await nav(A, '找隊友'); await A.waitForSelector('.tiles4 .tcard');
+  const wall = await api('GET', '/cases/wall', await A.evaluate(() => localStorage.getItem('token')));
+  ok('找隊友列出招募中的隊伍，每列 4 張卡片', await A.locator('.tcard').count() === wall.length && wall.length >= 6 && await columns(A, '.tiles4') === 4, `${wall.length} 支`);
+  ok('找隊友頂端有橫幅；標題下面沒有流程列', await pics(A, '.banner img') === 1 && await A.locator('.steps').count() === 0 && !/選比賽\s*→/.test(await A.locator('main').innerText()));
+  ok('有「找隊伍、找同學」兩個子分頁', (await A.locator('.subtabs a').allInnerTexts()).join('、') === '找隊伍、找同學');
+  ok('頁首標誌與 AI 助理按鈕有松鼠', await pics(A, '.top .logo img') === 1 && await pics(A, 'button.fab img') === 1);
+  await shot(A, '找隊友-找隊伍');
+  await A.fill('input[type=search]', '找不到的關鍵字'); await A.press('input[type=search]', 'Enter'); await A.waitForSelector('.card.soft.empty .mascot');
+  ok('找不到隊伍時有松鼠和下一步', await pics(A, '.empty img') === 1 && await A.locator('.empty .btn').count() === 2);
+  await A.click('.empty button:has-text("看全部隊伍")'); await A.waitForSelector('.tcard');
+  const fits = wall.filter(t => t.fit && t.fit.passed).length;
+  await A.click('.fpill:has-text("適合我")'); await A.waitForFunction((n) => document.querySelectorAll('.tcard').length === n, fits);
+  ok('「適合我」只留適合的隊伍，卡片上有白話理由', fits >= 2 && await A.locator('.tcard .tag.green').count() >= fits, (await A.locator('.tcard .tag.green').allInnerTexts()).join('、'));
+  await A.click('.fpill:has-text("全部")'); await A.waitForFunction((n) => document.querySelectorAll('.tcard').length === n, wall.length);
+  await view(A, '表列式', '.ltable');
+  ok('找隊伍的表列式：一列一支隊伍', await A.locator('.ltable tbody tr').count() === wall.length);
+  await shot(A, '找隊友-表列式');
+  await view(A, '框框式', '.tcard');
+  const fitTitle = wall.find(t => t.fit && t.fit.passed).title;
+  await A.click(`.tcard:has-text("${fitTitle}") h3`); await A.waitForSelector('.modal #peek-note');
+  ok('還不是成員：點卡片先開彈窗，可以直接申請', await A.locator('.modal h2').innerText() === fitTitle && await A.locator('.modal button:has-text("申請加入")').count() === 1, fitTitle);
+  await A.waitForSelector('.modal .avatar');
+  await shot(A, '找隊友-隊伍彈窗', false);
+  await A.fill('#peek-note', '我做過兩次提案簡報，週末都有空。'); await A.click('.modal button:has-text("申請加入")');
+  await A.waitForSelector('.im-head button:has-text("取消申請")');
+  ok('從隊伍牆到送出申請只要兩次點按，送出後進到和隊長的對話', A.url().includes('#/messages/') && (await A.locator('.im-msg.mine .bubble').innerText()).includes('提案簡報'));
+
+  console.log('\n=== 開隊、找同學、邀請');
+  await nav(A, '找隊友'); await A.waitForSelector('.tcard');
+  await A.click('button:has-text("＋ 我要開隊")'); await A.waitForSelector('.modal #tcomp');
+  ok('「＋ 我要開隊」先選比賽', await A.locator('.modal #tname').count() === 0);
+  const fiti = await A.locator('#tcomp option', { hasText: 'FITI' }).getAttribute('value');
+  await A.selectOption('#tcomp', fiti); await A.waitForSelector('.modal #tname');
   await A.fill('#tname', '創業一號'); await A.fill('#tneed', '2');
-  const picks = A.locator('form label.pick'); await picks.nth(0).click(); await picks.nth(1).click();
+  const picks = A.locator('.modal form label.pick'); await picks.nth(0).click(); await picks.nth(1).click();
   await A.fill('#tintro', '想做校園二手教科書平台，缺會做簡報和介面的隊友。');
-  await shot(A, '04-比賽詳情-開隊');
-  await A.click('form button:has-text("開隊")'); await A.waitForURL('**/#/teams/*');
+  ok('開隊表單四欄：隊名、還缺幾人、想找的技能、一句話介紹', await A.locator('.modal form .field').count() === 5);      // 第 5 個是選了技能才出現的「一定要會」
+  await shot(A, '找隊友-我要開隊', false);
+  await A.click('.modal form button:has-text("開隊")'); await A.waitForURL('**/#/teams/*');
   await A.waitForSelector('text=推薦的隊友'); await A.waitForSelector('button:has-text("邀請")');
-  const teamUrl = A.url();
+  const teamUrl = A.url(), teamId = +teamUrl.split('/').pop();
   ok('開隊後到隊伍頁，直接看到推薦的隊友', await A.locator('button:has-text("邀請")').count() >= 3);
-  ok('推薦名單不顯示分數', !/\d+\.\d 分|契合度|S_weighted/.test(await A.locator('main').innerText()));
-  await shot(A, '05-隊伍頁-隊長');
-  const invitee = await A.locator('section:has-text("推薦的隊友") a[href*="/users/"]').first();
-  const inviteeName = await invitee.innerText(), inviteeId = +(await invitee.getAttribute('href')).split('/').pop();
-  await A.locator('section:has-text("推薦的隊友") button:has-text("邀請")').first().click();
-  await A.fill('section:has-text("推薦的隊友") textarea', '看到你的專長很適合，想邀請你一起打這場比賽。');
-  await A.click('button:has-text("送出邀請")'); await A.waitForSelector('text=邀請中，等對方回覆');
-  ok('送出邀請後列在「邀請中」', true, inviteeName);
+  ok('推薦名單不顯示分數', !/\d+\.\d 分|S_weighted/.test(await A.locator('main').innerText()));
+  await shot(A, '隊伍頁-隊長');
 
-  console.log('\n=== 被邀請的同學：洽談、即時訊息、接受');
+  await nav(A, '找隊友'); await A.click('.subtabs a:has-text("找同學")'); await A.waitForSelector('.pcard .rank.m1');
+  ok('找同學依我的隊伍排序，前三名有金、銀、銅牌', await A.locator('.rank.m1').count() === 1 && await A.locator('.rank.m2').count() === 1 && await A.locator('.rank.m3').count() === 1
+    && (await A.locator('.hintbar').innerText()).includes('創業一號'), (await A.locator('.pcard .rank').first().innerText()));
+  ok('找同學每列 4 張卡片，一頁 12 位', await columns(A, '.tiles4') === 4 && await A.locator('.pcard').count() === 12 && await A.locator('.pager .pg').count() >= 4);
+  ok('卡片上有合作互評的標籤，沒有分數', await A.locator('.pcard .peer').count() === 12 && !/\d+\.\d/.test(await A.locator('.tiles4').innerText()));
+  await shot(A, '找隊友-找同學');
+  await view(A, '表列式', '.ltable'); await count(A, '.ltable tbody tr', 20);                               // 換顯示方式會重新向伺服器要一頁，等新的一頁回來
+  ok('找同學的表列式一頁 20 位', await A.locator('.ltable tbody tr').count() === 20);
+  await shot(A, '找同學-表列式');
+  await view(A, '框框式', '.pcard'); await count(A, '.pcard', 12);
+  const gold = A.locator('.pcard:has(.rank.m1)');
+  const inviteeName = await gold.locator('h3').innerText(), inviteeId = +(await gold.locator('a:has-text("看履歷")').getAttribute('href')).split('/').pop();
+  await gold.locator('button:has-text("邀請")').click(); await A.waitForSelector('.modal #inv-note');
+  await A.fill('#inv-note', '看到你的專長很適合，想邀請你一起打這場比賽。');
+  await shot(A, '找同學-邀請', false);
+  await A.click('.modal button:has-text("送出邀請")'); await A.waitForSelector(`.pcard:has-text("${inviteeName}") a:has-text("去聊聊")`);
+  ok('送出邀請後，卡片改成「已邀請，去聊聊」', true, inviteeName);
+
+  console.log('\n=== 被邀請的同學：通知中心、洽談、即時訊息、接受');
   const B = await open(account(inviteeId));
-  ok('被邀請的同學看到通知與訊息的紅點', await B.locator('.round .badge').count() === 1 && await B.locator('.mainnav a:has-text("訊息") .badge').count() === 1);
+  ok('被邀請的同學看到通知與訊息的紅點', await B.locator('a.round.bell .badge').count() === 1 && await B.locator('.mainnav a:has-text("訊息") .badge').count() === 1);
+  await B.click('a.round.bell'); await B.waitForSelector('.hub-main .nitem');
+  ok('鈴鐺進通知中心整頁，左邊是類別', B.url().endsWith('#/notifications') && await B.locator('.hub-side button').count() === 6);
+  await B.click('.hub-side button:has-text("待處理")'); await B.waitForSelector('.nitem button:has-text("接受")');
+  ok('「待處理」列出等我回覆的邀請，可以直接接受或婉拒', (await B.locator('.nitem h3').first().innerText()).includes('創業一號'));
+  await shot(B, '通知中心-待處理');
+  await B.click('.hub-side button:has-text("全部通知")'); await B.waitForSelector('.nitem button:has-text("標為已讀")');
+  await B.click('.nitem button:has-text("標為已讀")'); await B.waitForFunction(() => !document.querySelector('a.round.bell .badge'));
+  ok('通知可以單則標成已讀，鈴鐺的數字跟著變', await B.locator('.nitem.unread').count() === 0);
   await nav(B, '訊息'); await B.waitForSelector('.im-head button:has-text("接受")');
-  await A.click('a:has-text("聊聊")'); await A.waitForSelector('.im-foot textarea');
+  await A.click(`.pcard:has-text("${inviteeName}") a:has-text("去聊聊")`); await A.waitForSelector('.im-foot textarea');
   const t0 = Date.now();
   await B.fill('.im-foot textarea', '好啊，可以先說一下題目方向嗎？'); await B.press('.im-foot textarea', 'Enter');
   await A.waitForSelector('.im-msg:not(.mine) .bubble:has-text("題目方向")', { timeout: 3000 });
   ok('對方送出的訊息即時出現，不用重新整理', true, `${Date.now() - t0} 毫秒（含輸入）`);
   await A.fill('.im-foot textarea', '做校園二手教科書平台，想請你負責簡報和訪談。'); await A.click('.im-foot button:has-text("傳送")');
   await B.waitForSelector('.im-msg:not(.mine) .bubble:has-text("二手教科書")', { timeout: 3000 });
-  await shot(B, '06-洽談-被邀請的同學', false);
+  await shot(B, '訊息中心-洽談', false);
   await B.click('.im-head button:has-text("接受")'); await B.waitForSelector('.im-sys:has-text("已經是隊友了")');
   await B.waitForSelector('.im-item:has-text("創業一號") .s:has-text("人")');
-  ok('接受後成為隊友，隊伍群組出現在「我的隊伍」', true);
+  ok('接受後成為隊友，隊伍群組出現在列表', true);
   await A.waitForSelector('.im-sys:has-text("已經是隊友了")', { timeout: 3000 });
   ok('隊長那邊即時看到對方已接受', await A.locator('.im-head button:has-text("取消邀請")').count() === 0);
+  await B.click('.im-cats .fpill:has-text("隊伍群組")');
+  ok('類別切到「隊伍群組」只剩群組', await B.locator('.im-item').count() === 1 && (await B.locator('.im-item .t').innerText()) === '創業一號');
+  await B.click('.im-cats .fpill:has-text("全部")');
 
   console.log('\n=== 隊伍群組、報名追蹤');
   await A.goto(teamUrl); await A.click('button:has-text("進入隊伍群組")'); await A.waitForSelector('.track');
@@ -129,58 +221,194 @@ async function api(method, path, token, body) {
   await B.click('.im-item:has-text("創業一號") >> nth=0'); await B.waitForSelector('.track');
   await B.waitForSelector('.im-msg:not(.mine) .bubble:has-text("歡迎加入")', { timeout: 3000 });
   ok('新成員只看到加入之後的訊息', await B.locator('.im-sys:has-text("隊伍群組開好了")').count() === 0 && await B.locator(`.im-sys:has-text("加入了隊伍")`).count() === 1);
-  await shot(A, '07-隊伍群組-報名追蹤', false);
+  await shot(A, '隊伍群組-報名追蹤', false);
   ok('隊友看得到報名追蹤，但沒有標記按鈕', await B.locator('.track button:has-text("標記已報名")').count() === 0);
   await A.click('.track button:has-text("標記已報名")'); await A.click('.track button:has-text("標記已報名")');
   await A.waitForSelector('.track .big:has-text("已報名")');
   await B.waitForSelector('.track .big:has-text("已報名")', { timeout: 3000 });
   ok('隊長標記已報名，隊友的畫面即時更新、名單鎖定', await A.locator('.im-sys:has-text("名單鎖定")').count() === 1);
   ok('已報名後，報名追蹤出現歡呼的松鼠', await pics(A, '.track .sticker') === 1 && await pics(B, '.track .sticker') === 1);
-  await shot(A, '08-隊伍群組-已報名', false);
+  await shot(A, '隊伍群組-已報名', false);
   await B.click('a:has-text("成員與邀請")'); await B.waitForSelector('text=隊伍成員');
   ok('名單鎖定後隊友沒有退出按鈕', await B.locator('button:has-text("退出隊伍")').count() === 0);
-  await shot(B, '09-隊伍頁-隊友');
+  await nav(B, '找隊友'); await B.waitForSelector('.tcard');
+  await B.click('.fpill:has-text("我的隊伍")'); await B.waitForSelector('.tcard:has-text("創業一號")');
+  await B.click('.tcard:has-text("創業一號") h3'); await B.waitForURL('**/#/teams/' + teamId);
+  ok('成員點自己隊伍的卡片直接進隊伍頁，不開彈窗', await B.locator('.modal').count() === 0);
 
-  console.log('\n=== 個人頁、AI 助理、管理頁');
-  await nav(A, '個人頁'); await A.waitForSelector('text=AI 成長建議 Prompt');
+  console.log('\n=== 個人管理中心、找老師');
+  await A.click('a.round.me'); await A.waitForSelector('.hub-main .nitem');
+  ok('頭像進個人管理中心整頁：我的找隊友列出我的隊伍、申請與邀請', A.url().endsWith('#/account') && await A.locator('.nitem:has-text("創業一號") .tag:has-text("我是隊長")').count() === 1
+    && await A.locator('.nitem:has-text("Imagine 提案組")').count() === 1 && await A.locator(`.nitem:has-text("${fitTitle}")`).count() === 1);
+  await shot(A, '個人管理中心');
+  await A.click('.hub-side button:has-text("帳號設定")'); await A.waitForSelector('.kvlist');
+  ok('帳號設定有基本資料、AI 助理的同意開關、登出', await A.locator('.switch[role=switch]').count() === 1 && await A.locator('.hub-main button:has-text("登出這台裝置")').count() === 1);
+  await shot(A, '個人管理中心-帳號設定');
+
+  await nav(A, '找老師'); await A.waitForSelector('.ltable tbody tr.sec');
+  const teachersAll = (await api('GET', '/teachers', await A.evaluate(() => localStorage.getItem('token')))).length;
+  ok('找老師預設是表列式，依我的隊伍的比賽排序', await A.locator('.vt button.on').innerText() === '表列式' && (await A.locator('.filterbar select').first().locator('option:checked').innerText()).includes('我的隊伍的比賽'));
+  ok('列出全部老師：說明寫出總人數，分成專長相符與其他老師', (await A.locator('.hintbar').innerText()).includes(`共 ${teachersAll} 位老師`) && (await A.locator('.ltable tr.sec').first().innerText()).startsWith('專長相符'), `${teachersAll} 位`);
+  ok('表列式一頁 20 位，沒有名次與分數', await A.locator('.ltable tbody tr:not(.sec)').count() === 20 && !/\d+\.\d|第 \d+ 名/.test(await A.locator('.ltable').innerText()));
+  ok('每位老師只有系所網頁的連結，沒有 Email 與電話', await A.locator('.ltable a[target=_blank]').count() === 20 && !/@|分機|\(0\d\)/.test(await A.locator('.ltable').innerText()));
+  await shot(A, '找老師-表列式');
+  const lastPage = await A.locator('.pager .pg').nth(-2).innerText();
+  await A.click(`.pager .pg:has-text("${lastPage}")`); await A.waitForFunction((p) => document.querySelector('.pager .pg.on')?.innerText === p, lastPage);
+  await A.waitForSelector('.ltable tr.sec:has-text("其他老師")');
+  ok('最後一頁是「其他老師」：專長不相符的老師也排進去', (await A.locator('.listbar').innerText()).includes(`–${teachersAll} 位`), `第 ${lastPage} 頁`);
+  await A.click('.pager .pg:has-text("1") >> nth=0'); await A.waitForSelector('.ltable tr.sec:has-text("專長相符")');
+  await view(A, '框框式', '.tiles3 .tcard'); await count(A, '.tiles3 .tcard', 12);
+  ok('找老師的框框式一頁 12 位', await A.locator('.tcard').count() === 12 && await columns(A, '.tiles3') === 3);
+  await shot(A, '找老師-框框式');
+  await A.selectOption('.filterbar select >> nth=0', 'dept'); await A.waitForFunction(() => document.querySelector('.hintbar')?.innerText.includes('同系'));
+  ok('排序依據可以改成「我的系所優先」', (await A.locator('.tcard .tag.yellow').first().innerText()) === '企業管理學系');
+  await A.fill('input[type=search]', '行銷'); await A.waitForFunction((n) => { const t = document.querySelector('.listbar h2')?.innerText || ''; return /全部老師（\d+ 位）/.test(t) && !t.includes(`（${n} 位）`); }, teachersAll);
+  ok('可以搜尋姓名、系所、專長', await A.locator('.tcard').count() > 0, await A.locator('.listbar h2').innerText());
+  await view(A, '表列式', '.ltable');
+
+  console.log('\n=== 個人頁：履歷總覽、編輯履歷、成長方向');
+  await nav(A, '個人頁'); await A.waitForSelector('.cv-sheet');
+  ok('個人頁三個分頁：履歷總覽、編輯履歷、成長方向', (await A.locator('.subtabs a').allInnerTexts()).join('、') === '履歷總覽、編輯履歷、成長方向');
+  ok('履歷總覽有技能、合作偏好、合作互評、參賽紀錄；沒有成績與分數', (await A.locator('.cv-section h2').allInnerTexts()).join('、').includes('專業技能、合作偏好、合作互評、參賽紀錄')
+    && !/\d+ 分（|\d+\.\d/.test(await A.locator('.cv-sheet').innerText()));                 // 佐證的分數長得像「92 分（進階）」；證照名稱裡的「750 分以上」不算
+  await shot(A, '個人頁-履歷總覽');
+  const section = async (page, label, wait) => { await page.click(`.edit-hub .hub-side button:has-text("${label}")`); await page.waitForSelector(wait); };
+  await A.click('.subtabs a:has-text("編輯履歷")'); await A.waitForSelector('#sw-open');
+  ok('編輯履歷左邊分七段，先開「基本資料」', (await A.locator('.edit-hub .hub-side button > span:first-child').allInnerTexts()).join('、') === '基本資料、專業技能、證照與作品集、得獎紀錄、合作偏好、修課成績、合作互評'
+    && await A.getAttribute('.edit-hub .hub-side button.on', 'aria-pressed') === 'true' && (await A.locator('.edit-hub .hub-side button.on > span:first-child').innerText()) === '基本資料');
+  ok('編輯履歷有「開放找隊友與 AI 媒合」開關，預設開啟', await A.getAttribute('#sw-open', 'aria-checked') === 'true' && await A.getAttribute('#sw-records', 'aria-checked') === 'false');
+  await A.click('.avapick button >> nth=2'); await A.fill('#pf-intro', '想把課堂上學的企劃和財務分析用在真的題目上，正在找會做介面和簡報的隊友。');
+  await A.click('section:has(#pf-intro) button:has-text("儲存")'); await A.waitForSelector('.toast.success');
+  ok('選了松鼠頭像之後，右上角的頭像也換成那一張', await pics(A, '.top .round.me img') === 1);
+  await section(A, '專業技能', '#pf-skill');
+  ok('一次只顯示選到的那一段', (await A.locator('.edit-main section.panel h2').allInnerTexts()).map(t => t.trim()).join('、') === '專業技能' && A.url().endsWith('tab=edit&sec=skills'));
+  await section(A, '合作偏好', '.time-grid');
+  await A.selectOption('#pf-prefTeam', 'TEAM'); await A.selectOption('#pf-prefComm', 'BOTH'); await A.selectOption('#pf-prefPlan', 'PLAN');
+  await A.fill('#pf-roles', '企劃、簡報主講'); await A.fill('#pf-hours', '10');
+  await A.click('button:has-text("平日晚上")'); await A.click('.time-slot >> nth=20');                    // 再加週六上午
+  ok('時段表：按「平日晚上」勾 5 格，再點一格共 6 格', await A.locator('.time-slot.on').count() === 6);
+  await A.waitForFunction(() => !document.querySelector('.toast'));
+  await A.click('button:has-text("儲存合作偏好")'); await A.waitForSelector('.toast.success');
+  await shot(A, '個人頁-編輯履歷');
+  await section(A, '基本資料', '#sw-open');
+  ok('換段再回來，儲存過的自我介紹還在', (await A.inputValue('#pf-intro')).includes('財務分析'));
+  await A.click('#sw-open'); await A.waitForFunction(() => document.querySelector('#sw-open').getAttribute('aria-checked') === 'false');
+  const openList = (tok) => api('GET', '/people?size=50', tok);
+  const tokB = await B.evaluate(() => localStorage.getItem('token'));
+  ok('關掉開放之後，別人的「找同學」找不到我', !(await openList(tokB)).items.some(x => x.name === '江筱涵'));
+  await A.waitForFunction(() => !document.querySelector('.toast'));
+  await A.click('#sw-open'); await A.waitForFunction(() => document.querySelector('#sw-open').getAttribute('aria-checked') === 'true');
+  ok('再打開就回到名單', (await openList(tokB)).items.some(x => x.name === '江筱涵'));
+  await A.click('.subtabs a:has-text("履歷總覽")'); await A.waitForSelector('.cv-intro');
+  ok('儲存的自我介紹、頭像、合作偏好、時段出現在履歷上', (await A.locator('.cv-intro').innerText()).includes('財務分析') && await pics(A, '.cv-header .ava img') === 1
+    && (await A.locator('.cv-sheet').innerText()).includes('喜歡團隊合作') && (await A.locator('.cv-sheet').innerText()).includes('平日晚上；週六上午'));
+  await B.goto(BASE + '/#/users/1'); await B.waitForSelector('.cv-sheet');
+  ok('別人看我的履歷：看得到合作偏好，看不到沒公開的證照與得獎', (await B.locator('.cv-sheet').innerText()).includes('企劃、簡報主講') && !(await B.locator('.cv-section h2').allInnerTexts()).some(t => t.includes('證照')));
+  await shot(B, '看履歷');
+  await A.click('.subtabs a:has-text("成長方向")'); await A.waitForSelector('.gap-item');
+  ok('成長方向列出想參加的比賽還缺哪些技能，不顯示分數', await A.locator('.gap-item').count() >= 2 && !/\d+\.\d/.test(await A.locator('main').innerText()));
   ok('兩格都填之前不能產生 Prompt', await A.locator('button:has-text("產生 Prompt")').isDisabled());
   await A.fill('#gp-goal', '畢業後做產品企劃'); await A.fill('#gp-q', '下學期該補什麼能力、適合參加哪種比賽？');
   await A.click('button:has-text("產生 Prompt")'); await A.waitForSelector('#gp-text');
-  ok('個人頁可以產生 AI 成長建議 Prompt', (await A.inputValue('#gp-text')).length > 100);
-  await shot(A, '10-個人頁');
-  await A.click('a.fab'); await A.waitForSelector('text=說出你的目標');
-  ok('AI 助理頁有松鼠，這一頁不顯示浮動按鈕', await pics(A, '.with-art.intro img') === 1 && await A.locator('a.fab').count() === 0);
-  await shot(A, '11-AI助理', false);
+  ok('成長方向可以產生 AI 成長建議 Prompt', (await A.inputValue('#gp-text')).length > 100);
+  await shot(A, '個人頁-成長方向');
+
+  console.log('\n=== AI 助理浮動視窗、管理頁');
+  await nav(A, '找比賽'); await A.waitForSelector('.tcard');
+  await A.click('button.fab'); await A.waitForSelector('.ai-pop .suggest');
+  ok('右下角的 AI 助理開成浮動視窗，停在同一頁', A.url().endsWith('#/competitions') && await A.locator('.ai-pop').isVisible() && await A.locator('button.fab').count() === 0 && await pics(A, '.ai-pop img') >= 1);
+  await shot(A, 'AI助理-浮動視窗', false);
+  ok('視窗有「對話」「紀錄」兩個分頁，先開對話', (await A.locator('.ai-pop-tabs button').allInnerTexts()).join('、') === '對話、紀錄' && await A.getAttribute('.ai-pop-tabs button.on', 'aria-selected') === 'true');
+  await A.click('.ai-pop-tabs button:has-text("紀錄")'); await A.waitForSelector('.ai-hist');
+  ok('還沒問過問題時，紀錄是空的', await A.locator('.hist-row').count() === 0 && (await A.locator('.ai-hist').innerText()).includes('還沒有對話紀錄'));
+  await A.click('.ai-pop-tabs button:has-text("對話")'); await A.waitForSelector('.ai-pop .suggest');
+  await A.click('.ai-pop .suggest button:has-text("誰可以指導")'); await A.waitForSelector('.ai-pop .answer', { timeout: 30000 });
+  await A.waitForFunction(() => !document.querySelector('.ai-pop .spin'), null, { timeout: 30000 });
+  await A.click('.ai-pop-tabs button:has-text("紀錄")'); await A.waitForSelector('.hist-row');
+  ok('問過之後，紀錄列出這一則對話', await A.locator('.hist-row').count() === 1 && (await A.locator('.hist-open b').innerText()).includes('誰可以指導') && await A.locator('.ai-pop .answer').isHidden());
+  await shot(A, 'AI助理-紀錄', false);
+  await A.click('.ai-pop-head button:has-text("新對話")'); await A.waitForSelector('.ai-pop .suggest');
+  ok('按「新對話」回到對話分頁，是空的新對話', await A.getAttribute('.ai-pop-tabs button.on', 'aria-selected') === 'true' && (await A.locator('.ai-pop-tabs button.on').innerText()) === '對話' && await A.locator('.ai-pop .answer').count() === 0);
+  await A.click('.ai-pop-tabs button:has-text("紀錄")'); await A.click('.hist-open');
+  await A.waitForSelector('.ai-pop .answer');
+  ok('點紀錄裡的一則，回到對話分頁接著看', (await A.locator('.ai-pop-tabs button.on').innerText()) === '對話' && await A.locator('.ai-pop .bubble').first().isVisible());
+  await A.click('.ai-pop-head button:has-text("新對話")'); await A.waitForSelector('.ai-pop .suggest');
+  await nav(A, '找隊友'); await A.waitForSelector('.tcard');
+  ok('換頁之後浮動視窗還開著', await A.locator('.ai-pop').isVisible());
+  await A.click('.ai-pop .close'); await A.waitForSelector('button.fab');
+  ok('關掉後回到右下角的按鈕', !(await A.locator('.ai-pop').isVisible()));
   const M = await open('admin@example.edu'); await M.waitForSelector('.mainnav a:has-text("管理")');
+  ok('管理員的第五格是「管理」，沒有 AI 助理按鈕', (await M.locator('.mainnav a').allInnerTexts()).pop().trim() === '管理' && await M.locator('button.fab').count() === 0);
   await M.goto(BASE + '/#/admin'); await M.waitForSelector('.card');
   await M.waitForFunction(() => document.querySelectorAll('canvas[style*="display"]').length >= 2);      // 兩張圖表畫好
   await M.waitForSelector('text=最近的對話');                                                            // 最後一批資料回來
-  await shot(M, '12-管理頁', false);
+  await shot(M, '管理頁', false);
   await M.goto(BASE + '/#/messages'); await M.waitForSelector('text=還沒有對話');
   ok('管理員的訊息頁是空的，空白處有松鼠', await pics(M, '.im-main .sticker') === 1);
+  await M.goto(BASE + '/#/teams?tab=people'); await M.waitForSelector('.tcard');
+  ok('管理員沒有「找同學」，留在找隊伍', await M.locator('.pcard').count() === 0);
 
   console.log('\n=== 手機版');
   const P = await open(account(inviteeId), { width: 390, height: 844 }, true);
   await P.waitForSelector('.tcard');
-  ok('手機版用底部分頁，頁首的選單收起來', await P.locator('.tabbar').isVisible() && !(await P.locator('.mainnav').isVisible()));
-  ok('手機版沒有水平捲動', await P.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
-  ok('手機版的 AI 助理入口在頁首，右下角不放浮動按鈕', await P.locator('.round.ai').isVisible() && !(await P.locator('a.fab').isVisible()) && await pics(P, '.round.ai img') === 1);
-  await shot(P, '13-手機-找隊友', false);
+  ok('手機版用底部分頁（五格），頁首的選單收起來', await P.locator('.tabbar').isVisible() && !(await P.locator('.mainnav').isVisible()) && await P.locator('.tabbar a').count() === 5);
+  ok('手機版的 AI 助理入口在頁首，右下角不放浮動按鈕', await P.locator('.round.ai').isVisible() && await P.locator('button.fab').isHidden() && await pics(P, '.round.ai img') === 1);
+  await shot(P, '手機-找比賽', false);
+  await view(P, '表列式', '.ltable');
+  ok('手機版的表列式改成一筆一列，表頭收起來', !(await P.locator('.ltable thead').isVisible()) && await P.locator('.ltable tbody tr').count() > 0);
+  await shot(P, '手機-找比賽-表列式', false);
+  await view(P, '框框式', '.tcard');
+  await P.click('.tabbar a:has-text("找隊友")'); await P.waitForSelector('.tcard');
+  await shot(P, '手機-找隊友', false);
+  await P.click('.subtabs a:has-text("找同學")'); await P.waitForSelector('.pcard');
+  await shot(P, '手機-找同學', false);
+  await P.click('.tabbar a:has-text("找老師")'); await P.waitForSelector('.ltable tr.sec');
+  await shot(P, '手機-找老師', false);
   await P.click('.tabbar a:has-text("訊息")'); await P.waitForSelector('.im-item');
   ok('手機版訊息先看列表', await P.locator('.im-list').isVisible() && !(await P.locator('.im-main').isVisible()));
-  await shot(P, '14-手機-訊息列表', false);
+  await shot(P, '手機-訊息列表', false);
   await P.click('.im-item:has-text("創業一號") >> nth=0'); await P.waitForSelector('.track');
   ok('點進對話後只顯示對話，有返回鈕', await P.locator('.im-back').isVisible() && !(await P.locator('.im-list').isVisible()));
   ok('手機版的報名追蹤先收成一行，訊息區看得到', await P.locator('.track.folded').count() === 1 && await P.locator('.im-sys').first().isVisible());
   const box = await P.locator('.im-foot').boundingBox(), bar = await P.locator('.tabbar').boundingBox();
   ok('輸入列在底部分頁上方，沒有被蓋住', box.y + box.height <= bar.y + 1, `輸入列底 ${Math.round(box.y + box.height)}、分頁頂 ${Math.round(bar.y)}`);
-  await P.screenshot({ path: `${OUT}/15-手機-隊伍群組.png` });
+  await shot(P, '手機-隊伍群組', false);
   await P.click('.track .toggle'); await P.waitForSelector('.track .checks');
-  ok('手機版對話沒有水平捲動', await P.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
-  await shot(P, '16-手機-報名追蹤展開', false);
+  await P.click('.tabbar a:has-text("個人頁")'); await P.waitForSelector('.cv-sheet');
+  await shot(P, '手機-個人頁', true);
+  await P.click('.subtabs a:has-text("編輯履歷")'); await P.waitForSelector('#sw-open');
+  await shot(P, '手機-編輯履歷', false);
+  await P.click('a.round.bell'); await P.waitForSelector('.hub-main');
+  await P.click('a.round.me'); await P.waitForSelector('.hub-main h3');
+  await shot(P, '手機-個人管理中心', true);
+  await P.click('.round.ai'); await P.waitForSelector('text=說出你的目標');
+  ok('手機版的 AI 助理是整頁', P.url().endsWith('#/assistant'));
+  ok('手機版每一頁都沒有水平捲動', !errors.some(e => e.includes('水平捲動')));
+
+  console.log('\n=== 比賽結束後的互評（快轉時鐘）');
+  const tokA = await A.evaluate(() => localStorage.getItem('token'));
+  const team = await api('GET', '/cases/' + teamId, tokA);
+  const days = Math.ceil((new Date(team.endDate) - Date.now()) / 864e5) + 9;                              // 比賽結束後 7 天自動結束
+  await api('POST', '/admin/clock', admin, { hours: days * 24 });
+  ok('比賽結束後隊伍自動結束', (await api('GET', '/cases/' + teamId, tokA)).status === 'CLOSED', `快轉 ${days} 天`);
+  await B.goto(BASE + '/#/notifications'); await B.waitForSelector('.hub-main');
+  await B.click('.hub-side button:has-text("待處理")'); await B.waitForSelector('.nitem a:has-text("給回饋")');
+  await B.click('.nitem a:has-text("給回饋")'); await B.waitForSelector('.choices');
+  ok('互評：六個標籤加一題相符度', await B.locator('.choices label').count() === 6 && await B.locator('.stars button').count() === 5);
+  for (const t of ['準時可靠', '善於溝通', '團隊合作']) await B.click(`.choices label:has-text("${t}")`);
+  ok('選滿 3 個標籤之後，其他的不能再選', await B.locator('.choices input:disabled').count() === 3);
+  await B.click('.stars button >> nth=3');
+  await shot(B, '互評');
+  await B.click('button:has-text("送出回饋")'); await B.waitForURL('**/#/teams/' + teamId);
+  await A.goto(BASE + `/#/cases/${teamId}/review`); await A.waitForSelector('.choices');
+  await A.click('.choices label:has-text("積極主動")'); await A.click('.stars button >> nth=4');
+  await A.click('button:has-text("送出回饋")'); await A.waitForURL('**/#/teams/' + teamId);
+  await A.goto(BASE + '/#/profile'); await A.waitForSelector('.cv-sheet .peer-tag');
+  ok('雙方都送出後，收到的標籤出現在履歷的合作互評', (await A.locator('.cv-sheet .peer-tag').allInnerTexts()).join('、') === '善於溝通 ×1、準時可靠 ×1、團隊合作 ×1'
+    && (await A.locator('.cv-section:has-text("參賽紀錄")').innerText()).includes('創業一號'));
 
   await browser.close();
   await api('POST', '/admin/reset', admin, {});
-  if (errors.length) { console.log('\n發現問題：\n' + errors.join('\n')); process.exit(1); }
+  if (errors.length) { console.log('\n發現問題：\n' + [...new Set(errors)].join('\n')); process.exit(1); }
   console.log(`\n全部通過：${passed.length} 項；截圖在 ${OUT}`);
-})().catch(e => { console.error(e.message.split('\n')[0]); if (errors.length) console.log(errors.join('\n')); process.exit(1); });
+})().catch(e => { console.error(e.message.split('\n')[0]); if (errors.length) console.log([...new Set(errors)].join('\n')); process.exit(1); });

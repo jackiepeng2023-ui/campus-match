@@ -1,31 +1,24 @@
 <template>
-  <div v-if="u" style="max-width:820px">
-    <h1>{{ u.name }}</h1>
-    <div class="sub">{{ u.college }}／{{ u.department }} · {{ labels.degree[u.degree] }}{{ u.year }}年級 · 每週可投入 {{ u.availability?.hoursPerWeek ?? '—' }} 小時（{{ u.availability?.availableFrom }} ～ {{ u.availability?.availableTo }}）</div>
-    <div class="stat-grid" style="margin:16px 0">
-      <div class="stat"><div class="k">隊友評價</div><div class="v">{{ u.stats.avgRating ?? '—' }}</div></div>
-      <div class="stat"><div class="k">檔案相符度</div><div class="v">{{ u.stats.avgMatch ?? '—' }}</div></div>
-      <div class="stat"><div class="k">可信度係數</div><div class="v">{{ u.stats.credibility }}</div></div>
-      <div class="stat"><div class="k">回應率</div><div class="v">{{ Math.round(u.stats.responseRate * 100) }}%</div></div>
-      <div class="stat"><div class="k">完成的隊伍</div><div class="v">{{ u.stats.closedCases }}</div></div>
+  <div v-if="r">
+    <div class="crumb"><a href="#" @click.prevent="router.back()">‹ 回上一頁</a></div>
+    <div class="head" style="margin-bottom:10px">
+      <div><h1>{{ r.isMe ? '我的個人履歷' : r.name + ' 的履歷' }}</h1>
+        <p class="lead">{{ r.isMe ? '這是別人看到的樣子。' : '只列技能階級、合作偏好與合作互評；成績與分數只有本人看得到。' }}</p></div>
+      <router-link v-if="r.isMe" to="/profile?tab=edit" class="btn">編輯履歷</router-link>
+      <router-link v-else-if="r.openToInvite && student" to="/teams?tab=people" class="btn white">到「找同學」邀請</router-link>
     </div>
-    <div class="grid grid-2">
-      <div class="card"><h3>技能 <span class="sub small">（只顯示階級與可信狀態，不顯示分數與成績，D16）</span></h3>
-        <table><tr v-for="s in u.skills" :key="s.skillId"><td>{{ s.name }} <span class="sub small">{{ s.category }}</span></td>
-          <td><span class="pill" :class="tierColor(s.tier)">{{ s.tier }}</span></td><td><span class="pill" :class="trustColor(s.trust)">{{ s.trustLabel }}</span></td>
-          <td class="sub small">{{ s.evidenceTypes.join('、') }}</td></tr></table>
-        <div v-if="!u.skills.length" class="empty">尚無達到初階的技能</div></div>
-      <div class="card"><h3>得獎紀錄</h3>
-        <div v-if="!u.awards.length" class="empty">無</div>
-        <table v-else><tr v-for="a in u.awards" :key="a.id"><td>{{ a.competition }}<div class="sub small">{{ a.skills }}</div></td><td class="small">{{ labels.level[a.level] }}・{{ labels.rank[a.rank] }} <span class="pill" :class="a.verified ? 'green' : 'orange'">{{ a.verified ? '已驗證' : '自述' }}</span></td><td class="small">{{ a.awardDate }}</td></tr></table></div>
-    </div>
+    <ResumeSheet :r="r" />
   </div>
+  <div v-else class="empty">{{ missing ? '找不到這位同學，可能已經刪除帳號。' : '載入中…' }}</div>
 </template>
 <script setup>
+// 看履歷：別人的履歷（/users/:id）。資料來自不含分數的 /users/{id}/resume。
 import { ref, onMounted } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { get } from '../api'
-import { labels, tierColor, trustColor } from '../store'
-const route = useRoute(), u = ref(null)
-onMounted(async () => { u.value = await get('/users/' + route.params.id) })
+import { store } from '../store'
+import ResumeSheet from '../components/ResumeSheet.vue'
+const route = useRoute(), router = useRouter(), r = ref(null), missing = ref(false)
+const student = store.user.role !== 'ADMIN'
+onMounted(async () => { try { r.value = await get(`/users/${route.params.id}/resume`) } catch (e) { missing.value = true; if (e.status !== 404) store.notify(e.message, 'error') } })
 </script>

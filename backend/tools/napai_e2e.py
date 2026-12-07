@@ -120,12 +120,14 @@ ok("動作完成", done["status"] == "DONE" and done["result"]["caseId"], str(do
 s, r = call("POST", f"/assistant/actions/{action['actionId']}/confirm", {}, T2); ok("重複確認被擋", s == 409, r["message"])
 case = call("GET", f"/cases/{done['result']['caseId']}", None, T2, 200)[1]
 ok("案件已發布並連結競賽", case["status"] == "OPEN" and case["competitionId"] == comp["id"], case["title"])
-ok("邀請已送出", len(done["result"]["invited"]) == 1 and not done["result"]["failed"], done["result"]["invited"][0]["name"])
-inv_uid = done["result"]["invited"][0]["userId"]
-Ti = login(f"student{inv_uid:03d}@example.edu")
-mine = [e for e in call("GET", "/me/engagements", None, Ti, 200)[1] if e["caseId"] == case["id"]]
-ok("受邀者看到邀請", len(mine) == 1 and mine[0]["direction"] == "INVITE" and mine[0]["status"] == "PENDING")
-d = call("POST", f"/engagements/{mine[0]['id']}/accept", {}, Ti, 200)[1]
+# 推薦的比賽會隨日期換（報名截止的不再推薦），建議的隊友人數也跟著變：邀請的人數要和建議的組合一致，全部接受後成隊
+invited = done["result"]["invited"]
+ok("邀請已送出", len(invited) == len(team["suggestedTeam"]["picks"]) >= 1 and not done["result"]["failed"], "、".join(i["name"] for i in invited))
+for n, inv in enumerate(invited, 1):
+    Ti = login(f"student{inv['userId']:03d}@example.edu")
+    mine = [e for e in call("GET", "/me/engagements", None, Ti, 200)[1] if e["caseId"] == case["id"]]
+    if n == 1: ok("受邀者看到邀請", len(mine) == 1 and mine[0]["direction"] == "INVITE" and mine[0]["status"] == "PENDING")
+    d = call("POST", f"/engagements/{mine[0]['id']}/accept", {}, Ti, 200)[1]
 ok("接受後成案", d["status"] == "FORMED", [x["name"] for x in d["members"]])
 view = call("GET", f"/assistant/sessions/{sid}", None, T2, 200)[1]
 ok("卡片顯示動作結果", view["messages"][-1]["cards"][4]["status"] == "DONE")

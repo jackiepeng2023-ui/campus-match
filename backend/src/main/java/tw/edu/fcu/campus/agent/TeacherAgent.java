@@ -22,6 +22,12 @@ import static tw.edu.fcu.campus.agent.AgentModels.round3;
  *   D 系所     = 與學生同系 1.0｜同學院 0.6｜其他 0.3（跨系指導可行，但要另外確認）
  *   K 研究方向 = 專長與研究方向文字中，提到幾項需求技能（名稱或別名）
  * 至少一項需求技能相符（E > 0）才會推薦。教師不是平台使用者：平台只給建議與待確認清單，由學生自己聯絡。
+ *
+ * 「找老師」頁（{@link #ranking}）用同一個公式，但不丟掉專長不相符的老師：全部老師排成完整的優先順序。
+ *   有比賽：先排專長相符（E > 0）的，依契合度由高到低；再排其他老師，依剩下三項（G、D、K）由高到低。
+ *           同分時依 同系 → 同學院 → 其他學院，再依系所名稱、姓名，順序固定。
+ *   沒有比賽：同系 → 同學院 → 其他學院；同一層裡有競賽指導經歷的在前，再依系所名稱、姓名。
+ *   這個清單不回傳分數與名次：順序代表「和這場比賽需要的技能相符的程度」，不是對老師的評價。
  */
 @Service
 public class TeacherAgent {
@@ -96,12 +102,7 @@ public class TeacherAgent {
         List<String> topicWords = req.topic() == null ? List.of() : Arrays.stream(req.topic().split("[\\s,，、;；]+")).filter(x -> x.length() >= 2).limit(8).toList();
         if (needs.isEmpty() && topicWords.isEmpty()) throw ApiException.badRequest("請指定競賽（competitionId）、案件（caseId）、需求技能（skills）或主題關鍵字（topic）");
 
-        Map<Integer, List<String>> aliases = new HashMap<>();
-        for (var r : db.list("SELECT id, name, aliases FROM skills")) {
-            List<String> a = new ArrayList<>(List.of((String) r.get("name")));
-            for (String x : nz((String) r.get("aliases")).split(",")) if (!x.isBlank()) a.add(x.trim());
-            aliases.put(Db.i(r.get("id")), a);
-        }
+        Map<Integer, List<String>> aliases = aliases();
         Map<Integer, Integer> load = new HashMap<>();
         for (var r : db.list("SELECT advisor_teacher_id t, count(*) n FROM cases WHERE advisor_teacher_id IS NOT NULL AND status IN ('OPEN','FORMED','IN_PROGRESS','CLOSING') GROUP BY 1"))
             load.put(Db.i(r.get("t")), Db.i(r.get("n")));
@@ -154,6 +155,100 @@ public class TeacherAgent {
                 "教師資料庫 " + all.size() + " 位（系所公開網頁）→ 至少一項專長相符 " + out.size() + " 位",
                 "契合度 = 55% 專長 + 20% 指導經驗 + 15% 系所 + 10% 研究方向",
                 "回傳前 " + Math.min(limit, out.size()) + " 位，各附專長契合原因與待確認條件"));
+        return res;
+    }
+
+    /** skillId → 名稱與別名（在專長與研究方向的文字裡找關鍵字用） */
+    private Map<Integer, List<String>> aliases() {
+        Map<Integer, List<String>> aliases = new HashMap<>();
+        for (var r : db.list("SELECT id, name, aliases FROM skills")) {
+            List<String> a = new ArrayList<>(List.of((String) r.get("name")));
+            for (String x : nz((String) r.get("aliases")).split(",")) if (!x.isBlank()) a.add(x.trim());
+            aliases.put(Db.i(r.get("id")), a);
+        }
+        return aliases;
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // 找老師頁：全部老師的完整優先順序
+    // ---------------------------------------------------------------------------------------------------------------
+
+    /** 排好順序的一位老師與他的各項分數（分數只在伺服器內用來排序，不回傳給畫面） */
+    public record Ranked(Teacher t, Score s) {
+        public boolean matched() { return s.e() > 0; }
+    }
+
+    /**
+     * 純函式：把全部老師排成完整的優先順序。needs 為空表示沒有比賽脈絡，改用「我的系所優先」。
+     * 每一層的同分都有固定的下一個依據，最後用教師編號收尾，所以同一組輸入的順序永遠一樣（分頁才不會漏人或重複）。
+     */
+    public static List<Ranked> rankAll(List<Teacher> all, List<Need> needs, Map<Integer, List<String>> aliases, String studentDept, String studentCollege,
+                                       List<String> compNames, String category) {
+        List<Ranked> out = new ArrayList<>(all.size());
+        for (Teacher t : all) out.add(new Ranked(t, score(t, needs, aliases, studentDept, studentCollege, compNames, category, List.of())));
+        Comparator<Ranked> byName = Comparator.<Ranked, String>comparing(r -> nz(r.t().department())).thenComparing(r -> nz(r.t().name())).thenComparingInt(r -> r.t().id());
+        Comparator<Ranked> nearFirst = Comparator.comparingDouble(r -> -r.s().d());            // 同系 1.0 → 同學院 0.6 → 其他 0.3
+        if (needs.isEmpty())
+            out.sort(nearFirst.thenComparingInt(r -> nz(r.t().coaching()).isBlank() ? 1 : 0).thenComparing(byName));
+        else
+            out.sort(Comparator.<Ranked>comparingInt(r -> r.matched() ? 0 : 1).thenComparingDouble(r -> -r.s().fit()).thenComparing(nearFirst).thenComparing(byName));
+        return out;
+    }
+
+    /**
+     * 找老師頁：全部（未下架的）老師依優先順序完整排列，可用關鍵字與系所篩選，分頁回傳。
+     * comp 為空時用「我的系所優先」。回傳的每一筆沒有分數也沒有名次。
+     */
+    public Map<String, Object> ranking(int uid, Comp comp, String q, Integer departmentId, Integer page, Integer size) {
+        var me = db.required("SELECT d.name dept, c.name college FROM users u JOIN departments d ON d.id = u.department_id JOIN colleges c ON c.id = d.college_id WHERE u.id = :u",
+                "找不到使用者", "u", uid);
+        List<Need> needs = comp == null ? List.<Need>of() : comp.needs();
+        List<Teacher> all = catalog.teachers(true);
+        List<Ranked> ranked = rankAll(all, needs, needs.isEmpty() ? Map.of() : aliases(), (String) me.get("dept"), (String) me.get("college"),
+                comp == null ? List.of() : Arrays.asList(comp.name(), comp.shortName()), comp == null ? null : comp.category());
+
+        String kw = q == null || q.isBlank() ? null : q.trim().toLowerCase();
+        List<Ranked> hit = ranked.stream()
+                .filter(r -> departmentId == null || departmentId.equals(r.t().departmentId()))
+                .filter(r -> kw == null || (nz(r.t().name()) + " " + nz(r.t().department()) + " " + nz(r.t().college()) + " " + nz(r.t().expertise()) + " " + nz(r.t().research())
+                        + " " + String.join(" ", r.t().skillNames().values())).toLowerCase().contains(kw))
+                .toList();
+        int sz = size == null ? 20 : Math.max(1, Math.min(size, 50)), pages = Math.max(1, (hit.size() + sz - 1) / sz);
+        int pg = page == null ? 1 : Math.max(1, Math.min(page, pages)), from = Math.min((pg - 1) * sz, hit.size()), to = Math.min(from + sz, hit.size());
+
+        List<Map<String, Object>> items = new ArrayList<>();
+        for (Ranked r : hit.subList(from, to)) {
+            Teacher t = r.t(); Score s = r.s();
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("teacherId", t.id()); m.put("name", t.name()); m.put("title", t.title()); m.put("departmentId", t.departmentId()); m.put("department", t.department()); m.put("college", t.college());
+            m.put("expertise", excerpt(t.expertise(), 120));
+            m.put("matched", s.matched().stream().map(n -> Map.of("skillId", n.skillId(), "name", n.name(), "core", n.core())).toList());
+            m.put("relation", s.d() == 1.0 ? "SAME_DEPT" : s.d() == 0.6 ? "SAME_COLLEGE" : "OTHER");
+            m.put("coachingHit", s.coachingHit());                                  // 例：「指導過同類競賽（創新）」；沒有指導經歷的紀錄時是 null
+            m.put("coaching", nz(t.coaching()).isBlank() ? null : excerpt(t.coaching(), 90));
+            m.put("profileUrl", t.profileUrl() == null || t.profileUrl().isBlank() ? t.sourceUrl() : t.profileUrl());
+            m.put("section", needs.isEmpty() ? "ALL" : r.matched() ? "MATCHED" : "OTHER");
+            items.add(m);
+        }
+
+        Map<String, int[]> perDept = new TreeMap<>();                                // 系所名稱 → [系所編號, 人數]
+        for (Teacher t : all) if (t.departmentId() != null) perDept.computeIfAbsent(nz(t.department()), k -> new int[]{t.departmentId(), 0})[1]++;
+        Map<String, Object> basis = new LinkedHashMap<>();
+        basis.put("type", comp == null ? "DEPARTMENT" : "COMPETITION");
+        basis.put("competitionId", comp == null ? null : comp.id()); basis.put("competitionName", comp == null ? null : comp.display());
+        basis.put("department", me.get("dept")); basis.put("college", me.get("college"));
+
+        Map<String, Object> res = new LinkedHashMap<>();
+        res.put("basis", basis);
+        res.put("needs", needs.stream().map(n -> Map.of("skillId", n.skillId(), "name", n.name(), "core", n.core())).toList());
+        res.put("total", all.size());                                                // 全部老師
+        res.put("matchedTotal", (int) ranked.stream().filter(Ranked::matched).count());          // 其中專長相符的（沒有比賽時是 0）
+        res.put("filtered", hit.size());                                             // 套用搜尋與系所之後
+        res.put("matchedFiltered", (int) hit.stream().filter(Ranked::matched).count());
+        res.put("page", pg); res.put("size", sz); res.put("pages", pages); res.put("from", hit.isEmpty() ? 0 : from + 1); res.put("to", to);
+        res.put("items", items);
+        res.put("departments", perDept.entrySet().stream().map(e -> Map.of("id", e.getValue()[0], "name", e.getKey(), "count", e.getValue()[1])).toList());
+        res.put("crawledAt", all.stream().map(Teacher::crawledAt).filter(Objects::nonNull).max(Comparator.naturalOrder()).orElse(null));
         return res;
     }
 }

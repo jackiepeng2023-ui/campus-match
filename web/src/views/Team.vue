@@ -1,6 +1,6 @@
 <template>
   <div v-if="t">
-    <div class="crumb"><router-link to="/">找隊友</router-link>　／　{{ t.title }}</div>
+    <div class="crumb"><router-link to="/teams">找隊友</router-link>　／　{{ t.title }}</div>
 
     <section class="card">
       <div class="row" style="align-items:flex-start;gap:20px 30px">
@@ -49,7 +49,7 @@
             <div v-else-if="fit">
               <p class="strong" style="margin-bottom:6px">目前還不能申請這一隊</p>
               <ul class="tight" style="font-size:14px;color:var(--ink)"><li v-for="b in fit.blocked" :key="b">{{ b }}</li></ul>
-              <p class="hint" style="margin-top:10px">技能是從個人頁的修課、證照、作品與得獎整理出來的。<router-link to="/profile">到個人頁補上經驗</router-link></p>
+              <p class="hint" style="margin-top:10px">技能是從個人頁的修課、證照、作品與得獎整理出來的。<router-link to="/profile?tab=edit&sec=skills">到個人頁補上經驗</router-link></p>
             </div>
           </template>
           <p v-else class="sub small">{{ endedText || '這支隊伍已經不在招募。' }}</p>
@@ -110,6 +110,7 @@
             </form>
           </div>
           <button v-if="rec && rec.length > 6 && !more" class="btn sm white block" style="margin-top:12px" @click="more = true">看更多（還有 {{ rec.length - 6 }} 位）</button>
+          <router-link to="/teams?tab=people" class="btn sm white block" style="margin-top:12px">到「找同學」看全部、用技能篩選</router-link>
         </section>
 
         <section v-if="['OPEN', 'FORMED'].includes(t.status)" class="card soft">
@@ -189,11 +190,11 @@ const respond = (eid, what) => guard(async () => { await post(`/engagements/${ei
   { accept: '成為隊友了', decline: '已婉拒', withdraw: '已取消' }[what])
 const act = (what, done) => guard(async () => { t.value = await post(`/cases/${id}/${what}`); await load() }, done)
 const remove = (m) => guard(async () => { t.value = await del(`/cases/${id}/members/${m.userId}`); await load() }, `${m.name} 已離開隊伍`)
-const leave = () => guard(async () => { await post(`/cases/${id}/leave`); store.notify('已退出隊伍', 'success'); router.push('/') })
+const leave = () => guard(async () => { await post(`/cases/${id}/leave`); store.notify('已退出隊伍', 'success'); router.push('/teams') })
 const openGroup = () => guard(async () => { router.push('/messages/' + (await get(`/cases/${id}/conversation`)).conversationId) })
 
 // 有人申請、接受、退出時，畫面跟著更新
 const off = onEvent((ev) => { if ((ev.type === 'team.updated' || ev.type === 'engagement.updated') && ev.caseId === id) load().catch(() => {}) })
-onMounted(async () => { try { await load() } catch (e) { store.notify(e.message, 'error'); router.replace('/') } })
+onMounted(async () => { try { await load() } catch (e) { store.notify(e.message, 'error'); router.replace('/teams') } })
 onUnmounted(off)
 </script>

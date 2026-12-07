@@ -1,14 +1,17 @@
 <template>
   <div class="msg-page" :class="{ open: !!currentId }">
-    <div class="head" style="margin-bottom:18px"><div><h1>訊息</h1><p class="sub">申請、邀請和隊伍群組都在這裡，新訊息會即時出現。</p></div></div>
+    <div class="head" style="margin-bottom:18px"><div><h1>訊息中心</h1><p class="lead">申請、邀請和隊伍群組都在這裡，新訊息會即時出現。</p></div></div>
 
     <div class="im" :class="{ open: !!currentId }">
       <!-- 對話列表 -->
       <div class="im-list" aria-label="對話列表">
         <label style="margin:0"><span class="sr">搜尋對話或成員</span><input v-model="kw" type="search" placeholder="搜尋對話或成員" /></label>
+        <div class="im-cats" role="group" aria-label="對話類別">
+          <button v-for="k in cats" :key="k.key" type="button" class="fpill" :class="{ on: cat === k.key }" :aria-pressed="cat === k.key" @click="cat = k.key">{{ k.label }}<span v-if="k.unread" class="badge">{{ k.unread }}</span></button>
+        </div>
         <div v-if="!store.convLoaded" class="empty">載入中…</div>
         <div v-else-if="!store.conversations.length" class="empty"><Squirrel pose="phone" :size="124" class="only-narrow" /><b>還沒有對話</b>申請加入一隊、開隊，或收到邀請之後，對話會出現在這裡。
-          <div style="margin-top:12px"><router-link to="/" class="btn sm">去找隊友</router-link></div></div>
+          <div style="margin-top:12px"><router-link to="/teams" class="btn sm">去找隊友</router-link></div></div>
         <template v-for="g in groups" :key="g.key">
           <template v-if="g.items.length">
             <button v-if="g.key === 'ended'" type="button" class="im-item" style="align-items:center;margin-top:10px;border-top:1.5px solid var(--line);border-radius:0" :aria-expanded="showEnded" @click="showEnded = !showEnded">
@@ -68,7 +71,7 @@
           <div v-if="conv.kind === 'TALK' && conv.peer" class="im-strip">
             <span class="strong">{{ conv.peer.department }} {{ grade(conv.peer.degree, conv.peer.year) }}</span>
             <span v-for="s in (peer?.skills || []).slice(0, 4)" :key="s.skillId" class="tag line">{{ s.name }} {{ s.tier }}</span>
-            <router-link :to="'/users/' + conv.peer.id" class="small strong" style="margin-left:auto">看完整檔案</router-link>
+            <router-link :to="'/users/' + conv.peer.id" class="small strong" style="margin-left:auto">看履歷</router-link>
           </div>
 
           <div ref="bodyEl" class="im-body" role="log" aria-live="polite">
@@ -114,9 +117,15 @@ const draft = ref(''), busy = ref(false), kw = ref(''), showEnded = ref(false), 
 const PAGE = 50, wide = window.innerWidth > 760
 
 // ---------- 列表 ----------
+const cat = ref('all')
+const cats = computed(() => [
+  { key: 'all', label: '全部', unread: 0 },
+  { key: 'TALK', label: '洽談', unread: store.conversations.filter(c => c.kind === 'TALK').reduce((n, c) => n + (c.unread || 0), 0) },
+  { key: 'TEAM', label: '隊伍群組', unread: store.conversations.filter(c => c.kind === 'TEAM').reduce((n, c) => n + (c.unread || 0), 0) },
+])
 const groups = computed(() => {
   const k = kw.value.trim().toLowerCase()
-  const all = store.conversations.filter(c => !k || (c.team.title + (c.peer?.name || '') + (c.competition?.name || '')).toLowerCase().includes(k))
+  const all = store.conversations.filter(c => (cat.value === 'all' || c.kind === cat.value) && (!k || (c.team.title + (c.peer?.name || '') + (c.competition?.name || '')).toLowerCase().includes(k)))
   return [
     { key: 'team', label: '我的隊伍', items: all.filter(c => c.kind === 'TEAM' && !c.readOnly) },
     { key: 'talk', label: '洽談中', items: all.filter(c => c.kind === 'TALK' && !c.readOnly) },

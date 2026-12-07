@@ -149,6 +149,7 @@ public class StudentAgent {
         Set<Integer> teamMet = cov.stream().filter(c -> c.status() == Status.MET).map(c -> c.need().skillId()).collect(Collectors.toSet());
         for (UserRow u : users) {
             if (ctx.team().contains(u.id())) continue;
+            if (!u.open()) continue;                                   // 沒有開放被邀請（FR-03）
             SkillSet sk = skills.getOrDefault(u.id(), SkillSet.EMPTY);
             List<Need> f = fills(target, sk);
             if (f.isEmpty()) continue;                                 // 一項缺口都補不上：不列入

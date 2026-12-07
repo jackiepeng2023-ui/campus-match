@@ -117,13 +117,21 @@ public class ReviewService {
         var c = db.required("SELECT id, title, type, owner_id, status FROM cases WHERE id = :id", "找不到案件", "id", caseId);
         List<Map<String, Object>> rows = db.list("""
                 SELECT r.id, r.reviewee_id "revieweeId", u.name, d.name department, r.due_at "dueAt", r.submitted_at "submittedAt", r.missed,
-                       (u.id = c.owner_id) "isOwner", r.satisfaction, r.match_score "matchScore", r.on_time "onTime", r.communication, r.attribution_kept "attributionKept", r.comment
+                       (u.id = c.owner_id) "isOwner", r.satisfaction, r.match_score "matchScore", r.on_time "onTime", r.communication, r.attribution_kept "attributionKept", r.comment, r.tags
                 FROM reviews r JOIN users u ON u.id = r.reviewee_id JOIN departments d ON d.id = u.department_id JOIN cases c ON c.id = r.case_id
                 WHERE r.case_id = :c AND r.reviewer_id = :u ORDER BY u.name""", "c", caseId, "u", uid);
-        return Map.of("caseId", caseId, "caseTitle", c.get("title"), "caseType", c.get("type"), "askAttribution", "RESEARCH".equals(c.get("type")), "items", rows);
+        for (var r : rows) r.put("tags", splitTags((String) r.get("tags")));
+        return Map.of("caseId", caseId, "caseTitle", c.get("title"), "caseType", c.get("type"), "askAttribution", "RESEARCH".equals(c.get("type")), "items", rows,
+                "tagOptions", ReviewTags.options(), "maxTags", ReviewTags.MAX_PER_REVIEW);
     }
 
-    public record ReviewIn(Integer revieweeId, Integer satisfaction, Integer matchScore, Integer onTime, Integer communication, String attributionKept, String comment) {}
+    private static List<String> splitTags(String s) { return s == null || s.isBlank() ? List.of() : Arrays.asList(s.split(",")); }
+
+    /**
+     * 一則互評。3.1 的格式：tags（最多 3 個標籤代號）＋ matchScore（相符度 1–5）。
+     * 沒有 tags、但有 satisfaction 的是 2.0 的四題格式（iOS 還在用）：照舊存下四個分數，並用固定規則換算成標籤。
+     */
+    public record ReviewIn(Integer revieweeId, List<String> tags, Integer satisfaction, Integer matchScore, Integer onTime, Integer communication, String attributionKept, String comment) {}
 
     @Transactional
     public Map<String, Object> submit(int caseId, int uid, List<ReviewIn> in) {
@@ -131,15 +139,26 @@ public class ReviewService {
         if (!"CLOSED".equals(c.get("status"))) throw ApiException.conflict("INVALID_STATE", "結案後才能互評");
         Instant now = clock.instant();
         for (ReviewIn r : in) {
-            for (Integer v : List.of(r.satisfaction(), r.matchScore(), r.onTime(), r.communication()))
-                if (v == null || v < 1 || v > 5) throw ApiException.badRequest("四題評分皆須為 1–5");
+            if (r.revieweeId() == null) throw ApiException.badRequest("請指定要評的隊友");
+            boolean legacy = r.tags() == null && r.satisfaction() != null;
+            List<String> tags;
+            if (legacy) {
+                for (Integer v : Arrays.asList(r.satisfaction(), r.matchScore(), r.onTime(), r.communication()))
+                    if (v == null || v < 1 || v > 5) throw ApiException.badRequest("四題評分皆須為 1–5");
+                tags = ReviewTags.fromRatings(r.satisfaction(), r.onTime(), r.communication());
+            } else {
+                if (r.matchScore() == null || r.matchScore() < 1 || r.matchScore() > 5) throw ApiException.badRequest("「實際能力和履歷相符嗎」要回答 1–5");
+                try { tags = ReviewTags.normalize(r.tags()); } catch (IllegalArgumentException e) { throw ApiException.badRequest(e.getMessage()); }
+            }
+            if (r.comment() != null && r.comment().length() > 500) throw ApiException.badRequest("留言最多 500 個字");
             boolean askAttr = "RESEARCH".equals(c.get("type")) && r.revieweeId() == Db.i(c.get("owner_id"));
             String attr = askAttr ? r.attributionKept() : null;
             if (askAttr && !Set.of("YES", "PARTIAL", "NO").contains(attr)) throw ApiException.badRequest("研究協作須回答成果歸屬是否兌現（YES／PARTIAL／NO）");
             int n = db.exec("""
-                    UPDATE reviews SET satisfaction = :s, match_score = :m, on_time = :o, communication = :co, attribution_kept = :a, comment = :cm, submitted_at = :t
+                    UPDATE reviews SET satisfaction = :s, match_score = :m, on_time = :o, communication = :co, tags = :tg, attribution_kept = :a, comment = :cm, submitted_at = :t
                     WHERE case_id = :c AND reviewer_id = :u AND reviewee_id = :r AND submitted_at IS NULL AND NOT missed""",
-                    "s", r.satisfaction(), "m", r.matchScore(), "o", r.onTime(), "co", r.communication(), "a", attr, "cm", r.comment(), "t", Db.ts(now),
+                    "s", legacy ? r.satisfaction() : null, "m", r.matchScore(), "o", legacy ? r.onTime() : null, "co", legacy ? r.communication() : null,
+                    "tg", String.join(",", tags), "a", attr, "cm", r.comment() == null || r.comment().isBlank() ? null : r.comment().strip(), "t", Db.ts(now),
                     "c", caseId, "u", uid, "r", r.revieweeId());
             if (n == 0) throw ApiException.conflict("INVALID_STATE", "此評價已送出、逾期或不存在");
             // 雙盲：雙方都送出才同時公開（D40）
@@ -153,31 +172,40 @@ public class ReviewService {
         return pending(caseId, uid);
     }
 
-    /** 我收到的評價：團隊少於 3 人只併入累計平均，不顯示單案分數（D40） */
+    /**
+     * 我收到的互評：標籤累計，加上每支隊伍收到的標籤。相符度不公開，只用來算可信度（D40、規格書第 12 節）。
+     * 少於 3 人的隊伍只併入累計，不單獨列出（只有一位隊友時，等於知道是誰給的）。雙方都送出或逾時後才計入。
+     */
     public Map<String, Object> received(int uid) {
-        List<Map<String, Object>> perCase = db.list("""
-                SELECT c.id "caseId", c.title, c.type, c.closed_at "closedAt",
-                       (SELECT count(*) FROM case_members m WHERE m.case_id = c.id) members,
-                       round(avg(r.satisfaction), 2) satisfaction, round(avg(r.match_score), 2) "matchScore", round(avg(r.on_time), 2) "onTime",
-                       round(avg(r.communication), 2) communication, count(*) n,
-                       string_agg(r.comment, ' ／ ') FILTER (WHERE r.comment IS NOT NULL AND r.comment <> '') comments
+        List<Map<String, Object>> rows = db.list("""
+                SELECT c.id "caseId", c.title, c.closed_at "closedAt", (SELECT count(*) FROM case_members m WHERE m.case_id = c.id) members, r.tags,
+                       r.comment
                 FROM reviews r JOIN cases c ON c.id = r.case_id
-                WHERE r.reviewee_id = :u AND r.submitted_at IS NOT NULL AND r.revealed_at IS NOT NULL
-                GROUP BY c.id ORDER BY c.closed_at DESC""", "u", uid);
-        List<Map<String, Object>> visible = new ArrayList<>();
-        for (var pc : perCase) {
-            if (Db.i(pc.get("members")) < 3) {
-                Map<String, Object> hidden = new LinkedHashMap<>();
-                hidden.put("caseId", pc.get("caseId")); hidden.put("title", pc.get("title")); hidden.put("closedAt", pc.get("closedAt"));
-                hidden.put("hidden", true); hidden.put("note", "團隊少於 3 人，分數只併入累計平均");
-                visible.add(hidden);
-            } else { pc.put("hidden", false); visible.add(pc); }
+                WHERE r.reviewee_id = :u AND r.submitted_at IS NOT NULL AND r.revealed_at IS NOT NULL ORDER BY c.closed_at DESC, r.id""", "u", uid);
+        Map<String, Integer> total = new HashMap<>();
+        Map<Integer, Map<String, Object>> byCase = new LinkedHashMap<>();
+        Map<Integer, Map<String, Integer>> caseTags = new HashMap<>();
+        Map<Integer, List<String>> caseComments = new HashMap<>();
+        for (var r : rows) {
+            int id = Db.i(r.get("caseId"));
+            byCase.computeIfAbsent(id, k -> { Map<String, Object> m = new LinkedHashMap<>(); m.put("caseId", id); m.put("title", r.get("title")); m.put("closedAt", r.get("closedAt"));
+                m.put("members", r.get("members")); m.put("n", 0); return m; }).merge("n", 1, (x, y) -> (Integer) x + 1);
+            for (String t : splitTags((String) r.get("tags"))) { total.merge(t, 1, Integer::sum); caseTags.computeIfAbsent(id, k -> new HashMap<>()).merge(t, 1, Integer::sum); }
+            String cm = (String) r.get("comment");
+            if (cm != null && !cm.isBlank()) caseComments.computeIfAbsent(id, k -> new ArrayList<>()).add(cm);
         }
-        var overall = db.one("""
-                SELECT round(avg(satisfaction), 2) satisfaction, round(avg(match_score), 2) "matchScore", round(avg(on_time), 2) "onTime",
-                       round(avg(communication), 2) communication, count(*) n
-                FROM reviews WHERE reviewee_id = :u AND submitted_at IS NOT NULL AND revealed_at IS NOT NULL""", "u", uid);
-        return Map.of("overall", overall, "cases", visible);
+        List<Map<String, Object>> cases = new ArrayList<>();
+        for (var e : byCase.entrySet()) {
+            Map<String, Object> m = e.getValue();
+            boolean hidden = Db.i(m.remove("members")) < 3;
+            m.put("hidden", hidden);
+            if (hidden) m.put("note", "少於 3 人的隊伍只併入累計，不單獨列出");
+            else { m.put("tags", ReviewTags.view(caseTags.getOrDefault(e.getKey(), Map.of()))); m.put("comments", caseComments.getOrDefault(e.getKey(), List.of())); }
+            cases.add(m);
+        }
+        Map<String, Object> overall = new LinkedHashMap<>();
+        overall.put("n", rows.size()); overall.put("tags", ReviewTags.view(total));
+        return Map.of("overall", overall, "cases", cases);
     }
 
     // ---------- 排程 ----------

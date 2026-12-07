@@ -12,7 +12,8 @@
       <ul class="checks">
         <li :class="sizeOk ? 'ok' : 'todo'"><span class="mark">{{ sizeOk ? '✓' : '' }}</span><span>隊伍 {{ team.members.length }} 人，{{ sizeRule }}</span></li>
         <li :class="team.competitionAdvisorRequired === false ? 'ok' : ''"><span class="mark">{{ team.competitionAdvisorRequired === false ? '✓' : '' }}</span>
-          <span>{{ team.competitionAdvisorRequired === true ? '這場需要指導老師，記得先找好' : team.competitionAdvisorRequired === false ? '這場不需要指導老師' : '指導老師：簡章沒有註明，請看官方公告' }}</span></li>
+          <span>{{ team.competitionAdvisorRequired === true ? '這場需要指導老師，記得先找好' : team.competitionAdvisorRequired === false ? '這場不需要指導老師' : '指導老師：簡章沒有註明，請看官方公告' }}
+            <router-link v-if="team.competitionAdvisorRequired !== false && team.competitionId" :to="'/teachers?competition=' + team.competitionId" class="strong">去找老師</router-link></span></li>
         <li :class="team.registeredAt ? 'ok' : 'todo'"><span class="mark">{{ team.registeredAt ? '✓' : '' }}</span>
           <span>{{ team.registeredAt ? `官方報名已完成（隊長在 ${md(String(team.registeredAt).slice(0, 10))} 標記）` : '官方報名還沒完成' }}</span></li>
       </ul>

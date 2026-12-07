@@ -1,6 +1,6 @@
 <template>
   <div v-if="lines && lines.length" style="margin-top:8px">
-    <a href="#" class="small" @click.prevent="open = !open">這個 Agent 怎麼算的 {{ open ? '▴' : '▾' }}</a>
+    <a href="#" class="small" @click.prevent="open = !open">這一步怎麼算的 {{ open ? '▴' : '▾' }}</a>
     <ol v-if="open" class="tight" style="margin-top:4px"><li v-for="l in lines" :key="l">{{ l }}</li></ol>
   </div>
 </template>

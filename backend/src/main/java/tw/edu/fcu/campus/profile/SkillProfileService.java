@@ -391,18 +391,23 @@ public class SkillProfileService {
 
     /** 自我評估：每個技能一筆 SELF 證據（自述），重複設定則更新 */
     @Transactional
-    public void selfAssess(int uid, int skillId, int tier) {
+    public void selfAssess(int uid, int skillId, int tier) { selfAssess(uid, skillId, tier, null); }
+
+    /** note：一句佐證（FR-02），自己寫、最多 100 個字，會顯示在履歷的技能下面；null 表示不改原來的 */
+    public void selfAssess(int uid, int skillId, int tier, String note) {
         if (tier < 1 || tier > 3) throw ApiException.badRequest("請選擇階級：1 初階／2 中階／3 進階");
+        if (note != null && note.strip().length() > 100) throw ApiException.badRequest("一句佐證最多 100 個字");
         String name = db.scalar(String.class, "SELECT name FROM skills WHERE id = :s", "s", skillId);
         if (name == null) throw ApiException.badRequest("技能不存在");
         int score = bands().claimScore(tier);
         Integer existing = db.scalar(Integer.class, """
                 SELECT c.id FROM user_credentials c JOIN credential_skills cs ON cs.credential_id = c.id
                 WHERE c.user_id = :u AND c.type = 'SELF' AND cs.skill_id = :s LIMIT 1""", "u", uid, "s", skillId);
-        if (existing != null) db.exec("UPDATE user_credentials SET claimed_score = :sc, verified = FALSE, verified_by = NULL, verified_at = NULL WHERE id = :id", "sc", score, "id", existing);
+        if (existing != null) db.exec("UPDATE user_credentials SET claimed_score = :sc, verified = FALSE, verified_by = NULL, verified_at = NULL, note = coalesce(cast(:n AS text), note) WHERE id = :id",
+                "sc", score, "id", existing, "n", note == null ? null : note.strip());
         else {
-            int id = db.insertReturningId("INSERT INTO user_credentials (user_id, type, title, claimed_score, created_at) VALUES (:u, 'SELF', :t, :s, :now) RETURNING id",
-                    "u", uid, "t", "自我評估：" + name, "s", score, "now", Db.ts(clock.instant()));
+            int id = db.insertReturningId("INSERT INTO user_credentials (user_id, type, title, claimed_score, note, created_at) VALUES (:u, 'SELF', :t, :s, :n, :now) RETURNING id",
+                    "u", uid, "t", "自我評估：" + name, "s", score, "n", note == null || note.isBlank() ? null : note.strip(), "now", Db.ts(clock.instant()));
             db.exec("INSERT INTO credential_skills VALUES (:c, :s)", "c", id, "s", skillId);
         }
         rebuild(uid);

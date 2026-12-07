@@ -1,68 +1,120 @@
 <template>
   <div>
     <div class="head art">
-      <div><h1>比賽</h1><p class="sub">先選一場比賽，再開隊或找隊。報名是在主辦單位的網站完成；日期與資格以官方公告為準。</p></div>
+      <div><h1>找比賽</h1><p class="lead">先選一場比賽，再開隊或找隊。報名在主辦單位的網站完成，日期與資格以官方公告為準。</p></div>
       <Squirrel pose="cheer" :size="108" />
     </div>
-    <div class="row" style="margin-bottom:16px">
-      <label style="flex:1 1 280px;margin:0"><span class="sr">搜尋比賽名稱或主辦單位</span><input v-model="q" type="search" placeholder="搜尋比賽名稱、主辦單位…" /></label>
+
+    <div class="filterbar">
+      <label><span class="sr">搜尋比賽名稱、主辦單位或技能</span><input v-model="q" type="search" placeholder="搜尋比賽名稱、主辦單位、技能…" /></label>
+      <select v-model="status" aria-label="報名狀態" style="width:auto"><option value="open">報名中</option><option value="closed">已截止</option><option value="all">全部</option></select>
     </div>
     <div class="fpills" style="margin-bottom:22px">
       <button type="button" class="fpill" :class="{ on: !category }" :aria-pressed="!category" @click="category = ''">全部</button>
       <button v-for="c in categories" :key="c" type="button" class="fpill" :class="{ on: category === c }" :aria-pressed="category === c" @click="category = category === c ? '' : c">{{ c }}</button>
-      <button type="button" class="fpill" :class="{ on: closed }" :aria-pressed="closed" @click="closed = !closed">已截止的也看</button>
     </div>
-    <div class="sub small" style="margin-bottom:16px" role="status">{{ loaded ? `${shown.length} 場${closed ? '' : '還能報名的'}比賽，快截止的排前面` : '' }}</div>
+    <div class="listbar">
+      <div class="sub small" role="status">{{ summary }}</div>
+      <ViewToggle v-model="view" page="competitions" />
+    </div>
 
     <div v-if="!loaded" class="empty">載入中…</div>
-    <div v-else-if="!shown.length" class="card soft empty"><Squirrel pose="stand" :size="132" /><b>沒有符合條件的比賽</b>換個關鍵字，或把分類改回「全部」。</div>
-    <div v-else class="cards few">
-      <article v-for="c in shown" :key="c.id" class="card tcard">
+    <div v-else-if="!shown.length" class="card soft empty"><Squirrel pose="stand" :size="132" /><b>沒有符合條件的比賽</b>換個關鍵字，或把分類改回「全部」。
+      <div style="margin-top:14px"><button class="btn sm white" @click="reset">看全部報名中的比賽</button></div></div>
+
+    <div v-else-if="view === 'card'" class="tiles3">
+      <article v-for="c in paged" :key="c.id" class="card tcard click">
         <div class="top-line">
-          <span class="tags"><span class="tag yellow">{{ c.category }}</span><span class="tag">{{ labels.level[c.level] }}</span></span>
-          <span v-if="c.applyDeadline">報名截止 {{ md(c.applyDeadline) }} · <span :class="{ urgent: c.daysLeft >= 0 && c.daysLeft <= 7 }">{{ leftText(c.daysLeft) }}</span></span>
-          <span v-else>報名日期未公告</span>
+          <span class="tag yellow">{{ c.category }}</span>
+          <span class="tag" :class="c.status === 'CLOSED' ? 'grey' : c.applyDeadline ? 'green' : ''">{{ stateText(c) }}</span>
         </div>
-        <h3><router-link :to="'/competitions/' + c.id">{{ c.shortName || c.name }}</router-link></h3>
-        <div class="meta">{{ c.organizer }}</div>
+        <h3><router-link :to="'/competitions/' + c.id" class="stretch">{{ c.shortName || c.name }}</router-link></h3>
+        <div class="meta">
+          <template v-if="c.applyDeadline">報名截止 {{ md(c.applyDeadline) }} · <span :class="{ urgent: c.daysLeft >= 0 && c.daysLeft <= 7 }">{{ leftText(c.daysLeft) }}</span></template><template v-else>報名日期未公告</template>
+          <br />每隊 {{ teamSizeText(c.teamMin, c.teamMax) }}
+        </div>
         <div class="tags">
-          <span class="tag line">每隊 {{ teamSizeText(c.teamMin, c.teamMax) }}</span>
           <span v-if="c.advisorRequired" class="tag blue">需指導老師</span>
-          <span v-for="s in c.skills.slice(0, 4)" :key="s.skillId" class="tag">{{ s.name }}</span>
+          <span v-for="s in c.skills.slice(0, 3)" :key="s.skillId" class="tag">{{ s.name }}</span>
         </div>
         <div class="foot">
-          <div class="tags">
-            <span v-if="mine[c.id]" class="tag peach">我的隊伍：{{ mine[c.id] }}</span>
-            <b v-else-if="counts[c.id]">{{ counts[c.id] }} 隊正在找人</b>
-            <span v-else class="why">{{ c.status === 'CLOSED' ? '報名已截止' : '還沒有隊伍，可以當第一隊' }}</span>
-          </div>
-          <router-link :to="'/competitions/' + c.id" class="btn sm">看這場比賽</router-link>
+          <span v-if="mine[c.id]" class="tag peach">我的隊伍：{{ mine[c.id].title }}</span>
+          <b v-else-if="counts[c.id]">{{ counts[c.id] }} 隊正在找人</b>
+          <span v-else class="why">{{ c.status === 'CLOSED' ? '報名已截止' : '還沒有隊伍' }}</span>
+          <span class="row" style="gap:8px">
+            <router-link :to="'/competitions/' + c.id" class="btn sm white">看這場比賽</router-link>
+            <router-link v-if="mine[c.id]" :to="'/teams/' + mine[c.id].id" class="btn sm">到我的隊伍</router-link>
+            <button v-else-if="canOpen(c)" type="button" class="btn sm" @click="opening = c.id">我要開隊</button>
+          </span>
         </div>
       </article>
     </div>
+
+    <div v-else class="listpanel">
+      <table class="ltable">
+        <thead><tr><th>比賽</th><th>領域</th><th>報名截止</th><th>每隊人數</th><th>指導老師</th><th>需要的技能</th><th>找人的隊伍</th><th><span class="sr">操作</span></th></tr></thead>
+        <tbody>
+          <tr v-for="c in paged" :key="c.id">
+            <td><router-link :to="'/competitions/' + c.id" class="name">{{ c.shortName || c.name }}</router-link><div class="sub small">{{ c.organizer }}</div></td>
+            <td data-label="領域"><span class="tag yellow">{{ c.category }}</span></td>
+            <td data-label="報名截止" class="nowrap"><template v-if="c.applyDeadline">{{ md(c.applyDeadline) }}<span class="sub small" :class="{ urgent: c.daysLeft >= 0 && c.daysLeft <= 7 }">　{{ leftText(c.daysLeft) }}</span></template><span v-else class="sub">未公告</span></td>
+            <td data-label="每隊人數" class="nowrap">{{ teamSizeText(c.teamMin, c.teamMax) }}</td>
+            <td data-label="指導老師"><span v-if="c.advisorRequired === true" class="tag blue">需要</span><span v-else class="sub">{{ c.advisorRequired === false ? '不用' : '未註明' }}</span></td>
+            <td data-label="需要的技能"><span v-for="s in c.skills.slice(0, 3)" :key="s.skillId" class="tag">{{ s.name }}</span></td>
+            <td data-label="找人的隊伍" class="nowrap"><span v-if="mine[c.id]" class="tag peach">我的隊伍</span><template v-else-if="counts[c.id]">{{ counts[c.id] }} 隊</template><span v-else class="sub">還沒有</span></td>
+            <td class="acts">
+              <router-link :to="'/competitions/' + c.id" class="btn sm white">看這場比賽</router-link>
+              <router-link v-if="mine[c.id]" :to="'/teams/' + mine[c.id].id" class="btn sm">到我的隊伍</router-link>
+              <button v-else-if="canOpen(c)" type="button" class="btn sm" @click="opening = c.id">我要開隊</button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <Pager v-model="page" :total="shown.length" :size="size" />
+
+    <OpenTeamModal v-if="opening" :competition-id="opening" @close="opening = null" />
   </div>
 </template>
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, watch, onMounted } from 'vue'
 import { get } from '../api'
-import { store, labels, md, leftText, teamSizeText } from '../store'
+import { store, md, leftText, teamSizeText } from '../store'
 import Squirrel from '../components/Squirrel.vue'
+import ViewToggle, { savedView, pageSize } from '../components/ViewToggle.vue'
+import Pager from '../components/Pager.vue'
+import OpenTeamModal from '../components/OpenTeamModal.vue'
 
-const all = ref([]), loaded = ref(false), q = ref(''), category = ref(''), closed = ref(false), counts = ref({}), mine = ref({})
-const categories = computed(() => [...new Set(all.value.filter(c => closed.value || c.status !== 'CLOSED').map(c => c.category))])
+const student = store.user.role !== 'ADMIN'
+const all = ref([]), loaded = ref(false), q = ref(''), category = ref(''), status = ref('open'), counts = ref({}), mine = ref({})
+const view = ref(savedView('competitions', 'card')), page = ref(1), opening = ref(null)
+const size = computed(() => pageSize(view.value))
+
+const inStatus = (c) => status.value === 'all' || (status.value === 'closed' ? c.status === 'CLOSED' : c.status !== 'CLOSED')
+const categories = computed(() => [...new Set(all.value.filter(inStatus).map(c => c.category))])
+// 還能報名的排前面，快截止的在最上面；已截止的排後面，最近截止的在前
 const shown = computed(() => {
   const kw = q.value.trim().toLowerCase()
-  return all.value.filter(c => (closed.value || c.status !== 'CLOSED') && (!category.value || c.category === category.value)
-    && (!kw || (c.name + (c.shortName || '') + c.organizer).toLowerCase().includes(kw)))
-    .sort((a, b) => (a.status === 'CLOSED') - (b.status === 'CLOSED') || (a.daysLeft ?? 9999) - (b.daysLeft ?? 9999))
+  return all.value.filter(c => inStatus(c) && (!category.value || c.category === category.value)
+    && (!kw || (c.name + (c.shortName || '') + c.organizer + c.skills.map(s => s.name).join(' ')).toLowerCase().includes(kw)))
+    .sort((a, b) => (a.status === 'CLOSED') - (b.status === 'CLOSED') || (a.status === 'CLOSED' ? (b.daysLeft ?? -9999) - (a.daysLeft ?? -9999) : (a.daysLeft ?? 9999) - (b.daysLeft ?? 9999)))
 })
+const paged = computed(() => shown.value.slice((page.value - 1) * size.value, page.value * size.value))
+const summary = computed(() => !loaded.value ? '' : `${shown.value.length} 場${{ open: '還能報名的', closed: '已截止的', all: '' }[status.value]}比賽 · ${status.value === 'closed' ? '最近截止的排前面' : '依報名截止日排序'} · 點${view.value === 'card' ? '卡片' : '比賽名稱'}看規則、官方報名連結、正在找人的隊伍`)
+const stateText = (c) => c.status === 'CLOSED' ? '已截止' : c.applyDeadline ? '報名中' : '日期未公告'
+const canOpen = (c) => student && c.status === 'OPEN' && !!c.applyDeadline && c.teamMax !== 1
+function reset() { q.value = ''; category.value = ''; status.value = 'open' }
+
+watch([q, category, status, view], () => { page.value = 1 })
+watch(categories, (list) => { if (category.value && !list.includes(category.value)) category.value = '' })
+watch(page, () => window.scrollTo({ top: 0 }))
 onMounted(async () => {
   try {
-    const [list, wall, my] = await Promise.all([get('/competitions'), get('/cases/wall'), store.user.role === 'ADMIN' ? [] : get('/cases/wall?mine=true')])
+    const [list, wall, my] = await Promise.all([get('/competitions'), get('/cases/wall'), student ? get('/cases/wall?mine=true') : []])
     all.value = list
     const n = {}; for (const t of wall) n[t.competition.id] = (n[t.competition.id] || 0) + 1
     counts.value = n
-    mine.value = Object.fromEntries(my.map(t => [t.competition.id, t.title]))
+    mine.value = Object.fromEntries(my.map(t => [t.competition.id, { id: t.id, title: t.title }]))
   } catch (e) { store.notify(e.message, 'error') }
   loaded.value = true
 })

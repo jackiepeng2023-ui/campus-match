@@ -114,7 +114,11 @@ public class GrowthService {
         if (exp.isEmpty()) sb.append("- 尚無成案經歷\n");
         for (var e : exp) sb.append("- ").append(type((String) e.get("type"))).append(" × ").append(e.get("role")).append("：").append(e.get("n")).append(" 次\n");
         var st = stats.of(uid);
-        sb.append("隊友評價平均：").append(st.avgRating() == null ? "尚無" : st.avgRating() + "／5").append("；能力與檔案相符度平均：").append(st.avgMatch() == null ? "尚無" : st.avgMatch() + "／5")
+        Map<String, Integer> tagCount = new java.util.LinkedHashMap<>();
+        for (var r : db.list("SELECT tags FROM reviews WHERE reviewee_id = :u AND submitted_at IS NOT NULL AND revealed_at IS NOT NULL AND tags IS NOT NULL AND tags <> ''", "u", uid))
+            for (String t : ((String) r.get("tags")).split(",")) tagCount.merge(t, 1, Integer::sum);
+        String tagText = tw.edu.fcu.campus.review.ReviewTags.view(tagCount).stream().map(x -> x.get("label") + " ×" + x.get("count")).collect(java.util.stream.Collectors.joining("、"));
+        sb.append("隊友給的合作標籤：").append(tagText.isEmpty() ? "尚無" : tagText).append("；能力與履歷相符度平均：").append(st.avgMatch() == null ? "尚無" : st.avgMatch() + "／5")
           .append("；回應率：").append(Math.round(st.responseRate() * 100)).append("%；完成案件：").append(st.closedCases()).append(" 件\n\n");
         sb.append("【成長目標】\n").append(in.goal().trim()).append("\n\n【我想問的問題】\n").append(in.question().trim()).append("\n\n");
         sb.append("請依序回答：\n1. 目前能力與目標之間的落差（引用上面的具體資料）\n2. 未來一學期最值得補強的 3 項技能，以及原因\n3. 建議修習的課程類型、可參加的競賽或專案類型\n4. 在合作評價上可以改進的地方\n若資料不足以判斷，請直接說明缺少什麼，不要猜測。");

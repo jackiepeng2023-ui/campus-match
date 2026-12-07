@@ -16,6 +16,9 @@ public class NotificationController {
     @GetMapping("/notifications")
     public Map<String, Object> list() { return svc.list(Current.id()); }
 
+    @PostMapping("/notifications/{id}/read")
+    public Map<String, Object> read(@PathVariable int id) { return Map.of("ok", true, "unread", svc.read(Current.id(), id)); }
+
     @PostMapping("/notifications/read-all")
     public Map<String, Object> readAll() { svc.readAll(Current.id()); return Map.of("ok", true); }
 

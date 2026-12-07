@@ -271,7 +271,7 @@ public class TeamService {
         if (Db.i(c.get("owner_id")) != uid) throw ApiException.forbidden("只有隊長可以調整名單");
         if (targetId == uid) throw ApiException.badRequest("不能把自己移出隊伍；不打算參加的話，可以解散隊伍");
         removeMember(c, targetId, true);
-        notify.notify(targetId, "MEMBER_REMOVED", "你已離開隊伍", "隊長調整了「" + c.get("title") + "」的名單，你已不在這支隊伍", "/");
+        notify.notify(targetId, "MEMBER_REMOVED", "你已離開隊伍", "隊長調整了「" + c.get("title") + "」的名單，你已不在這支隊伍", "/teams");
         return cases.detail(caseId, uid, false);
     }
 

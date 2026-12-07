@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """
 Fomo鬆 3.1 主線端到端測試：選比賽 → 開隊 → 推薦／找隊 → 申請／邀請 → 洽談 → 成隊 → 報名追蹤，加上即時通訊。
+五頁介面加的後端也在這裡驗：找同學與開放被邀請、別人看得到的履歷、互評標籤、找老師的完整排序、單則通知已讀。
 
   java -jar target/campus-match-1.0.0.jar          # Demo 模式（APP_SEED_MODE=demo，可快轉時鐘）
   python3 tools/fomo_e2e.py [http://localhost:8080]
@@ -177,6 +178,57 @@ for n in range(10, 51):
 ok("找到 7 位通過條件的同學當測試角色", len(people) == 7, "、".join(v[1]["name"] for v in people.values()))
 (B, meB), (C, meC), (D, meD), (E, meE), (F, meF), (G, meG), (H, meH) = people.values()
 s, out = call("GET", f"/cases/{T}/conversation", None, B); ok("不是隊伍成員找不到隊伍群組", s == 404)
+
+step("2b", "找同學與開放被邀請（FR-03、FR-08、FR-09）")
+pp = call("GET", f"/people?caseId={T}&size=50", None, A, 200)[1]
+blob = json.dumps(pp, ensure_ascii=False)
+ok("找同學依我的隊伍排序；只回傳順序與獎牌，沒有分數", pp["basis"]["type"] == "TEAM" and pp["basis"]["roleId"] == ROLE and pp["pages"] == 1
+   and not any(k in blob for k in ('"score"', '"breakdown"', '"stats"', '"studentNo"', '"email"')), f"{pp['total']} 位開放被邀請，其中 {pp['recommendedTotal']} 位現在可以邀請")
+rec = [x for x in pp["items"] if x["recommended"]]
+ok("推薦的排前面，前三名有獎牌", [x["recommended"] for x in pp["items"]] == sorted((x["recommended"] for x in pp["items"]), reverse=True)
+   and len(rec) == pp["recommendedTotal"] >= 3 and [x["medal"] for x in rec] == [1, 2, 3] + [None] * (len(rec) - 3), "、".join(x["name"] for x in rec[:3]))
+ok("不能邀請的人有白話的原因，沒有獎牌", all(x["blocked"] and x["medal"] is None and not any(b.startswith("G") for b in x["blocked"]) for x in pp["items"] if not x["recommended"]))
+recs = call("GET", f"/roles/{ROLE}/recommendations", None, A, 200)[1]["recommended"]
+ok("和隊伍頁的推薦名單是同一批人", {r["userId"] for r in recs} <= {x["userId"] for x in rec} and (len(recs) == 20 or len(recs) == len(rec)))
+ok("找同學的卡片有技能階級、每週時數、系所遠近、合作標籤", all({"skills", "hoursPerWeek", "relation", "tags", "timeSlots", "reasons"} <= set(x) for x in pp["items"])
+   and all(s["tier"] in ("初階", "中階", "進階") for x in pp["items"] for s in x["skills"]))
+tx = next(x for x in reversed(rec) if x["userId"] not in {v[1]["id"] for v in people.values()})
+X = login(tx["userId"])
+ok("個人檔案預設是開放被邀請", call("GET", "/me", None, X, 200)[1]["profile"]["openToInvite"] is True)
+call("PUT", "/me/profile", {"openToInvite": False}, X, 200)
+pp2 = call("GET", f"/people?caseId={T}&size=50", None, A, 200)[1]
+recs2 = call("GET", f"/roles/{ROLE}/recommendations", None, A, 200)[1]["recommended"]
+ok("關掉「開放被邀請」之後，不出現在找同學與隊長的推薦名單", pp2["total"] == pp["total"] - 1 and all(x["userId"] != tx["userId"] for x in pp2["items"])
+   and all(r["userId"] != tx["userId"] for r in recs2), tx["name"])
+s, out = call("POST", f"/roles/{ROLE}/engagements", {"direction": "INVITE", "userId": tx["userId"]}, A)
+ok("也不能被邀請", s == 422 and code(out) == "GATE_BLOCKED", f"{out['message']}：{out['reasons'][0]}")
+res = call("GET", f"/users/{tx['userId']}/resume", None, A, 200)[1]
+ok("履歷標示目前不接受邀請；沒有成績、分數、學號、Email", res["openToInvite"] is False and res["isMe"] is False
+   and not any(k in json.dumps(res) for k in ('"score"', '"grades"', '"studentNo"', '"email"', '"matchScore"', '"stats"', '"proofUrl"')))
+s, out = call("PUT", "/me/profile", {"timeSlots": ["7-1"]}, X); ok("可合作時段的格式不對不收", s == 400, out["message"])
+s, out = call("PUT", "/me/profile", {"prefTeam": "ALWAYS"}, X); ok("合作偏好只收固定的選項", s == 400, out["message"])
+me_x = call("PUT", "/me/profile", {"openToInvite": True, "intro": "想做資料分析的題目", "prefTeam": "TEAM", "timeSlots": ["5-0", "0-3", "0-3"], "hoursPerWeek": 9, "showRecords": True}, X, 200)[1]
+ok("自我介紹、合作偏好、可合作時段、每週時數存得進去", me_x["profile"]["intro"] == "想做資料分析的題目" and me_x["profile"]["prefTeam"] == "TEAM"
+   and me_x["profile"]["timeSlots"] == ["0-3", "5-0"] and me_x["availability"]["hoursPerWeek"] == 9)
+res = call("GET", f"/users/{tx['userId']}/resume", None, A, 200)[1]
+ok("別人的履歷看得到自我介紹與合作偏好", res["intro"] == "想做資料分析的題目" and res["prefTeam"] == "TEAM" and res["timeSlots"] == ["0-3", "5-0"] and res["openToInvite"] is True and res["showRecords"] is True)
+call("PUT", "/me/profile", {"showRecords": False, "intro": "", "prefTeam": "", "timeSlots": [], "hoursPerWeek": tx["hoursPerWeek"]}, X, 200)
+res, mine = call("GET", f"/users/{tx['userId']}/resume", None, A, 200)[1], call("GET", f"/users/{tx['userId']}/resume", None, X, 200)[1]
+ok("沒有打開公開時，別人看不到證照與得獎的名稱；清空的欄位回到未填", res["credentials"] == [] and res["awards"] == [] and res["showRecords"] is False and res["intro"] is None
+   and res["prefTeam"] is None and res["timeSlots"] == [] and mine["isMe"] is True)
+ok("重新開放後回到名單", any(x["userId"] == tx["userId"] for x in call("GET", f"/people?caseId={T}&size=50", None, A, 200)[1]["items"]))
+s, out = call("GET", f"/people?caseId={T}", None, X); ok("不是隊長不能用別人的隊伍排序", s == 403, out["message"])
+s, out = call("GET", "/people", None, admin); ok("管理員帳號不能用找同學", s == 403, out["message"])
+nt = call("GET", "/people?size=50", None, X, 200)[1]
+order = {"CROSS_COLLEGE": 0, "CROSS_DEPT": 1, "SAME_DEPT": 2}
+ok("沒有隊伍時依系所遠近排序（跨學院在前），沒有獎牌", nt["basis"]["type"] == "DEPARTMENT" and all(x["medal"] is None and not x["recommended"] for x in nt["items"])
+   and [order[x["relation"]] for x in nt["items"]] == sorted(order[x["relation"]] for x in nt["items"]) and all(x["userId"] != tx["userId"] for x in nt["items"]))
+sk = skills["簡報設計"]
+by_skill = call("GET", f"/people?skillId={sk}&size=50", None, X, 200)[1]
+ok("以技能找同學：只列具備這項技能的人，階級高的在前", 0 < by_skill["filtered"] < nt["filtered"] and all(x["skills"][0]["skillId"] == sk for x in by_skill["items"])
+   and [x["skills"][0]["tier"] for x in by_skill["items"]] == sorted((x["skills"][0]["tier"] for x in by_skill["items"]), key=["進階", "中階", "初階"].index), f"{by_skill['filtered']} 位會簡報設計")
+by_q = call("GET", "/people?size=50&q=" + urllib.parse.quote(tx["department"]), None, A, 200)[1]
+ok("可以用系所名稱搜尋", 0 < by_q["filtered"] <= nt["total"] and all(tx["department"] in x["department"] for x in by_q["items"]), f"{tx['department']} {by_q['filtered']} 位")
 
 step(3, "申請、洽談、WebSocket 推送")
 bad = WS(ROOT); bad.send({"type": "auth", "token": "not-a-token"})
@@ -392,6 +444,62 @@ step(12, "管理員看得到流程紀錄，看不到對話內容")
 actions = {l["action"] for l in call("GET", "/admin/event-logs?limit=5000", None, admin, 200)[1]}
 ok("開隊、提前成隊、退出、請離、標記報名都有操作紀錄", {"OPEN_TEAM", "FORM_EARLY", "MEMBER_LEFT", "MEMBER_REMOVED", "REGISTERED"} <= actions, "、".join(sorted(actions & {"OPEN_TEAM", "FORM_EARLY", "MEMBER_LEFT", "MEMBER_REMOVED", "REGISTERED", "UNREGISTERED", "FORMED_AT_DEADLINE", "EXPIRE"})))
 ok("管理員的對話列表是空的", call("GET", "/conversations", None, admin, 200)[1] == [])
+
+step(13, "互評標籤（FR-17）")
+tags_of = lambda uid, tok: {t["code"]: t["count"] for t in call("GET", f"/users/{uid}/resume", None, tok, 200)[1]["tags"]}
+before_a, before_b = tags_of(meA["id"], B), tags_of(meB["id"], A)
+pend = call("GET", f"/cases/{T}/reviews/pending", None, A, 200)[1]
+ok("互評有六個標籤選項，每位隊友最多選 3 個", len(pend["tagOptions"]) == 6 and pend["maxTags"] == 3 and [i["revieweeId"] for i in pend["items"]] == [meB["id"]],
+   "、".join(t["label"] for t in pend["tagOptions"]))
+ok("我的隊伍清單帶著還沒給的回饋數", next(c for c in call("GET", "/cases?member=true", None, A, 200)[1] if c["id"] == T)["pendingReviews"] == 1)
+s, out = call("POST", f"/cases/{T}/reviews", [{"revieweeId": meB["id"], "tags": ["HELPFUL", "PROACTIVE", "RELIABLE", "TEAMWORK"], "matchScore": 4}], A); ok("超過 3 個標籤不收", s == 400, out["message"])
+s, out = call("POST", f"/cases/{T}/reviews", [{"revieweeId": meB["id"], "tags": ["GENIUS"], "matchScore": 4}], A); ok("不在清單裡的標籤不收", s == 400, out["message"])
+s, out = call("POST", f"/cases/{T}/reviews", [{"revieweeId": meB["id"], "tags": ["RELIABLE"]}], A); ok("相符度一定要回答", s == 400, out["message"])
+call("POST", f"/cases/{T}/reviews", [{"revieweeId": meB["id"], "tags": ["RELIABLE", "COMMUNICATIVE"], "matchScore": 4, "comment": "簡報做得很清楚"}], A, 200)
+ok("只有一方送出時，標籤還不會出現在對方的履歷上", tags_of(meB["id"], A) == before_b)
+# 對方用 2.0 的四題格式送出（iOS 還在用）：照樣收，並用固定規則換算成標籤
+call("POST", f"/cases/{T}/reviews", [{"revieweeId": meA["id"], "satisfaction": 4, "matchScore": 5, "onTime": 5, "communication": 3}], B, 200)
+after_a, after_b = tags_of(meA["id"], B), tags_of(meB["id"], A)
+ok("雙方都送出後，標籤累計到履歷上", after_b.get("RELIABLE", 0) == before_b.get("RELIABLE", 0) + 1 and after_b.get("COMMUNICATIVE", 0) == before_b.get("COMMUNICATIVE", 0) + 1
+   and sum(after_b.values()) == sum(before_b.values()) + 2, "、".join(f"{k}×{v}" for k, v in after_b.items()))
+ok("舊格式的四題評分換算成標籤（準時 ≥ 4、溝通 ≥ 4、滿意 ≥ 4）", after_a.get("RELIABLE", 0) == before_a.get("RELIABLE", 0) + 1 and after_a.get("TEAMWORK", 0) == before_a.get("TEAMWORK", 0) + 1
+   and after_a.get("COMMUNICATIVE", 0) == before_a.get("COMMUNICATIVE", 0))
+got = call("GET", "/me/reviews", None, B, 200)[1]
+ok("本人看得到收到的標籤，看不到相符度與任何評分", got["overall"]["n"] >= 1 and any(t["code"] == "RELIABLE" for t in got["overall"]["tags"])
+   and not any(k in json.dumps(got) for k in ('"matchScore"', '"satisfaction"', '"onTime"', '"communication"')))
+ok("兩個人的隊伍不單獨列出這次的標籤與留言", next(c for c in got["cases"] if c["caseId"] == T)["hidden"] is True)
+n_review = notices(B, "REVIEW")[0]
+unread = call("GET", "/me/notifications", None, B, 200)[1]["unread"]
+r1 = call("POST", f"/me/notifications/{n_review['id']}/read", {}, B, 200)[1]
+r2 = call("POST", f"/me/notifications/{n_review['id']}/read", {}, C, 200)[1]
+ok("通知可以單則標成已讀；別人的通知改不到", r1["unread"] == unread - 1 and call("GET", "/me/notifications", None, B, 200)[1]["unread"] == unread - 1
+   and r2["unread"] == call("GET", "/me/notifications", None, C, 200)[1]["unread"])
+
+step(14, "找老師：全部老師的完整優先順序")
+all_t = call("GET", "/teachers", None, A, 200)[1]
+def ranking(q):
+    first = call("GET", f"/teachers/ranking?size=50{q}", None, A, 200)[1]; items = list(first["items"])
+    for pg in range(2, first["pages"] + 1): items += call("GET", f"/teachers/ranking?size=50&page={pg}{q}", None, A, 200)[1]["items"]
+    return first, items
+first, items = ranking(f"&competitionId={comp['id']}")
+ok("列出全部老師，分頁沒有漏也沒有重複", first["total"] == len(all_t) == len(items) and sorted(x["teacherId"] for x in items) == sorted(t["id"] for t in all_t), f"{len(items)} 位、{first['pages']} 頁")
+n_hit = first["matchedTotal"]
+ok("專長相符的排前面，其他老師接在後面，一位都不丟", 0 < n_hit < len(items) and [x["section"] for x in items] == ["MATCHED"] * n_hit + ["OTHER"] * (len(items) - n_hit)
+   and all(x["matched"] for x in items[:n_hit]) and not any(x["matched"] for x in items[n_hit:]), f"相符 {n_hit} 位、其他 {len(items) - n_hit} 位")
+allowed = {"teacherId", "name", "title", "departmentId", "department", "college", "expertise", "matched", "relation", "coachingHit", "coaching", "profileUrl", "section"}
+ok("每一筆沒有分數、名次與聯絡方式", all(set(x) == allowed for x in items) and "@" not in json.dumps([{k: v for k, v in x.items() if k != "profileUrl"} for x in items]))
+ok("同一個查詢再問一次，順序完全一樣", [x["teacherId"] for x in ranking(f"&competitionId={comp['id']}")[1]] == [x["teacherId"] for x in items])
+d_first, d_items = ranking("")
+near = {"SAME_DEPT": 0, "SAME_COLLEGE": 1, "OTHER": 2}
+ok("不選比賽時：同系、同學院、其他學院；同一層有競賽指導經歷的在前", d_first["basis"]["type"] == "DEPARTMENT" and len(d_items) == len(all_t) and all(x["section"] == "ALL" for x in d_items)
+   and [(near[x["relation"]], x["coaching"] is None) for x in d_items] == sorted((near[x["relation"]], x["coaching"] is None) for x in d_items), d_items[0]["department"])
+dep = items[0]["departmentId"]
+f_first, f_items = ranking(f"&competitionId={comp['id']}&departmentId={dep}")
+ok("依系所篩選後順序不變", 0 < f_first["filtered"] == len(f_items) < len(items) and all(x["departmentId"] == dep for x in f_items)
+   and [x["teacherId"] for x in f_items] == [x["teacherId"] for x in items if x["departmentId"] == dep])
+q_first, q_items = ranking(f"&competitionId={comp['id']}&q=" + urllib.parse.quote(items[0]["name"]))
+ok("可以用姓名搜尋", q_first["filtered"] >= 1 and q_items[0]["teacherId"] == items[0]["teacherId"])
+s, out = call("GET", "/teachers/ranking?competitionId=999999", None, A); ok("不存在的比賽回 404", s == 404, out["message"])
 
 for w in (wsA, bad, silent): w.close()
 call("POST", "/admin/reset", {}, admin, 200)

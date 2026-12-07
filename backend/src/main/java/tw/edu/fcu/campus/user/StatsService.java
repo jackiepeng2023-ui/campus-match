@@ -2,6 +2,7 @@ package tw.edu.fcu.campus.user;
 
 import org.springframework.stereotype.Service;
 import tw.edu.fcu.campus.common.Db;
+import tw.edu.fcu.campus.review.ReviewTags;
 
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -35,11 +36,13 @@ public class StatsService {
 
     /** 一次算出多位使用者的統計（推薦名單用） */
     public Map<Integer, Stats> all(List<Integer> userIds) {
-        Map<Integer, double[]> peer = new HashMap<>();   // [sumRating, sumMatch, n]
+        // [舊制四題的平均（沒有就是 -1）, 相符度平均, 則數, 平均每則收到的標籤數]
+        Map<Integer, double[]> peer = new HashMap<>();
         for (var r : db.list("""
-                SELECT reviewee_id uid, avg((satisfaction + on_time + communication) / 3.0) r, avg(match_score) m, count(*) n
+                SELECT reviewee_id uid, avg((satisfaction + on_time + communication) / 3.0) r, avg(match_score) m, count(*) n,
+                       avg(CASE WHEN tags IS NULL OR tags = '' THEN 0 ELSE array_length(string_to_array(tags, ','), 1) END) t
                 FROM reviews WHERE submitted_at IS NOT NULL AND revealed_at IS NOT NULL GROUP BY reviewee_id"""))
-            peer.put(Db.i(r.get("uid")), new double[]{Db.d(r.get("r")), Db.d(r.get("m")), Db.d(r.get("n"))});
+            peer.put(Db.i(r.get("uid")), new double[]{r.get("r") == null ? -1 : Db.d(r.get("r")), Db.d(r.get("m")), Db.d(r.get("n")), Db.d(r.get("t"))});
 
         Map<Integer, Double> award = new HashMap<>();
         // 同一競賽（去掉年份與屆次後同名）不疊加，取最高名次
@@ -77,8 +80,8 @@ public class StatsService {
         Map<Integer, Stats> out = new HashMap<>();
         for (int uid : userIds) {
             double[] p = peer.get(uid);
-            Double peerScore = p == null ? null : p[0] / 5.0;
-            Double avgRating = p == null ? null : round(p[0]);
+            Double peerScore = p == null ? null : ReviewTags.peerScore(p[3]);      // 平均每則互評收到的標籤數 ÷ 3
+            Double avgRating = p == null || p[0] < 0 ? null : round(p[0]);          // 只有舊制四題的互評才有；3.1 的互評不再評分
             Double avgMatch = p == null ? null : round(p[1]);
             int n = p == null ? 0 : (int) p[2];
             double credibility = p == null ? coef.getOrDefault(0, 1.0) : coef.getOrDefault((int) Math.round(p[1]), 1.0);

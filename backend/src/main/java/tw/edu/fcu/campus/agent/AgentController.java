@@ -78,6 +78,19 @@ public class AgentController {
                 .map(catalog::view).toList();
     }
 
+    /**
+     * 找老師頁：全部老師依優先順序完整排列（專長相符的在前，其他老師接在後面），可搜尋、可依系所篩選，分頁回傳。
+     * competitionId 有值時依那場比賽需要的技能排；沒有就用「我的系所優先」。不回傳分數與名次，也沒有任何聯絡方式。
+     */
+    @GetMapping("/teachers/ranking")
+    public Map<String, Object> teacherRanking(@RequestParam(required = false) Integer competitionId, @RequestParam(required = false) String q,
+                                              @RequestParam(required = false) Integer departmentId, @RequestParam(required = false) Integer page,
+                                              @RequestParam(required = false) Integer size) {
+        CatalogService.Comp comp = competitionId == null ? null : catalog.competition(competitionId);
+        if (comp != null && !comp.approved() && !Current.isAdmin()) throw tw.edu.fcu.campus.common.ApiException.notFound("找不到競賽");       // 還沒審核的比賽，學生看不到
+        return teacherAgent.ranking(Current.id(), comp, q, departmentId, page, size);
+    }
+
     @GetMapping("/teachers/{id}")
     public Map<String, Object> teacher(@PathVariable int id) {
         Map<String, Object> t = catalog.teacherDetail(id);

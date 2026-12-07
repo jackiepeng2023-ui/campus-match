@@ -21,7 +21,7 @@
   </div>
 </template>
 <script setup>
-// 待確認動作：AI 助理與 Agent 只能提出草稿，使用者按確認才會開隊、送出邀請
+// 待確認動作：AI 助理只能提出草稿，使用者按確認才會開隊、送出邀請
 import { ref, computed } from 'vue'
 import { post } from '../api'
 import { store, labels } from '../store'

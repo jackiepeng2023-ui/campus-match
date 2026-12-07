@@ -130,4 +130,49 @@ class MatchingAgentsTest {
         var none = TeacherAgent.score(teacher("電機工程學系", "資訊電機學院", "", "", "", Map.of()), List.of(N_ML), aliases, "資訊工程學系", "資訊電機學院", List.of(), null, List.of());
         assertEquals(0.0, none.g()); assertEquals(0.0, none.e());
     }
+
+    // ---------- 找老師頁：全部老師的完整優先順序 ----------
+    private static Teacher named(int id, String name, String dept, String college, String coaching, Map<Integer, Double> sk) {
+        return new Teacher(id, name, "教授", id, dept, college, "", "", coaching, null, "https://example.edu/t/" + id, TODAY, true, sk, Map.of(), 0);
+    }
+
+    @Test
+    void teacherRankingKeepsEveryoneAndPutsMatchedFirst() {
+        List<Teacher> all = List.of(
+                named(1, "丙", "資訊工程學系", "資訊電機學院", "", Map.of()),                       // 專長不相符，同系
+                named(2, "乙", "統計學系", "商學院", "", Map.of(ML, 0.9)),                           // 相符，跨學院
+                named(3, "甲", "電機工程學系", "資訊電機學院", "指導學生參加人工智慧競賽", Map.of()),   // 不相符，但有同類競賽的指導經歷
+                named(4, "丁", "資訊工程學系", "資訊電機學院", "", Map.of(ML, 0.9)));                // 相符，同系
+        var ranked = TeacherAgent.rankAll(all, List.of(N_ML), Map.of(), "資訊工程學系", "資訊電機學院", List.of(), "AI 與資料");
+        assertEquals(4, ranked.size());                                                              // 專長不相符的也留著
+        assertEquals(List.of("丁", "乙", "甲", "丙"), ranked.stream().map(r -> r.t().name()).toList());
+        assertEquals(List.of(true, true, false, false), ranked.stream().map(TeacherAgent.Ranked::matched).toList());
+        // 同一組輸入、不同的輸入順序，結果一樣（分頁才不會漏人或重複）
+        List<Teacher> shuffled = new ArrayList<>(all); Collections.reverse(shuffled);
+        assertEquals(ranked.stream().map(r -> r.t().id()).toList(),
+                TeacherAgent.rankAll(shuffled, List.of(N_ML), Map.of(), "資訊工程學系", "資訊電機學院", List.of(), "AI 與資料").stream().map(r -> r.t().id()).toList());
+    }
+
+    @Test
+    void teacherRankingBreaksTiesByDepartmentThenName() {
+        List<Teacher> all = List.of(
+                named(1, "周", "統計學系", "商學院", "", Map.of(ML, 0.8)),
+                named(2, "吳", "企業管理學系", "商學院", "", Map.of(ML, 0.8)),
+                named(3, "李", "企業管理學系", "商學院", "", Map.of(ML, 0.8)));
+        var ranked = TeacherAgent.rankAll(all, List.of(N_ML), Map.of(), "資訊工程學系", "資訊電機學院", List.of(), null);
+        assertEquals(ranked.get(0).s().fit(), ranked.get(2).s().fit());                              // 三位同分
+        assertEquals(List.of(2, 3, 1), ranked.stream().map(r -> r.t().id()).toList());              // 系所名稱 → 姓名
+    }
+
+    @Test
+    void teacherRankingWithoutCompetitionUsesDepartmentFirst() {
+        List<Teacher> all = List.of(
+                named(1, "跨院有經歷", "統計學系", "商學院", "指導學生參加競賽", Map.of()),
+                named(2, "同院", "電機工程學系", "資訊電機學院", "", Map.of()),
+                named(3, "同系沒經歷", "資訊工程學系", "資訊電機學院", "", Map.of()),
+                named(4, "同系有經歷", "資訊工程學系", "資訊電機學院", "指導學生參加競賽", Map.of()));
+        var ranked = TeacherAgent.rankAll(all, List.of(), Map.of(), "資訊工程學系", "資訊電機學院", List.of(), null);
+        assertEquals(List.of(4, 3, 2, 1), ranked.stream().map(r -> r.t().id()).toList());           // 同系 → 同學院 → 其他；同一層有指導經歷的在前
+        assertTrue(ranked.stream().noneMatch(TeacherAgent.Ranked::matched));
+    }
 }
