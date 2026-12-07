@@ -1,5 +1,5 @@
 import { reactive } from 'vue'
-import { get, setToken, token } from './api'
+import { get, setToken, token, serverNow } from './api'
 
 // 極簡全域狀態：登入者、參考資料、通知未讀數、對話列表（訊息分頁的紅點由它算）
 let reloadTimer = null
@@ -53,8 +53,8 @@ export const labels = {
   trust: { VERIFIED: '已驗證', COURSE: '修課成績', SELF: '自述' },              // D54 可信狀態
   evidence: { COURSE: '課程', CERTIFICATE: '證照', PORTFOLIO: '作品集', COMPETITION: '競賽', CASE: '結案', SELF: '自評' },
   importance: { CORE: '核心', SUPPORT: '輔助' },
-  agent: { PROFILE: '整理技能', COMPETITION: '找比賽', STUDENT: '找隊友', TEACHER: '找老師', ACTION: '待確認動作', TOOL: '工具' },
-  stop: { END_TURN: '完成', RULE: '完成', FALLBACK: 'API 失敗，改規則模式', MAX_STEPS: '達工具呼叫上限而中止', MAX_TOKENS: '回覆過長被截斷', REFUSAL: '模型拒答', ERROR: '錯誤' },
+  agent: { PROFILE: '整理技能', COMPETITION: '找比賽', STUDENT: '找隊友', TEACHER: '找老師', ACTION: '擬開隊草稿', TOOL: '其他' },         // AI 助理每一步在做什麼
+  stop: { END_TURN: '完成', RULE: '完成', FALLBACK: 'AI 模型連不上，改用固定流程', MAX_STEPS: '步驟太多，先停在這裡', MAX_TOKENS: '回覆太長，後面被截掉', REFUSAL: '這個要求幫不上忙', ERROR: '發生錯誤' },
 }
 export const trustColor = (t) => ({ VERIFIED: 'green', COURSE: 'blue', SELF: 'orange', 已驗證: 'green', 修課成績: 'blue', 自述: 'orange' }[t] || '')
 export const tierColor = (t) => ({ 3: 'purple', 2: 'blue', 1: '', 0: '', 進階: 'purple', 中階: 'blue' }[t] || '')
@@ -62,7 +62,7 @@ export const statusTag = (st) => ({ OPEN: 'peach', FORMED: 'green', IN_PROGRESS:
 export const bandsText = (bands) => (bands || []).filter(b => !b.degreeGroup || b.degreeGroup === 'BACHELOR').map((b, i, a) => `${b.name} ${b.minScore}–${a[i + 1] ? a[i + 1].minScore - 1 : 100}`).join('、')
 export const fmtDate = (s) => s ? String(s).slice(0, 10) : ''
 export const fmtTime = (s) => s ? new Date(s).toLocaleString('zh-TW', { hour12: false, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : ''
-export const hoursLeft = (s) => s ? Math.max(0, Math.round((new Date(s) - Date.now()) / 36e5)) : 0
+export const hoursLeft = (s) => s ? Math.max(0, Math.round((new Date(s) - serverNow()) / 36e5)) : 0      // 用伺服器時間算，見 api.js
 export const statusColor = (st) => ({ OPEN: 'blue', FORMED: 'green', IN_PROGRESS: 'green', CLOSING: 'orange', CLOSED: 'purple', CANCELLED: 'red', EXPIRED: 'red' }[st] || '')
 
 // ---- 3.1 畫面用的小工具 ----
@@ -78,7 +78,7 @@ export const grade = (degree, year) => degree === 'MASTER' ? '碩' + (NUM[year] 
 /** 訊息列表右邊的時間：今天顯示時分，昨天顯示「昨天」，更早顯示月日 */
 export const shortTime = (s) => {
   if (!s) return ''
-  const d = new Date(s), now = new Date(), day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime()
+  const d = new Date(s), now = new Date(serverNow()), day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime()
   const diff = Math.round((day(now) - day(d)) / 864e5)
   if (diff === 0) return d.toLocaleTimeString('zh-TW', { hour12: false, hour: '2-digit', minute: '2-digit' })
   return diff === 1 ? '昨天' : `${d.getMonth() + 1}/${d.getDate()}`

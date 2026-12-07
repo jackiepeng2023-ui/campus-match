@@ -5,6 +5,7 @@ import org.springframework.web.bind.annotation.*;
 import tw.edu.fcu.campus.common.Current;
 import tw.edu.fcu.campus.common.Db;
 import tw.edu.fcu.campus.config.DbInit;
+import tw.edu.fcu.campus.config.DemoClock;
 import tw.edu.fcu.campus.llm.ExtractService;
 import tw.edu.fcu.campus.profile.SkillProfileService;
 
@@ -19,9 +20,10 @@ public class UserController {
     private final DbInit dbInit;
     private final ExtractService extract;
     private final PeopleService people;
+    private final DemoClock clock;
 
-    public UserController(UserService users, Db db, DbInit dbInit, ExtractService extract, PeopleService people) {
-        this.users = users; this.db = db; this.dbInit = dbInit; this.extract = extract; this.people = people;
+    public UserController(UserService users, Db db, DbInit dbInit, ExtractService extract, PeopleService people, DemoClock clock) {
+        this.users = users; this.db = db; this.dbInit = dbInit; this.extract = extract; this.people = people; this.clock = clock;
     }
 
     // ----- 公開 -----
@@ -42,6 +44,9 @@ public class UserController {
                 Map.entry("maxSkillsPerEvidence", db.scalar(Integer.class, "SELECT value FROM system_params WHERE key = 'max_skills_per_evidence'")),
                 Map.entry("termsVersion", UserService.TERMS_VERSION),
                 Map.entry("demo", dbInit.isDemo()),                                   // 登入頁只在 Demo 模式列出示範帳號
+                // 伺服器的現在時間：畫面上的「還有幾小時」「今天、昨天」用它算，不用瀏覽器的時間（示範模式的日期是固定的，Demo 時還會快轉）
+                Map.entry("now", clock.instant().toString()),
+                Map.entry("demoDate", clock.pinnedDate() == null ? "" : clock.pinnedDate().toString()),   // 示範基準日；空字串表示用真實日期
                 Map.entry("certificateCatalog", db.list("""
                         SELECT c.id, c.name, c.issuer, c.score, c.note,
                                (SELECT string_agg(s.name, '、' ORDER BY s.name) FROM certificate_catalog_skills cs JOIN skills s ON s.id = cs.skill_id WHERE cs.catalog_id = c.id) skills
@@ -79,7 +84,7 @@ public class UserController {
     public ResponseEntity<Void> deleteMe() { users.deleteAccount(Current.id()); return ResponseEntity.noContent().build(); }
 
     /** 公開檔案：只回傳技能階級與「自述／已驗證」，絕不含分數與原始成績（D16） */
-    @GetMapping("/users/{id}") public Map<String, Object> publicProfile(@PathVariable int id) { return users.publicProfile(id); }
+    @GetMapping("/users/{id}") public Map<String, Object> publicProfile(@PathVariable int id) { return users.publicProfile(id, Current.id()); }
 
     /** 別人看得到的履歷（網頁的個人頁與「看履歷」用）：技能階級、合作偏好、合作標籤、參賽紀錄；沒有任何分數 */
     @GetMapping("/users/{id}/resume") public Map<String, Object> resume(@PathVariable int id) { return people.resume(id, Current.id()); }

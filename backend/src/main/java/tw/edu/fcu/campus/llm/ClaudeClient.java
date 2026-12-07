@@ -9,6 +9,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import tw.edu.fcu.campus.common.Db;
+import tw.edu.fcu.campus.config.DemoClock;
 
 import java.net.ProxySelector;
 import java.net.URI;
@@ -35,16 +36,17 @@ import java.util.List;
 public class ClaudeClient {
     private static final Logger log = LoggerFactory.getLogger(ClaudeClient.class);
     private final Db db;
+    private final DemoClock clock;
     private final ObjectMapper json = new ObjectMapper();
     private final HttpClient http;
     private final String apiKey, model, fastModel, version, baseUrl;
     private final ObjectNode extraBody;
     private final int timeoutSeconds;
 
-    public ClaudeClient(Db db, @Value("${app.llm.api-key}") String apiKey, @Value("${app.llm.model}") String model, @Value("${app.llm.model-fast}") String fastModel,
+    public ClaudeClient(Db db, DemoClock clock, @Value("${app.llm.api-key}") String apiKey, @Value("${app.llm.model}") String model, @Value("${app.llm.model-fast}") String fastModel,
                         @Value("${app.llm.version}") String version, @Value("${app.llm.base-url}") String baseUrl,
                         @Value("${app.llm.extra-body}") String extraBody, @Value("${app.llm.timeout-seconds}") int timeoutSeconds) {
-        this.db = db; this.apiKey = apiKey == null ? "" : apiKey.trim(); this.model = model; this.fastModel = fastModel; this.version = version;
+        this.db = db; this.clock = clock; this.apiKey = apiKey == null ? "" : apiKey.trim(); this.model = model; this.fastModel = fastModel; this.version = version;
         this.baseUrl = baseUrl.replaceAll("/+$", ""); this.timeoutSeconds = timeoutSeconds;
         ObjectNode extra = null;
         if (extraBody != null && !extraBody.isBlank()) {
@@ -152,7 +154,7 @@ public class ClaudeClient {
         try {
             db.exec("INSERT INTO llm_calls (purpose, model, user_id, input_tokens, output_tokens, duration_ms, status, error, created_at) VALUES (:p, :m, :u, :i, :o, :d, :s, :e, :t)",
                     "p", purpose, "m", m, "u", userId, "i", in, "o", out, "d", (int) ms, "s", status, "e", error == null ? null : error.substring(0, Math.min(300, error.length())),
-                    "t", Db.ts(Instant.now()));
+                    "t", Db.ts(clock.instant()));
         } catch (Exception e) { log.warn("llm_calls 寫入失敗：{}", e.getMessage()); }
     }
 }

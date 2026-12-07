@@ -46,7 +46,7 @@ class MatchingAgentsTest {
         assertEquals(100 * (0.75 * coverage + 0.25 * 0.9), f.fit(), 0.06);
         assertEquals(1, f.coreMet()); assertEquals(2, f.coreTotal()); assertEquals(23, f.daysLeft());
         String all = String.join("｜", f.reasons());
-        assertTrue(all.contains("Python（進階・已驗證）") && all.contains("能力缺口：簡報設計") && all.contains("需要指導老師") && all.contains("還有 23 天"), all);
+        assertTrue(all.contains("Python（進階・已驗證）") && all.contains("還缺：簡報設計") && all.contains("需要指導老師") && all.contains("還有 23 天"), all);
         assertFalse(all.contains("90"), "理由不揭露分數：" + all);
     }
 
@@ -58,6 +58,11 @@ class MatchingAgentsTest {
         assertTrue(CompetitionAgent.evaluate(comp(Set.of("BACHELOR"), TODAY.plusDays(5), 5, false, List.of(N_VIZ)), "BACHELOR", me, 1, TODAY).blockedBy().get(0).startsWith("E3"));
         assertTrue(CompetitionAgent.evaluate(comp(Set.of("BACHELOR"), TODAY, 5, false, List.of(N_PY)), "BACHELOR", me, 1, TODAY).eligible(), "截止當天仍可報名");
         assertTrue(CompetitionAgent.evaluate(comp(Set.of("BACHELOR"), null, 5, false, List.of(N_PY)), "BACHELOR", me, 1, TODAY).eligible(), "日期未公告不擋");
+        // 回傳給畫面的原因不帶條件代碼，也不用系統內部的名詞
+        var blocked = CompetitionAgent.evaluate(comp(Set.of("BACHELOR"), TODAY.minusDays(1), 5, false, List.of(N_VIZ)), "PHD", me, 1, TODAY).blockedBy();
+        assertEquals(3, blocked.size());
+        List<String> shown = CompetitionAgent.plain(blocked);
+        assertEquals(List.of("參賽資格不含博士生（限大專校院在學學生）", "報名已於 " + TODAY.minusDays(1) + " 截止", "你的技能和這場比賽需要的技能沒有重疊"), shown);
     }
 
     @Test
@@ -66,7 +71,8 @@ class MatchingAgentsTest {
         var honest = CompetitionAgent.evaluate(c, "BACHELOR", skills(PY, 93, "自述"), 1.0, TODAY);
         var inflated = CompetitionAgent.evaluate(c, "BACHELOR", skills(PY, 93, "自述"), 0.6, TODAY);
         assertTrue(inflated.fit() < honest.fit());
-        assertTrue(String.join("", honest.reasons()).contains("都是自述"));
+        assertTrue(String.join("", honest.reasons()).contains("都是自己填的"));
+        assertFalse(String.join("", inflated.reasons()).contains("可信度"), "相符度算出的係數不寫進給學生看的理由");
     }
 
     // ---------- 學生 Agent ----------

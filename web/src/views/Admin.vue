@@ -21,7 +21,7 @@
       <div class="stack">
         <div class="card">
           <h3>Demo 時鐘 <span class="sub small">快轉後立即執行排程：提醒、逾時、結案確認、自動結案、互評公開、畢業生命週期</span></h3>
-          <div class="row"><span class="pill blue">系統時間 {{ fmtTime(clock.now) }}（偏移 +{{ clock.offsetHours }}h）</span></div>
+          <div class="row"><span class="pill blue">系統時間 {{ fmtTime(clock.now) }}（偏移 +{{ clock.offsetHours }}h）</span><span v-if="clock.demoDate" class="pill">示範基準日 {{ clock.demoDate }}</span></div>
           <div class="row" style="margin-top:10px"><button class="btn secondary sm" @click="advance(24)">+24 小時</button><button class="btn secondary sm" @click="advance(49)">+49 小時</button><button class="btn secondary sm" @click="advance(73)">+73 小時</button><button class="btn secondary sm" @click="advance(24*8)">+8 天</button><button class="btn ghost sm" @click="resetClock">歸零</button></div>
           <pre v-if="jobs" class="prompt" style="max-height:140px;margin-top:10px">{{ jobs }}</pre>
         </div>
@@ -31,7 +31,7 @@
     </div>
     <div class="grid grid-2" style="margin-top:16px">
       <div class="card"><h3>技能供需缺口 <span class="sub small">供給 = 中階以上的人數；需求 = 招募中尚缺名額</span></h3><canvas ref="gapEl" height="300"></canvas></div>
-      <div class="card"><h3>跨學院合作網絡 <span class="sub small">成案成員兩兩配對的學院組合（專題目的的直接證據）</span></h3>
+      <div class="card"><h3>跨學院合作網絡 <span class="sub small">成案成員兩兩一組的學院組合（專題目的的直接證據）</span></h3>
         <table><tr><th>學院 A</th><th>學院 B</th><th>合作對數</th></tr><tr v-for="n in network" :key="n.a + n.b"><td>{{ n.a }}</td><td>{{ n.b }}</td><td><div class="row"><div class="bar" style="width:120px"><i :style="{ width: Math.round(n.n / network[0].n * 100) + '%' }"></i></div>{{ n.n }}</div></td></tr></table></div>
     </div>
     <div class="card" style="margin-top:16px" v-if="cs">

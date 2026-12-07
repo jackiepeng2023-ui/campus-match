@@ -16,10 +16,11 @@ Claude Messages API 的測試替身（test double）— 只供開發與自動化
 
 「模型」的行為是寫死的劇本（依使用者訊息的關鍵字決定呼叫哪些工具），所以每次結果相同、可重現：
   規劃／參加比賽 → get_my_skill_profile + recommend_competitions（同一輪兩個工具）→ recommend_teammates → recommend_teachers → draft_team_case → 總結
-  隊友 → recommend_teammates；老師 → recommend_teachers；邀請／建立 → draft_team_case
+  隊友 → recommend_teammates；老師 → recommend_teachers；邀請／建立／開隊 → draft_team_case
   error-test → 故意用不存在的 competition_id，收到 is_error 後改用 search_competitions（驗證錯誤修正）
   loop-test → 不停呼叫工具（驗證輪數上限）；refuse-test → stop_reason=refusal；429-test → 第一次回 429；500-test → 一律回 500
-  bad-number-test → 回覆裡放一個工具結果沒有的分數（驗證輸出檢核）
+  bad-number-test → 回覆裡放一個工具結果沒有的分數與日期，還用了系統內部的名詞（驗證輸出檢核，以及後端把內部用語換成白話的最後一道）
+劇本裡正常的回覆照後端給模型的指示寫：不寫分數（工具結果裡也沒有），只講先後順序與理由，用白話。
 結構化輸出（output_config.format）：依 schema 產生最小的合法 JSON，enum 欄位挑出現在輸入文字裡的值。
 """
 import json, re, sys, threading
@@ -123,53 +124,56 @@ def plan(body):
         if n == 0: return [use("get_competition", competition_id=999999)], "tool_use"
         if n == 1 and last_error: return [{"type": "text", "text": "找不到這個編號，改用關鍵字搜尋。"}, use("search_competitions", keyword="AI")], "tool_use"
         hits = results.get("search_competitions", {}).get("competitions", [])
-        return say(f"編號 999999 不存在，我改用關鍵字找到 {len(hits)} 個競賽" + (f"，第一個是「{hits[0]['name']}」。" if hits else "。"))
+        return say(f"編號 999999 不存在，我改用關鍵字找到 {len(hits)} 場比賽" + (f"，第一場是「{hits[0]['name']}」。" if hits else "。"))
     if "bad-number-test" in user:
         if n == 0: return [use("recommend_competitions", limit=3)], "tool_use"
         return say("最適合你的競賽契合度 99.9，報名截止 2031-01-01。")
     if re.search("規劃|參加比賽|參加競賽", user):
-        if n == 0: return [think, {"type": "text", "text": "先盤點你的能力，並同時找出可報名的競賽。"}, use("get_my_skill_profile"), use("recommend_competitions", limit=3)], "tool_use"
+        if n == 0: return [think, {"type": "text", "text": "先整理你的技能，同時找出還能報名的比賽。"}, use("get_my_skill_profile"), use("recommend_competitions", limit=3)], "tool_use"
         cid = comp_id()
-        if cid is None: return say("目前沒有符合資格、還能報名的競賽。")
+        if cid is None: return say("目前沒有你符合資格、還能報名的比賽。")
         if "recommend_teammates" not in called: return [think, use("recommend_teammates", competition_id=cid)], "tool_use"
         if "recommend_teachers" not in called: return [use("recommend_teachers", competition_id=cid, limit=3)], "tool_use"
         if "draft_team_case" not in called: return [use("draft_team_case", competition_id=cid, invite_tokens=picks())], "tool_use"
         c = results["recommend_competitions"]["recommended"][0]
         t = results["recommend_teachers"]["teachers"]
         team = results["recommend_teammates"]["suggested_team"]
-        lines = [f"結論：建議報名「{c['name']}」（契合度 {c['fit']}，報名截止 {c.get('apply_deadline', '未公告')}，以官方公告為準）。",
-                 "- 優點：" + "、".join(c["strengths"]) if c["strengths"] else "- 優點：無",
-                 "- 能力缺口：" + ("、".join(c["gaps"]) or "無"),
-                 "- 建議隊友：" + ("、".join(f"{p['student']}（補 {'、'.join(p['fills'])}）" for p in team["picks"]) or "目前沒有合適人選") + f"，補完後涵蓋 {team['covered_after']} 項。",
-                 "- 指導老師：" + (f"{t[0]['name']}（契合度 {t[0]['fit']}），請自行聯絡並確認：{t[0]['to_confirm'][0]}" if t else "沒有專長相符的老師"),
-                 f"我已擬好組隊草稿（動作 #{results['draft_team_case'].get('action_id')}），請檢查下方卡片並按「確認」；確認前不會建立案件，也不會送出邀請。"]
+        d = results["draft_team_case"]
+        lines = [f"結論：最適合你的是「{c['name']}」（報名截止 {c.get('apply_deadline', '未公告')}，以官方公告為準）。",
+                 "- 已具備：" + ("、".join(c["strengths"]) or "還沒有"),
+                 "- 還不夠：" + ("、".join(c["weaknesses"]) or "沒有"),
+                 "- 還缺：" + ("、".join(c["gaps"]) or "沒有"),
+                 "- 建議隊友：" + ("、".join(f"{p['student']}（補 {'、'.join(p['fills'])}）" for p in team["picks"]) or "目前沒有合適的同學")
+                 + ("，補上之後還缺 " + "、".join(team["remaining_gaps"]) + "。" if team["remaining_gaps"] else "，這樣需要的技能就都有人會了。"),
+                 "- 指導老師：" + (f"{t[0]['name']}，請自己聯絡，並先確認：{t[0]['to_confirm'][0]}" if t else "沒有專長相符的老師"),
+                 f"我擬好了開隊草稿（招募截止 {d['draft']['apply_deadline']}），請檢查下方卡片並按「確認」；確認之前不會開隊，也不會送出邀請。"]
         return say("\n".join(lines))
-    if re.search("邀請|建立|開案", user):
+    if re.search("邀請|建立|開隊|開案", user):
         if n == 0:
             cid = comp_id()
-            if cid is None: return say("請先告訴我要參加哪個競賽。")
+            if cid is None: return say("請先告訴我要參加哪一場比賽。")
             return [use("draft_team_case", competition_id=cid, invite_tokens=picks())], "tool_use"
         d = results.get("draft_team_case", {})
-        return say(f"草稿已準備好（動作 #{d.get('action_id')}），請在下方卡片按「確認」後才會建立案件並送出邀請。" if "action_id" in d else "草稿沒有成功：" + d.get("error", ""))
+        return say("開隊草稿準備好了，請在下方卡片按「確認」之後才會開隊並送出邀請。" if "action_id" in d else "草稿沒有成功：" + d.get("error", ""))
     if re.search("隊友|組隊|互補", user):
         if n == 0:
             cid = comp_id()
             return [use("recommend_teammates", **({"competition_id": cid} if cid else {"skills": [{"skill": "Python", "min_tier": 2}]}))], "tool_use"
         r = results.get("recommend_teammates", {})
         if "error" in r: return say("找隊友沒有成功：" + r["error"])
-        return say("團隊缺口：" + ("、".join(c["skill"] for c in r["team_coverage"] if c["status"] != "MET") or "無") + "。建議："
-                   + ("、".join(f"{c['student']}（{c['score']} 分）" for c in r["candidates"][:3]) or "沒有合適人選") + "。")
+        return say("隊伍還缺：" + ("、".join(c["skill"] for c in r["team_coverage"] if c["status"] != "MET") or "沒有") + "。依序推薦："
+                   + ("、".join(c["student"] for c in r["candidates"][:3]) or "目前沒有合適的同學") + "。")
     if re.search("老師|教授|指導", user):
         if n == 0:
             cid = comp_id()
             return [use("recommend_teachers", **({"competition_id": cid} if cid else {"topic": "人工智慧"}))], "tool_use"
         r = results.get("recommend_teachers", {})
-        return say("推薦：" + ("、".join(f"{t['name']}（契合度 {t['fit']}）" for t in r.get("teachers", [])) or "沒有專長相符的老師") + "。平台不會替你聯絡老師。")
+        return say("依優先順序：" + ("、".join(t["name"] for t in r.get("teachers", [])) or "沒有專長相符的老師") + "。平台不會替你聯絡老師。")
     if re.search("技能|能力|強項", user):
         if n == 0: return [use("get_my_skill_profile")], "tool_use"
         s = results["get_my_skill_profile"]["skills"]
         return say(f"你有 {len(s)} 項技能，最強的是 " + "、".join(f"{x['skill']}（{x['tier']}・{x['trust']}）" for x in s[:3]) + "。")
-    return say("我可以幫你盤點技能、推薦競賽、找互補的隊友與指導老師。")
+    return say("我可以幫你整理技能、推薦比賽、找互補的隊友與指導老師。")
 
 
 def from_schema(schema, source):

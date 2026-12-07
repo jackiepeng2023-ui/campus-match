@@ -4,11 +4,18 @@ const BASE = (import.meta.env.VITE_API_BASE || '') + '/api/v1'
 export function token() { return localStorage.getItem('token') }
 export function setToken(t) { t ? localStorage.setItem('token', t) : localStorage.removeItem('token') }
 
+// 伺服器的現在時間：每個 API 回應都帶 X-Server-Time。示範模式的系統日期是固定的、Demo 時還會快轉，
+// 所以畫面上的倒數（還有幾小時）與「今天、昨天」要用伺服器的時間算，不能用這台裝置的時間。
+let skew = 0                                                       // 伺服器時間 − 裝置時間（毫秒）
+export const serverNow = () => Date.now() + skew
+function syncClock(res) { const t = Date.parse(res.headers.get('X-Server-Time') || ''); if (!Number.isNaN(t)) skew = t - Date.now() }
+
 export async function api(method, path, body) {
   const headers = { 'Content-Type': 'application/json' }
   const t = token()
   if (t) headers.Authorization = 'Bearer ' + t
   const res = await fetch(BASE + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) })
+  syncClock(res)
   if (res.status === 204) return null
   const data = await res.json().catch(() => null)
   if (!res.ok) {

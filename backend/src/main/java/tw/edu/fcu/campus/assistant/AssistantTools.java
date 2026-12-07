@@ -14,7 +14,6 @@ import tw.edu.fcu.campus.common.ApiException;
 import tw.edu.fcu.campus.common.Db;
 import tw.edu.fcu.campus.profile.SkillProfileService;
 import tw.edu.fcu.campus.ranking.RankingService;
-import tw.edu.fcu.campus.user.StatsService;
 
 import java.time.LocalDate;
 import java.util.*;
@@ -38,14 +37,13 @@ public class AssistantTools {
     private final TeacherAgent teacherAgent;
     private final SkillProfileService profile;
     private final RankingService ranking;
-    private final StatsService stats;
     /** 日期一律輸出成 ISO 字串（2026-11-20）：卡片、工具結果、軌跡與輸出檢核都用同一種寫法，不會出現 [2026,11,20] 這種陣列 */
     private final ObjectMapper json = new ObjectMapper().findAndRegisterModules().disable(com.fasterxml.jackson.databind.SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
 
     public AssistantTools(Db db, CatalogService catalog, CompetitionAgent competitionAgent, StudentAgent studentAgent, TeacherAgent teacherAgent,
-                          SkillProfileService profile, RankingService ranking, StatsService stats) {
+                          SkillProfileService profile, RankingService ranking) {
         this.db = db; this.catalog = catalog; this.competitionAgent = competitionAgent; this.studentAgent = studentAgent; this.teacherAgent = teacherAgent;
-        this.profile = profile; this.ranking = ranking; this.stats = stats;
+        this.profile = profile; this.ranking = ranking;
     }
 
     public record Result(String agent, String summary, JsonNode forModel, Map<String, Object> card, boolean error) {}
@@ -76,14 +74,14 @@ public class AssistantTools {
     public ArrayNode definitions() {
         ArrayNode tools = json.createArrayNode();
         tool(tools, "get_my_skill_profile",
-                "能力盤點模組：讀取目前使用者的 Skill Profile —— 每項技能的階級（初階／中階／進階）、可信狀態（已驗證／修課成績／自述）、證據類型，以及學制、系所、每週可投入時數。"
+                "整理技能：讀取目前使用者的技能紀錄 —— 每項技能的階級（初階／中階／進階）、可信狀態（已驗證／修課成績／自述）、證據類型，以及學制、系所、每週可投入時數。"
                         + "規劃任何推薦之前先呼叫一次，回覆時用它說明使用者的強項與不足。", obj());
         ObjectNode p = obj();
         p.with("properties").putObject("category").put("type", "string").put("description", "只看某一類競賽（選填）").set("enum", json.valueToTree(CATEGORIES));
         p.with("properties").putObject("limit").put("type", "integer").put("description", "回傳幾筆，預設 5");
         tool(tools, "recommend_competitions",
-                "競賽 Agent：依使用者的 Skill Profile、參賽資格與各競賽所需技能，推薦目前還能報名的競賽。每筆回傳契合度（0–100，由規則計算）、優點（已達標的技能）、弱項（有基礎但未達需求）、"
-                        + "能力缺口（完全沒有的技能）、組隊人數、是否需要指導老師、報名截止日。使用者想找比賽、或沒有指定競賽時使用。", p);
+                "找比賽：依使用者的技能、參賽資格與各比賽需要的技能，列出目前還能報名的比賽，已經依適合程度由高到低排好（rank 1 最適合）。每筆回傳已具備的技能、"
+                        + "還不夠的技能（有基礎但未達需求）、還缺的技能（完全沒有）、組隊人數、是否需要指導老師、報名截止日。不回傳分數。使用者想找比賽、或沒有指定比賽時使用。", p);
         p = obj();
         p.with("properties").putObject("keyword").put("type", "string").put("description", "競賽名稱、簡稱或主辦單位的關鍵字");
         p.putArray("required").add("keyword");
@@ -91,17 +89,17 @@ public class AssistantTools {
         p = obj();
         p.with("properties").putObject("competition_id").put("type", "integer");
         p.putArray("required").add("competition_id");
-        tool(tools, "get_competition", "取得一個競賽的完整資料（資格、組隊人數、時程、所需技能、官方連結）與使用者對這個競賽的契合度、優點、弱項、能力缺口。", p);
+        tool(tools, "get_competition", "取得一場比賽的完整資料（資格、組隊人數、時程、需要的技能、官方連結），以及使用者已具備、還不夠、還缺的技能。不回傳分數。", p);
         p = obj();
         p.with("properties").putObject("competition_id").put("type", "integer").put("description", "依這個競賽的所需技能找隊友");
-        p.with("properties").putObject("case_id").put("type", "integer").put("description", "依使用者已建立的案件找隊友（與 competition_id 擇一）");
+        p.with("properties").putObject("case_id").put("type", "integer").put("description", "依使用者已經開的隊伍找隊友（與 competition_id 擇一）");
         p.with("properties").set("skills", skillArray());
         p.with("properties").putObject("member_tokens").put("type", "array").put("description", "已經確定的隊友代號，例如 [[S2]]（選填）").putObject("items").put("type", "string");
         p.with("properties").putObject("hours_per_week").put("type", "integer").put("description", "每週需要投入的時數，預設 4");
         p.with("properties").putObject("limit").put("type", "integer").put("description", "回傳幾位候選人，預設 6");
         tool(tools, "recommend_teammates",
-                "學生 Agent：找技能互補的隊友。先算出團隊缺口（需求技能中，使用者與已確定隊友都沒達到需求階級的項目），再推薦能補上缺口的學生，"
-                        + "回傳每位候選人補上哪些缺口、互補原因、媒合分數，以及一組建議組合與補完後仍缺的技能。候選人以代號（[[S1]]）表示，回覆時請原樣引用代號。", p);
+                "找隊友：找技能互補的同學。先算出隊伍還缺哪些技能（使用者與已確定隊友都沒達到需求階級的項目），再列出能補上的同學，已經依推薦順序排好（第一位最推薦）。"
+                        + "回傳每位候選人補上哪些技能、互補原因，以及一組建議組合與補完後仍缺的技能。不回傳分數。候選人以代號（[[S1]]）表示，回覆時請原樣引用代號。", p);
         p = obj();
         p.with("properties").putObject("competition_id").put("type", "integer");
         p.with("properties").putObject("case_id").put("type", "integer");
@@ -109,25 +107,25 @@ public class AssistantTools {
         p.with("properties").putObject("topic").put("type", "string").put("description", "主題關鍵字，例如「醫療影像 深度學習」（選填）");
         p.with("properties").putObject("limit").put("type", "integer").put("description", "回傳幾位，預設 3");
         tool(tools, "recommend_teachers",
-                "教師 Agent：依需求技能、教師專長、研究方向與競賽指導經驗推薦指導老師，回傳專長契合原因與「待確認條件」（平台無法得知、需要學生自己向老師確認的事）。"
-                        + "教師資料來自系所公開網頁；教師不是平台使用者，平台不會替學生聯絡老師。", p);
+                "找老師：依需求技能、教師專長、研究方向與競賽指導經驗列出指導老師，已經依優先順序排好（專長相符的程度為主，也看同類比賽的指導經驗與系所遠近）。回傳專長相符的原因與「要先確認的事」（平台無法得知、需要學生自己向老師確認）。"
+                        + "不回傳分數。教師資料來自系所公開網頁；教師不是平台使用者，平台不會替學生聯絡老師。", p);
         p = obj();
         p.with("properties").putObject("competition_id").put("type", "integer");
         p.with("properties").putObject("invite_tokens").put("type", "array").put("description", "要邀請的學生代號（來自 recommend_teammates），例如 [\"[[S1]]\",\"[[S3]]\"]").putObject("items").put("type", "string");
         p.with("properties").putObject("advisor_teacher_id").put("type", "integer").put("description", "使用者已經決定的指導老師（選填；未決定就不要填）");
         p.with("properties").putObject("hours_per_week").put("type", "integer");
-        p.with("properties").putObject("title").put("type", "string").put("description", "案件標題（選填，預設用競賽名稱）");
-        p.with("properties").putObject("description").put("type", "string").put("description", "案件說明（選填）");
+        p.with("properties").putObject("title").put("type", "string").put("description", "隊伍名稱（選填，預設用比賽名稱）");
+        p.with("properties").putObject("description").put("type", "string").put("description", "隊伍說明（選填）");
         p.putArray("required").add("competition_id");
         tool(tools, "draft_team_case",
-                "產生「建立競賽組隊案件並送出邀請」的待確認動作。這個工具不會真的建立案件：它只把草稿交給使用者，使用者在畫面上按「確認」後系統才會建立並發布案件、送出邀請。"
+                "產生「開隊並送出邀請」的待確認動作。這個工具不會真的開隊：它只把草稿交給使用者，使用者在畫面上按「確認」後系統才會開隊、送出邀請。"
                         + "只有在使用者表達要組隊或要邀請特定人選時才呼叫；呼叫後請提醒使用者檢查草稿並按確認，不可說成已經完成。", p);
         return tools;
     }
 
     private ObjectNode obj() { ObjectNode o = json.createObjectNode(); o.put("type", "object"); o.putObject("properties"); o.put("additionalProperties", false); return o; }
     private ObjectNode skillArray() {
-        ObjectNode a = json.createObjectNode(); a.put("type", "array").put("description", "自訂需求技能（沒有競賽或案件時使用）；skill 必須是 Skill 資料庫裡的名稱");
+        ObjectNode a = json.createObjectNode(); a.put("type", "array").put("description", "自訂需求技能（沒有比賽或隊伍時使用）；skill 必須是技能清單裡的名稱");
         ObjectNode it = a.putObject("items"); it.put("type", "object"); it.put("additionalProperties", false);
         it.with("properties").putObject("skill").put("type", "string");
         it.with("properties").putObject("min_tier").put("type", "integer").put("description", "1 初階、2 中階、3 進階；預設 2");
@@ -184,12 +182,11 @@ public class AssistantTools {
                 FROM users u JOIN departments d ON d.id = u.department_id JOIN colleges c ON c.id = d.college_id LEFT JOIN user_availability a ON a.user_id = u.id
                 WHERE u.id = :u""", "找不到使用者", "u", t.uid);
         List<Map<String, Object>> skills = profile.ownerSkills(t.uid);
-        var st = stats.of(t.uid);
         var bands = profile.bands();
         ObjectNode m = json.createObjectNode();
         m.put("degree", degree((String) u.get("degree")) + " " + u.get("year") + " 年級"); m.put("department", (String) u.get("dept")); m.put("college", (String) u.get("college"));
         m.put("hours_per_week", Db.i(u.get("hours")));
-        m.put("level_scale", bands.nameOf(1) + " " + bands.minScore(1) + "–" + (bands.minScore(2) - 1) + "、" + bands.nameOf(2) + " " + bands.minScore(2) + "–" + (bands.minScore(3) - 1) + "、" + bands.nameOf(3) + " " + bands.minScore(3) + "–100");
+        m.put("level_scale", bands.nameOf(1) + "、" + bands.nameOf(2) + "、" + bands.nameOf(3) + "（由低到高）");          // 只給階級名稱；分數門檻不交給模型，回覆裡也不出現
         ArrayNode arr = m.putArray("skills");
         Map<String, Integer> byTier = new LinkedHashMap<>(), byTrust = new LinkedHashMap<>();
         for (var s : skills) {
@@ -200,15 +197,12 @@ public class AssistantTools {
             x.set("evidence", json.valueToTree(types));
             byTier.merge((String) s.get("tier"), 1, Integer::sum); byTrust.merge((String) s.get("trustLabel"), 1, Integer::sum);
         }
-        ObjectNode sx = m.putObject("collaboration");
-        sx.put("completed_cases", st.closedCases()); sx.put("credibility", st.credibility());
-        if (st.avgRating() != null) sx.put("peer_rating_out_of_5", st.avgRating());
-        sx.put("response_rate", st.responseRate());
+        // 合作紀錄（完成幾支隊伍、評價平均、相符度、可信度係數、回應率）都不交給模型：後四項是排序用的分項，學生看不到（規格書第 12 節）；
+        // 送出去的只有同意文字列出的技能檔——學制、系所、每週可投入時數、各技能的階級與可信狀態
         Map<String, Object> card = new LinkedHashMap<>();
         card.put("type", "profile"); card.put("byTier", byTier); card.put("byTrust", byTrust); card.put("total", skills.size());
-        card.put("top", skills.stream().limit(8).map(s -> Map.of("name", s.get("name"), "tier", s.get("tier"), "trust", s.get("trust"), "trustLabel", s.get("trustLabel"), "score", s.get("score"))).toList());
-        card.put("trace", List.of("彙整證據 → Skill Profile：" + skills.size() + " 項技能", "同一技能多筆證據不疊加，取最高分；等級三階 " + m.get("level_scale").asText()));
-        return new Result("PROFILE", "能力盤點：" + skills.size() + " 項技能（" + join(byTier) + "；" + join(byTrust) + "）", m, card, false);
+        card.put("top", skills.stream().limit(8).map(s -> Map.of("name", s.get("name"), "tier", s.get("tier"), "trust", s.get("trust"), "trustLabel", s.get("trustLabel"))).toList());
+        return new Result("PROFILE", skills.size() + " 項技能（" + join(byTier) + "；" + join(byTrust) + "）", m, card, false);
     }
 
     private static String join(Map<String, Integer> m) { List<String> l = new ArrayList<>(); m.forEach((k, v) -> l.add(k + " " + v)); return String.join("、", l); }
@@ -221,12 +215,16 @@ public class AssistantTools {
         m.put("today", catalog.today().toString());
         m.put("total_eligible", (Integer) r.get("totalEligible"));
         m.set("skipped", json.valueToTree(r.get("skipped")));
+        m.put("order", "已依適合程度由高到低排好；rank 1 最適合");
         ArrayNode arr = m.putArray("recommended");
-        for (var c : rec) arr.add(compactCompetition(c));
+        int rank = 1;
+        for (var c : rec) { ObjectNode x = compactCompetition(c); x.put("rank", rank++); arr.add(x); }
         if (!rec.isEmpty()) { t.state.put("competitionId", rec.get(0).get("id")); t.state.put("competitionName", rec.get(0).get("name")); }
-        Map<String, Object> card = new LinkedHashMap<>(r); card.put("type", "competitions");
-        return new Result("COMPETITION", "競賽 Agent：可報名 " + r.get("totalEligible") + " 筆，回傳前 " + rec.size() + " 筆"
-                + (rec.isEmpty() ? "" : "（最高：" + rec.get(0).get("shortName") + " " + rec.get(0).get("fit") + " 分）"), m, card, false);
+        Map<String, Object> card = new LinkedHashMap<>();
+        card.put("type", "competitions"); card.put("recommended", rec.stream().map(AssistantTools::studentCompetition).toList());
+        card.put("totalEligible", r.get("totalEligible")); card.put("skipped", r.get("skipped"));
+        return new Result("COMPETITION", "可報名 " + r.get("totalEligible") + " 場，列出前 " + rec.size() + " 場"
+                + (rec.isEmpty() ? "" : "（最適合：" + rec.get(0).get("shortName") + "）"), m, card, false);
     }
 
     private ObjectNode compactCompetition(Map<String, Object> c) {
@@ -239,8 +237,8 @@ public class AssistantTools {
         if (c.get("eventDate") != null) x.put("event_date", String.valueOf(c.get("eventDate")));
         x.put("team", (c.get("teamMin") == null ? "?" : c.get("teamMin")) + "–" + (c.get("teamMax") == null ? "?" : c.get("teamMax")) + " 人");
         if (c.get("advisorRequired") != null) x.put("advisor_required", (Boolean) c.get("advisorRequired"));
-        if (c.containsKey("fit")) {
-            x.put("fit", (Double) c.get("fit")); x.put("eligible", (Boolean) c.get("eligible"));
+        if (c.containsKey("fit")) {                                          // 適合程度的分數不交給模型：順序已經排好，回覆只講先後與理由
+            x.put("eligible", (Boolean) c.get("eligible"));
             x.put("core_skills_met", c.get("coreMet") + "/" + c.get("coreTotal"));
             x.set("strengths", labels(c.get("strengths"))); x.set("weaknesses", labels(c.get("weaknesses"))); x.set("gaps", labels(c.get("gaps")));
             x.set("reasons", json.valueToTree(c.get("reasons")));
@@ -249,11 +247,45 @@ public class AssistantTools {
         return x;
     }
 
+    // ---------- 給學生看的內容：不含分數、係數與計算過程（規格書第 12 節：排序分數與分項學生不可見；第 11 節：畫面用白話） ----------
+    /** 比賽卡片：留下已具備與還缺的技能、白話說明；不含適合程度的分數 */
+    static Map<String, Object> studentCompetition(Map<String, Object> c) {
+        Map<String, Object> m = new LinkedHashMap<>(c);
+        boolean rated = c.containsKey("fit");
+        for (String k : List.of("fit", "coverage", "depth", "reasons")) m.remove(k);
+        m.put("rated", rated);
+        if (rated) m.put("notes", c.get("reasons"));
+        return m;
+    }
+
+    private static final Pattern HOURS = Pattern.compile("^每週 (\\d+) 小時");
+
+    /** 隊友卡片的一位候選人：補上哪些技能、互補的理由、每週可投入的時數；不含排序分數與分項 */
+    static Map<String, Object> studentCandidate(Map<String, Object> c) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        for (String k : List.of("userId", "name", "department", "college", "degree", "year", "fills", "partial")) m.put(k, c.get(k));
+        m.put("why", c.get("complementReasons"));
+        if (c.get("reasons") instanceof List<?> l) for (Object o : l) {
+            Matcher h = HOURS.matcher(String.valueOf(o));
+            if (h.find()) m.put("hoursPerWeek", Integer.parseInt(h.group(1)));
+        }
+        return m;
+    }
+
+    /** 老師卡片：相符的技能、原因、要先確認的事；不含相符程度的分數與分項 */
+    static Map<String, Object> studentTeacher(Map<String, Object> x) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        for (String k : List.of("teacherId", "name", "title", "department", "college", "missingSkills", "expertise", "research", "coaching", "profileUrl", "sourceUrl", "crawledAt", "reasons", "toConfirm"))
+            m.put(k, x.get(k));
+        m.put("matchedSkills", ((List<Map<String, Object>>) x.get("matchedSkills")).stream().map(k -> Map.of("skillId", k.get("skillId"), "name", k.get("name"), "importance", k.get("importance"))).toList());
+        return m;
+    }
+
     private ArrayNode labels(Object items) {
         ArrayNode a = json.createArrayNode();
         for (Object o : (List<?>) items) {
             var s = (tw.edu.fcu.campus.agent.AgentModels.SkillItem) o;
-            a.add(s.name() + (s.core() ? "［核心］" : "") + (s.mine() == null ? "（需求" + s.required() + "）" : "（" + s.mine() + (s.trust() == null ? "" : "・" + s.trust()) + "，需求" + s.required() + "）"));
+            a.add(s.name() + (s.core() ? "［核心］" : "") + (s.mine() == null ? "（需要" + s.required() + "）" : "（" + s.mine() + (s.trust() == null ? "" : "・" + s.trust()) + "，需要" + s.required() + "）"));
         }
         return a;
     }
@@ -268,7 +300,7 @@ public class AssistantTools {
         for (var c : hits) { ObjectNode x = compactCompetition(c); x.put("status", (String) c.get("status")); arr.add(x); }
         if (hits.size() == 1) { t.state.put("competitionId", hits.get(0).get("id")); t.state.put("competitionName", hits.get(0).get("name")); }
         Map<String, Object> card = new LinkedHashMap<>(); card.put("type", "competition_list"); card.put("keyword", keyword); card.put("items", hits);
-        return new Result("COMPETITION", "競賽搜尋「" + keyword + "」：" + hits.size() + " 筆", m, card, false);
+        return new Result("COMPETITION", "搜尋「" + keyword + "」：" + hits.size() + " 場", m, card, false);
     }
 
     public Result competition(Turn t, int id) {
@@ -280,8 +312,8 @@ public class AssistantTools {
         if (c.get("url") != null) m.put("official_url", (String) c.get("url"));
         m.put("data_checked_at", String.valueOf(c.get("checkedAt")));
         t.state.put("competitionId", id); t.state.put("competitionName", c.get("name"));
-        Map<String, Object> card = new LinkedHashMap<>(c); card.put("type", "competition");
-        return new Result("COMPETITION", "競賽 Agent：「" + c.get("shortName") + "」契合度 " + c.get("fit") + "，核心技能 " + c.get("coreMet") + "／" + c.get("coreTotal"), m, card, false);
+        Map<String, Object> card = studentCompetition(c); card.put("type", "competition");
+        return new Result("COMPETITION", "「" + c.get("shortName") + "」：核心技能 " + c.get("coreTotal") + " 項裡已具備 " + c.get("coreMet") + " 項", m, card, false);
     }
 
     // ----- 學生 Agent -----
@@ -301,15 +333,16 @@ public class AssistantTools {
         for (var c : (List<Map<String, Object>>) r.get("candidates")) {
             int uid = (Integer) c.get("userId");
             ObjectNode x = cands.addObject();
-            // 給模型的候選人資訊：代號、學院與系所（說明跨系互補用）、媒合分數、補位技能的階級。不給學制與年級：系所＋年級在小系所可能指向特定人
+            // 給模型的候選人資訊：代號、學院與系所（說明跨系互補用）、補位技能的階級、每週可投入時數；清單已依推薦順序排好。
+            // 不給排序分數與分項（評價、回應率、可信度係數）；不給學制與年級：系所＋年級在小系所可能指向特定人
             x.put("student", t.alias(uid)); x.put("department", (String) c.get("department")); x.put("college", (String) c.get("college"));
-            x.put("score", (Double) c.get("score"));
             x.set("fills", labels(c.get("fills"))); x.set("partial", labels(c.get("partial")));
             x.set("why", json.valueToTree(c.get("complementReasons")));
-            List<String> extra = ((List<String>) c.get("reasons")).stream().filter(s -> s.startsWith("每週") || s.startsWith("隊友評價") || s.startsWith("尚無互評") || s.startsWith("可信度")).toList();
-            x.set("other", json.valueToTree(extra));
+            Object hrs = studentCandidate(c).get("hoursPerWeek");
+            x.set("other", json.valueToTree(hrs == null ? List.of() : List.of("每週可投入 " + hrs + " 小時")));
             stored.add(Map.of("userId", uid, "name", c.get("name")));
         }
+        m.put("order", "candidates 已依推薦順序排好，第一位最推薦");
         Map<String, Object> sug = (Map<String, Object>) r.get("suggestedTeam");
         ObjectNode s = m.putObject("suggested_team");
         ArrayNode picks = s.putArray("picks");
@@ -324,10 +357,18 @@ public class AssistantTools {
         Map<String, Object> ctx = (Map<String, Object>) r.get("context");
         if ("COMPETITION".equals(ctx.get("type"))) { t.state.put("competitionId", ctx.get("id")); t.state.put("competitionName", ctx.get("title")); }
         t.state.put("suggested", pickIds); t.state.put("hours", ctx.get("hoursPerWeek"));
-        Map<String, Object> card = new LinkedHashMap<>(r); card.put("type", "teammates");
+        Map<String, Object> card = new LinkedHashMap<>();
+        card.put("type", "teammates");
+        for (String k : List.of("context", "team", "coverage", "gaps", "totalCandidates")) card.put(k, r.get(k));
+        card.put("candidates", ((List<Map<String, Object>>) r.get("candidates")).stream().map(AssistantTools::studentCandidate).toList());
+        card.put("blocked", ((List<Map<String, Object>>) r.get("blocked")).stream().map(b -> Map.of("name", b.get("name"),
+                "reason", String.join("；", tw.edu.fcu.campus.cases.TeamService.plain((List<String>) b.get("blockedBy"), true)))).toList());
+        Map<String, Object> sugCard = new LinkedHashMap<>(sug);
+        sugCard.put("picks", ((List<Map<String, Object>>) sug.get("picks")).stream().map(pk -> Map.of("userId", pk.get("userId"), "name", pk.get("name"), "department", pk.get("department"), "fills", pk.get("fills"))).toList());
+        card.put("suggestedTeam", sugCard);
         List<?> gaps = (List<?>) r.get("gaps");
-        return new Result("STUDENT", "學生 Agent：團隊缺口 " + gaps.size() + " 項，候選人 " + r.get("totalCandidates") + " 位，建議組合 " + pickIds.size() + " 人"
-                + (((List<?>) sug.get("remainingGaps")).isEmpty() ? "（可補齊）" : "（仍缺 " + ((List<?>) sug.get("remainingGaps")).size() + " 項）"), m, card, false);
+        return new Result("STUDENT", "隊伍還缺 " + gaps.size() + " 項技能，有 " + r.get("totalCandidates") + " 位同學補得上，建議組合 " + pickIds.size() + " 人"
+                + (((List<?>) sug.get("remainingGaps")).isEmpty() ? "（可以補齊）" : "（還缺 " + ((List<?>) sug.get("remainingGaps")).size() + " 項）"), m, card, false);
     }
 
     // ----- 教師 Agent -----
@@ -341,7 +382,6 @@ public class AssistantTools {
         for (var x : (List<Map<String, Object>>) r.get("teachers")) {
             ObjectNode o = arr.addObject();
             o.put("teacher_id", (Integer) x.get("teacherId")); o.put("name", (String) x.get("name")); o.put("title", (String) x.get("title")); o.put("department", (String) x.get("department"));
-            o.put("fit", (Double) x.get("fit"));
             o.set("matched_skills", json.valueToTree(((List<Map<String, Object>>) x.get("matchedSkills")).stream().map(k -> k.get("name")).toList()));
             o.set("missing_skills", json.valueToTree(x.get("missingSkills")));
             o.put("expertise", (String) x.get("expertise")); o.put("research", (String) x.get("research")); o.put("coaching", (String) x.get("coaching"));
@@ -349,12 +389,15 @@ public class AssistantTools {
             ids.add((Integer) x.get("teacherId"));
         }
         m.put("total_matched", (Integer) r.get("totalMatched"));
+        m.put("order", "teachers 已依優先順序排好，第一位最優先：專長相符的程度為主，也看同類比賽的指導經驗、系所遠近與研究方向。順序不是對老師的評價");
         m.put("note", "教師資料取自系所公開網頁；平台不會替學生聯絡老師，請提醒使用者自行聯絡並確認 to_confirm 的事項。");
         t.state.put("teacherIds", ids);
-        Map<String, Object> card = new LinkedHashMap<>(r); card.put("type", "teachers");
         List<Map<String, Object>> list = (List<Map<String, Object>>) r.get("teachers");
-        return new Result("TEACHER", "教師 Agent：專長相符 " + r.get("totalMatched") + " 位，回傳前 " + list.size() + " 位"
-                + (list.isEmpty() ? "" : "（最高：" + list.get(0).get("name") + " " + list.get(0).get("fit") + " 分）"), m, card, false);
+        Map<String, Object> card = new LinkedHashMap<>();
+        card.put("type", "teachers"); card.put("context", r.get("context")); card.put("needs", r.get("needs")); card.put("totalMatched", r.get("totalMatched"));
+        card.put("teachers", list.stream().map(AssistantTools::studentTeacher).toList());
+        return new Result("TEACHER", "專長相符 " + r.get("totalMatched") + " 位，列出前 " + list.size() + " 位"
+                + (list.isEmpty() ? "" : "（排第一：" + list.get(0).get("name") + "）"), m, card, false);
     }
 
     // ----- 待確認動作：建立競賽組隊案件並送出邀請 -----
@@ -413,16 +456,16 @@ public class AssistantTools {
         payload.put("competitionId", comp.id()); payload.put("competitionName", comp.name());
         payload.put("title", title == null || title.isBlank() ? "【組隊】" + comp.display() : cut(title, 100));
         payload.put("description", description == null || description.isBlank()
-                ? "參加「" + comp.name() + "」（" + comp.organizer() + "）。" + (comp.deadline() == null ? "" : "競賽報名截止 " + comp.deadline() + "。") + "由 AI 助理依技能互補草擬，角色與人選可在發布前修改。"
+                ? "參加「" + comp.name() + "」（" + comp.organizer() + "）。" + (comp.deadline() == null ? "" : "比賽報名截止 " + comp.deadline() + "。") + "由 AI 助理依技能互補草擬。"
                 : cut(description, 500));
         payload.put("teamSize", roles.size() + 1); payload.put("applyDeadline", deadline.toString()); payload.put("startDate", today.toString()); payload.put("endDate", end.toString());
         payload.put("advisorTeacherId", advisorTeacherId); payload.put("advisorName", advisor); payload.put("roles", roles);
         long invites = roles.stream().filter(r -> r.get("inviteUserId") != null).count();
-        String actionTitle = "建立「" + payload.get("title") + "」" + (invites > 0 ? "並邀請 " + invites + " 位隊友" : "並公開招募 " + roles.size() + " 個角色");
+        String actionTitle = "開隊「" + payload.get("title") + "」" + (invites > 0 ? "並邀請 " + invites + " 位隊友" : "並公開招募 " + roles.size() + " 人");
         int id = db.insertReturningId("""
                 INSERT INTO agent_actions (session_id, user_id, type, title, payload, status, created_at)
-                VALUES (:s, :u, 'CREATE_TEAM_CASE', :t, cast(:p AS jsonb), 'PENDING', now()) RETURNING id""",
-                "s", sessionId, "u", t.uid, "t", actionTitle, "p", write(payload));
+                VALUES (:s, :u, 'CREATE_TEAM_CASE', :t, cast(:p AS jsonb), 'PENDING', :at) RETURNING id""",
+                "s", sessionId, "u", t.uid, "t", actionTitle, "p", write(payload), "at", Db.ts(catalog.now()));
         t.state.put("actionId", id);
 
         ObjectNode m = json.createObjectNode();
@@ -436,10 +479,10 @@ public class AssistantTools {
             if (r.get("inviteUserId") != null) x.put("invite", t.alias((Integer) r.get("inviteUserId"))); else x.put("invite", "公開招募");
             x.set("skills", json.valueToTree(((List<Map<String, Object>>) r.get("skills")).stream().map(k -> k.get("name")).toList()));
         }
-        m.put("note", "草稿已交給使用者。使用者按下「確認」後，系統才會建立並發布案件、送出邀請（對方 72 小時內回覆）。指導老師不會收到通知，需由使用者自行聯絡。");
+        m.put("note", "草稿已交給使用者。使用者按下「確認」後，系統才會開隊、送出邀請（對方 72 小時內回覆）。指導老師不會收到通知，需由使用者自行聯絡。");
         Map<String, Object> card = new LinkedHashMap<>();
         card.put("type", "action"); card.put("actionId", id); card.put("actionType", "CREATE_TEAM_CASE"); card.put("title", actionTitle); card.put("status", "PENDING"); card.put("payload", payload);
-        return new Result("ACTION", "待確認動作 #" + id + "：" + actionTitle, m, card, false);
+        return new Result("ACTION", "草稿：" + actionTitle + "（要你按確認才會執行）", m, card, false);
     }
 
     // ---------- 小工具 ----------
@@ -474,7 +517,7 @@ public class AssistantTools {
             for (var s : all) if (want.equalsIgnoreCase((String) s.get("name"))) id = Db.i(s.get("id"));
             if (id == null) for (var s : all) for (String a : String.valueOf(s.get("aliases")).split(",")) if (!a.isBlank() && a.trim().equalsIgnoreCase(want)) id = Db.i(s.get("id"));
             if (id == null) for (var s : all) if (((String) s.get("name")).toLowerCase().contains(want.toLowerCase()) || want.toLowerCase().contains(((String) s.get("name")).toLowerCase())) { id = Db.i(s.get("id")); break; }
-            if (id == null) throw ApiException.badRequest("Skill 資料庫沒有「" + want + "」，請改用資料庫裡的技能名稱");
+            if (id == null) throw ApiException.badRequest("技能清單裡沒有「" + want + "」，請改用清單裡的技能名稱");
             out.add(new NeedIn(id, n.hasNonNull("min_tier") ? n.get("min_tier").asInt() : 2, n.path("importance").asText("CORE")));
         }
         return out;

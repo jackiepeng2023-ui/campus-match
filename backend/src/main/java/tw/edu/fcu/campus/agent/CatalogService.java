@@ -29,6 +29,7 @@ public class CatalogService {
     public CatalogService(Db db, DemoClock clock, SkillProfileService profile) { this.db = db; this.clock = clock; this.profile = profile; }
 
     public LocalDate today() { return LocalDate.now(clock); }
+    public java.time.Instant now() { return clock.instant(); }
 
     // ---------- 需求技能 ----------
     public List<Need> needsOfCompetition(int competitionId) {

@@ -93,9 +93,9 @@ public class ExtractService {
             if (s.isPresent()) {
                 text = s.get().text(); url = s.get().sourceUrl(); origin = "FETCHED";
                 db.exec("""
-                        INSERT INTO course_syllabus (course_name, department, year, sms, text, source_url, fetched_at) VALUES (:n, :d, :y, :s, :t, :u, now())
-                        ON CONFLICT (course_name, department) DO UPDATE SET text = excluded.text, source_url = excluded.source_url, year = excluded.year, sms = excluded.sms, fetched_at = now()""",
-                        "n", name, "d", dept, "y", s.get().year(), "s", s.get().sms(), "t", text, "u", url);
+                        INSERT INTO course_syllabus (course_name, department, year, sms, text, source_url, fetched_at) VALUES (:n, :d, :y, :s, :t, :u, :at)
+                        ON CONFLICT (course_name, department) DO UPDATE SET text = excluded.text, source_url = excluded.source_url, year = excluded.year, sms = excluded.sms, fetched_at = excluded.fetched_at""",
+                        "n", name, "d", dept, "y", s.get().year(), "s", s.get().sms(), "t", text, "u", url, "at", Db.ts(clock.instant()));
             }
         }
         out.put("syllabus", Map.of("origin", origin, "sourceUrl", url == null ? "" : url, "length", text == null ? 0 : text.length()));

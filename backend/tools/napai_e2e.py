@@ -53,6 +53,24 @@ def ask(token, text, sid=None):
     print("FAIL 助理逾時"); sys.exit(1)
 
 
+# 給學生看的內容（規格書第 11、12 節）：不出現這些系統內部用語；卡片的任何一層都沒有分數、分項與計算過程
+JARGON = re.compile(r"契合度|媒合分數|(?<![A-Za-z])Agent(?![A-Za-z])|Skill Profile|閘門|權重|規則模式")      # 比賽名稱裡的 Agentic 不算
+def score_keys(v, path=""):
+    """分數欄位：breakdown、trace 一律不該有；其餘名稱要值是數字才算（隊友卡片的 coverage 是「哪些技能有人會」的清單，不是分數）"""
+    num = lambda y: isinstance(y, (int, float)) and not isinstance(y, bool)
+    if isinstance(v, dict): return [f"{path}.{k}" for k, y in v.items() if k in ("breakdown", "trace") or (k in ("fit", "score", "coverage", "depth", "confidence", "activeCases", "platformTeams") and num(y))] \
+        + [x for k, y in v.items() for x in score_keys(y, f"{path}.{k}")]
+    if isinstance(v, list): return [x for i, y in enumerate(v) for x in score_keys(y, f"{path}[{i}]")]
+    return []
+def shown(m):
+    """學生在這則回覆看得到的文字：回覆、提示、每一步的摘要、卡片裡的字串"""
+    def strings(v):
+        if isinstance(v, dict): return [x for y in v.values() for x in strings(y)]
+        if isinstance(v, list): return [x for y in v for x in strings(y)]
+        return [v] if isinstance(v, str) and not v.startswith("http") else []      # 網址不算（官方網站的網址裡可能有 api 這類字）
+    return "\n".join([m["content"], m.get("notice") or ""] + [s["summary"] for s in m["steps"]] + strings(m["cards"]))
+
+
 def mock_requests(): return http("GET", MOCK + "/__requests")[1]
 def mock_reset(): http("POST", MOCK + "/__reset", {})
 
@@ -84,7 +102,13 @@ team = m["cards"][2]
 action = m["cards"][4]
 pick = team["suggestedTeam"]["picks"][0]
 ok("回覆中的代號已換成姓名", pick["name"] in m["content"] and "[[S" not in m["content"], pick["name"])
-ok("優點／弱項／缺口分開", comp["strengths"] and comp["gaps"] is not None and "能力缺口" in m["content"])
+ok("已具備／還不夠／還缺分開", comp["strengths"] and comp["gaps"] is not None and "已具備" in m["content"] and "還缺" in m["content"])
+ok("卡片沒有分數、分項與計算過程", not score_keys(m["cards"]) and comp["rated"] is True and "fit" not in comp, "、".join(score_keys(m["cards"])[:5]))
+cand = team["candidates"][0]
+ok("隊友卡片只有補上的技能、理由與每週時數", set(cand) <= {"userId", "name", "department", "college", "degree", "year", "fills", "partial", "why", "hoursPerWeek"} and cand["why"], str(sorted(cand)))
+ok("不能邀請的同學只給白話原因", all(set(b) == {"name", "reason"} and not re.search(r"G\d：", b["reason"]) for b in team["blocked"]), str(team["blocked"][:2]))
+ok("回覆、每一步的摘要、卡片裡都沒有系統內部用語", not JARGON.search(shown(m)), (JARGON.search(shown(m)) or [""])[0])
+ok("回覆裡沒有小數（分數不寫出來）", not re.search(r"\d\.\d", m["content"]), m["content"][:60])
 ok("教師附待確認條件", all(t["toConfirm"] for t in m["cards"][3]["teachers"]))
 ok("動作待確認、尚未建立案件", action["status"] == "PENDING" and len(call("GET", "/cases?mine=true", None, T2, 200)[1]) == mine_before[2])
 def array_dates(v, path=""):
@@ -110,7 +134,10 @@ ok("Skill Profile 只有階級與可信狀態", all(set(s) == {"skill", "categor
 tool_results = [b["content"] for r in reqs for msg in r["body"]["messages"] if isinstance(msg["content"], list) for b in msg["content"] if b.get("type") == "tool_result"]
 ok("工具結果裡的日期都是 ISO 字串", tool_results and not any(re.search(r"\[\s*20\d\d\s*,\s*\d{1,2}\s*,\s*\d{1,2}\s*\]", t) for t in tool_results), f"{len(tool_results)} 筆工具結果")
 team_results = [json.loads(t) for t in tool_results if '"candidates"' in t]
-ok("候選人只給代號、系所、媒合分數與補位技能（沒有學制年級）", team_results and all(set(c) <= {"student", "department", "college", "score", "fills", "partial", "why", "other"} and re.fullmatch(r"\[\[S\d+\]\]", c["student"]) for tr in team_results for c in tr["candidates"]))
+ok("候選人只給代號、系所、補位技能與理由（沒有分數、沒有學制年級）", team_results and all(set(c) <= {"student", "department", "college", "fills", "partial", "why", "other"} and re.fullmatch(r"\[\[S\d+\]\]", c["student"]) for tr in team_results for c in tr["candidates"]))
+leaks = [k for t in tool_results for k in score_keys(json.loads(t))]
+ok("交給語言模型的工具結果沒有分數與分項（只有排好的順序）", not leaks and all("order" in tr for tr in team_results), "、".join(leaks[:5]))
+ok("交給語言模型的工具說明沒有系統內部用語", not [t["name"] for t in reqs[0]["body"]["tools"] if re.search("契合度|媒合分數|Agent|Skill Profile|閘門|權重", t["description"])])
 ok("標頭與參數符合 API 規定", all(r["headers"].get("anthropic-version") and "temperature" not in r["body"] and "tool_choice" not in r["body"] for r in reqs))
 
 step(4, "人工確認才執行：確認 → 建立並發布案件、送出邀請；受邀者收到通知並接受")
@@ -147,26 +174,30 @@ step(7, "中止機制：工具呼叫輪數上限、拒答")
 m4, _ = ask(T2, "loop-test")
 ok("達上限即中止", m4["stop"] == "MAX_STEPS" and m4["toolCalls"] == st["maxSteps"], f"{m4['toolCalls']} 輪")
 m5, s5 = ask(T2, "refuse-test")
-ok("拒答有固定回覆", m5["stop"] == "REFUSAL" and "無法協助" in m5["content"])
+ok("拒答有固定回覆", m5["stop"] == "REFUSAL" and "幫不上忙" in m5["content"])
 m5b, _ = ask(T2, "我的技能有哪些？", s5)
 ok("中止後同一對話仍可繼續", m5b["stop"] == "END_TURN" and m5b["steps"][0]["tool"] == "get_my_skill_profile")
 
-step(8, "失敗回復：429 自動重試一次；5xx 降級為規則模式，功能不中斷")
+step(8, "失敗回復：429 自動重試一次；5xx 改用固定流程（規則模式），功能不中斷")
 m6, _ = ask(T2, "429-test 我的技能有哪些？")
 ok("429 重試後成功", m6["mode"] == "LLM" and m6["stop"] == "END_TURN")
 m7, _ = ask(T2, "500-test 推薦我可以參加的比賽")
-ok("5xx → 規則模式", m7["mode"] == "RULE" and m7["stop"] == "FALLBACK" and "規則模式" in m7["notice"] and m7["cards"][0]["type"] == "competitions", m7["notice"])
+ok("5xx → 固定流程", m7["mode"] == "RULE" and m7["stop"] == "FALLBACK" and "固定流程" in m7["notice"] and m7["cards"][0]["type"] == "competitions", m7["notice"])
+ok("固定流程的回覆也沒有分數與內部用語", not JARGON.search(shown(m7)) and not re.search(r"\d\.\d", m7["content"]) and not score_keys(m7["cards"]), m7["content"][:50].replace("\n", " "))
 
 step(9, "輸出檢核：回覆裡出現工具結果沒有的分數或日期 → 標示")
 m8, _ = ask(T2, "bad-number-test")
 ok("未能對應的數字被標出", not m8["checks"]["ok"] and len(m8["checks"]["unverified"]) == 2, str(m8["checks"]["unverified"]))
+ok("模型用了內部名詞時，顯示前換成白話", "契合度" not in m8["content"] and "適合程度" in m8["content"] and not JARGON.search(" ".join(m8["checks"]["unverified"])), m8["content"])
 
 step(10, "同意與撤回：未同意 → 規則模式，沒有任何請求送出")
 st50 = call("GET", "/assistant/status", None, T50, 200)[1]
 ok("未同意者為規則模式", st50["mode"] == "RULE" and not st50["aiConsent"])
 before = len(mock_requests())
 m9, s9 = ask(T50, "我想參加比賽，幫我規劃")
-ok("規則模式完成同樣的流程", m9["mode"] == "RULE" and m9["stop"] == "RULE" and m9["toolCalls"] >= 4 and "尚未同意" in m9["notice"])
+ok("規則模式完成同樣的流程", m9["mode"] == "RULE" and m9["stop"] == "RULE" and m9["toolCalls"] >= 4 and "還沒同意" in m9["notice"])
+ok("規則模式的回覆分段、用白話、沒有分數", all(h in m9["content"] for h in ("【我的技能】", "【推薦的比賽】", "【互補的隊友】", "【指導老師】", "【要你確認的動作】"))
+   and not JARGON.search(shown(m9)) and not re.search(r"\d\.\d", m9["content"]) and not score_keys(m9["cards"]), (JARGON.search(shown(m9)) or [""])[0])
 ok("沒有請求送到語言模型", len(mock_requests()) == before)
 call("POST", "/me/consents/ai", {"agree": True}, T50, 200)
 m10, _ = ask(T50, "我的技能有哪些？", s9)
@@ -176,7 +207,7 @@ call("POST", "/me/consents/ai", {"agree": False}, T50, 200)
 ok("撤回後回到規則模式", ask(T50, "我的技能有哪些？", s9)[0]["mode"] == "RULE")
 
 step(11, "取消動作、每日上限")
-m11, _ = ask(T50, "幫我建立組隊案件")
+m11, _ = ask(T50, "幫我開隊")
 a11 = [c for c in m11["cards"] if c["type"] == "action"]
 ok("規則模式也只產生待確認動作", a11 and a11[0]["status"] == "PENDING")
 c11 = call("POST", f"/assistant/actions/{a11[0]['actionId']}/cancel", {}, T50, 200)[1]
@@ -225,7 +256,9 @@ s, r = call("POST", "/agents/teammates", {}, T5); ok("沒有需求時回 400", s
 
 step(14, "管理：競賽與教師資料")
 SK = {s["name"]: s["id"] for s in call("GET", "/meta", expect=200)[1]["skills"]}
-day = lambda n: (datetime.date.today() + datetime.timedelta(days=n)).isoformat()
+# 日期用伺服器的系統日期算（示範模式的日期是固定的，不一定是今天）
+TODAY = datetime.datetime.fromisoformat(call("GET", "/admin/clock", None, admin, 200)[1]["now"].replace("Z", "+00:00")).astimezone(datetime.timezone(datetime.timedelta(hours=8))).date()
+day = lambda n: (TODAY + datetime.timedelta(days=n)).isoformat()
 body = {"name": "校內 AI 創意應用競賽（測試）", "shortName": "校內 AI 創意賽", "organizer": "資訊電機學院", "category": "AI 與資料", "level": "CAMPUS", "teamMin": 2, "teamMax": 4,
         "advisorRequired": False, "applyDeadline": day(20), "eventDate": day(40), "sourceUrl": "https://example.edu/contest", "approved": False,
         "skills": [{"skillId": SK["生成式 AI 應用"], "minLevel": 2, "importance": "CORE"}, {"skillId": SK["簡報設計"], "minLevel": 1, "importance": "SUPPORT"}]}

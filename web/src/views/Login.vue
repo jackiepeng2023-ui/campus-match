@@ -16,8 +16,8 @@
         <button class="btn block" :disabled="busy">登入</button>
         <div v-if="meta?.demo" style="margin-top:18px">
           <p class="small strong" style="margin-bottom:8px">示範帳號（點一下帶入帳號，密碼是部署時設定的示範密碼）</p>
-          <div class="tags"><button v-for="d in demos" :key="d.account" type="button" class="fpill" style="min-height:40px;padding:6px 13px;font-size:13px" @click="account = d.account">{{ d.label }}</button></div>
-          <p class="hint" style="margin-top:8px">示範資料裡的人名、隊名都是虛構的。</p>
+          <div class="tags"><button v-for="d in demos" :key="d.account" type="button" class="fpill" style="padding:6px 13px;font-size:13px" @click="account = d.account">{{ d.label }}</button></div>
+          <p class="hint" style="margin-top:8px">示範資料裡的人名、隊名都是虛構的。<template v-if="meta.demoDate">示範模式的系統日期是 {{ sysDate }}{{ sysDate === baseDate ? '（示範資料的基準日）' : '（從基準日 ' + baseDate + ' 起算）' }}，不一定是真實的今天。</template></p>
         </div>
       </form>
       <form v-else @submit.prevent="register">
@@ -45,7 +45,7 @@
           <label style="display:flex;gap:9px;align-items:flex-start;font-weight:400"><input type="checkbox" v-model="r.consent" style="margin-top:3px" />
             <span class="small"><strong>必要</strong>｜我同意平台為了「幫我找隊友」蒐集我的修課成績、證照、作品集、得獎與技能資料。原始成績與技能分數只有我本人看得到，別人只看到技能階級與「已驗證／自述」。資料在畢業 3 個月後去識別化、6 個月後刪除；我可以隨時刪除帳號。（個人資料保護法第 19、20 條、第 11 條第 3 項；條款 {{ meta?.termsVersion }}）</span></label>
           <label style="display:flex;gap:9px;align-items:flex-start;font-weight:400;margin-top:12px"><input type="checkbox" v-model="r.aiConsent" style="margin-top:3px" />
-            <span class="small"><strong>選填</strong>｜我同意使用「AI 助理」：我輸入的訊息與我的技能檔（學制、系所、各技能的階級與可信狀態，<u>不含姓名、學號、Email 與原始成績</u>）會傳送到外部語言模型服務（Anthropic Claude API，由境外的服務商處理）；其他學生以代號表示。不同意仍可使用全部功能，AI 助理改以規則模式運作、不傳送任何資料。之後可以在個人頁隨時撤回。</span></label>
+            <span class="small"><strong>選填</strong>｜我同意使用「AI 助理」：我輸入的訊息與我的技能檔（學制、系所、各技能的階級與可信狀態，<u>不含姓名、學號、Email 與原始成績</u>）會傳送到外部語言模型服務（Anthropic Claude API，由境外的服務商處理）；其他學生以代號表示。不同意仍可使用全部功能，AI 助理改用固定流程回覆、不傳送任何資料。之後可以在個人管理中心的「帳號設定」隨時撤回。</span></label>
         </div>
         <button class="btn block" :disabled="busy">建立帳號</button>
       </form>
@@ -65,6 +65,9 @@ const r = ref({ studentNo: '', name: '', email: '', password: '', degree: 'BACHE
 const entryTouched = ref(false)
 const demos = [{ account: 'student001@example.edu', label: '企管三・江筱涵' }, { account: 'student038@example.edu', label: '外文四・張俊傑（隊長）' }, { account: 'student005@example.edu', label: '創設二・王子軒（隊長）' },
   { account: 'student008@example.edu', label: '資工博三・蕭婉婷（隊長）' }, { account: 'student004@example.edu', label: '統計三・郭昱辰' }, { account: 'admin@example.edu', label: '管理員' }]
+// 示範模式：系統日期從基準日起算（伺服器開著跨了日、或管理員快轉之後會往後走），所以顯示伺服器現在的日期，不是寫死基準日
+const baseDate = computed(() => (meta.value?.demoDate || '').replaceAll('-', '/'))
+const sysDate = computed(() => meta.value?.now ? new Date(meta.value.now).toLocaleDateString('zh-TW', { timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit' }) : baseDate.value)
 const colleges = computed(() => { const m = {}; for (const d of meta.value?.departments || []) { (m[d.collegeId] ||= { id: d.collegeId, name: d.college, depts: [] }).depts.push(d) } return Object.values(m) })
 function syncEntryYear() { if (!entryTouched.value && meta.value) r.value.entryYear = meta.value.currentAcademicYear - ((r.value.year || 1) - 1) }
 onMounted(async () => { meta.value = await store.loadMeta(); r.value.departmentId = meta.value.departments[0]?.id || 1; syncEntryYear() })

@@ -74,7 +74,7 @@ public class GrowthController {
                 UNION ALL SELECT '結案', count(*) FROM cases WHERE status = 'CLOSED'""");
     }
 
-    /** 跨系合作網絡：成案成員兩兩配對的學院組合 */
+    /** 跨系合作網絡：成案成員兩兩一組的學院組合 */
     @GetMapping("/analytics/network")
     public List<Map<String, Object>> network() {
         return db.list("""

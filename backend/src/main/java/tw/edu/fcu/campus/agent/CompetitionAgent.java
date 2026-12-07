@@ -63,26 +63,31 @@ public class CompetitionAgent {
         }
         double coverage = wsum == 0 ? 0 : msum / wsum;
         double depth = met == 0 ? 0 : dsum / met * credibility;
-        if (strengths.isEmpty() && weaknesses.isEmpty()) blocked.add("E3：你的 Skill Profile 與這個競賽的需求技能沒有交集");
+        if (strengths.isEmpty() && weaknesses.isEmpty()) blocked.add("E3：你的技能和這場比賽需要的技能沒有重疊");
         double fit = 100 * (0.75 * coverage + 0.25 * depth);
 
         // 理由（優點 → 弱項 → 缺口 → 組隊與時程）
         if (!strengths.isEmpty()) {
-            reasons.add("核心技能 " + coreTotal + " 項中 " + coreMet + " 項達標" + (strengths.size() > coreMet ? "，另有 " + (strengths.size() - coreMet) + " 項輔助技能達標" : "")
+            reasons.add("核心技能 " + coreTotal + " 項裡已具備 " + coreMet + " 項" + (strengths.size() > coreMet ? "，另外具備 " + (strengths.size() - coreMet) + " 項輔助技能" : "")
                     + "：" + join(strengths, 5));
-            if (strengths.stream().allMatch(s -> "自述".equals(s.trust()))) reasons.add("達標的技能目前都是自述，建議補上證明連結或以結案紀錄取得驗證");
+            if (strengths.stream().allMatch(s -> "自述".equals(s.trust()))) reasons.add("已具備的技能目前都是自己填的，建議補上證照、作品或修課成績當佐證");
         }
-        if (!weaknesses.isEmpty()) reasons.add("弱項（有基礎但未達需求）：" + String.join("、", weaknesses.stream().map(w -> w.name() + "（目前" + w.mine() + "，需求" + w.required() + "）").toList()));
-        if (!gaps.isEmpty()) reasons.add("能力缺口：" + String.join("、", gaps.stream().map(g -> g.name() + (g.core() ? "（核心）" : "")).toList())
-                + (c.team() ? " → 可以找互補的隊友補上" : " → 個人賽，需自行補強"));
+        if (!weaknesses.isEmpty()) reasons.add("還不夠（有基礎，但還沒到需要的階級）：" + String.join("、", weaknesses.stream().map(w -> w.name() + "（目前" + w.mine() + "，需要" + w.required() + "）").toList()));
+        if (!gaps.isEmpty()) reasons.add("還缺：" + String.join("、", gaps.stream().map(g -> g.name() + (g.core() ? "（核心）" : "")).toList())
+                + (c.team() ? " → 可以找互補的隊友補上" : " → 個人賽，要自己補"));
         if (c.teamMin() != null || c.teamMax() != null)
             reasons.add((c.team() ? "組隊 " + (c.teamMin() == null ? 1 : c.teamMin()) + "–" + (c.teamMax() == null ? "不限" : c.teamMax()) + " 人" : "個人賽")
                     + (Boolean.TRUE.equals(c.advisorRequired()) ? "，需要指導老師" : ""));
         if (daysLeft == null) reasons.add("報名日期尚未公告或未收錄，請以官方網站為準");
         else if (daysLeft >= 0) reasons.add("距報名截止還有 " + daysLeft + " 天（" + c.deadline() + "）");
-        if (credibility < 1) reasons.add("可信度係數 " + credibility + "（過去合作中被評為能力與檔案不符）");
+        // 可信度係數（由互評的相符度算出）照樣計入 depth，但不寫進理由：相符度本人也看不到（規格書第 12 節）
         return new Fit(blocked.isEmpty(), blocked, round1(fit), round3(coverage), round3(depth), coreMet, coreTotal, strengths, weaknesses, gaps, reasons, daysLeft);
     }
+
+    private static final java.util.regex.Pattern CODE = java.util.regex.Pattern.compile("^E\\d：");
+
+    /** 回傳給畫面的原因：拿掉條件代碼（E1–E3 只在伺服器內用來分類） */
+    public static List<String> plain(List<String> blockedBy) { return blockedBy.stream().map(b -> CODE.matcher(b).replaceFirst("")).toList(); }
 
     private static String join(List<SkillItem> items, int max) {
         List<String> s = items.stream().limit(max).map(SkillItem::label).toList();
@@ -102,7 +107,7 @@ public class CompetitionAgent {
 
     private Map<String, Object> item(Comp c, Fit f) {
         Map<String, Object> m = catalog.view(c);
-        m.put("fit", f.fit()); m.put("eligible", f.eligible()); m.put("blockedBy", f.blockedBy());
+        m.put("fit", f.fit()); m.put("eligible", f.eligible()); m.put("blockedBy", plain(f.blockedBy()));
         m.put("coverage", f.coverage()); m.put("depth", f.depth()); m.put("coreMet", f.coreMet()); m.put("coreTotal", f.coreTotal());
         m.put("strengths", f.strengths()); m.put("weaknesses", f.weaknesses()); m.put("gaps", f.gaps()); m.put("reasons", f.reasons());
         return m;

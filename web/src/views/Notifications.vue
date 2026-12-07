@@ -62,7 +62,7 @@
 // 通知中心：小鈴鐺進來的整頁。左邊是類別，右邊是清單；「待處理」不是通知，是現在還在等我回覆的事。
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { get, post } from '../api'
+import { get, post, serverNow } from '../api'
 import { store, fmtTime, hoursLeft } from '../store'
 import { onEvent } from '../realtime'
 import Squirrel from '../components/Squirrel.vue'
@@ -111,13 +111,13 @@ async function loadTeams() {
 async function read(n) {
   if (n.readAt) return
   busy.value = true
-  try { const r = await post(`/me/notifications/${n.id}/read`); n.readAt = new Date().toISOString(); unread.value = store.unread = r.unread }
+  try { const r = await post(`/me/notifications/${n.id}/read`); n.readAt = new Date(serverNow()).toISOString(); unread.value = store.unread = r.unread }
   catch (e) { store.notify(e.message, 'error') } finally { busy.value = false }
 }
 async function open(n) { await read(n); router.push(n.link) }
 async function readAll() {
   busy.value = true
-  try { await post('/me/notifications/read-all'); const now = new Date().toISOString(); items.value.forEach(n => { n.readAt = n.readAt || now }); unread.value = store.unread = 0 }
+  try { await post('/me/notifications/read-all'); const now = new Date(serverNow()).toISOString(); items.value.forEach(n => { n.readAt = n.readAt || now }); unread.value = store.unread = 0 }
   catch (e) { store.notify(e.message, 'error') } finally { busy.value = false }
 }
 async function respond(t, what) {

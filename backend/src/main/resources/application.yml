@@ -22,6 +22,7 @@ app:
   jwt-secret: ${APP_JWT_SECRET:campus-match-demo-secret-key-change-me-in-production-2026}
   demo-password: ${APP_DEMO_PASSWORD:demo1234}
   demo-clock: ${APP_DEMO_CLOCK:true}           # 允許 /admin/clock 快轉時間
+  demo-today: ${APP_DEMO_TODAY:2026-12-08}     # 示範模式的系統日期（示範資料的基準日）：固定在這一天，資料不會隨真實日期過期；填 real 用真實日期。正式模式不看這個設定
   allow-destructive-reset: ${APP_ALLOW_DESTRUCTIVE_RESET:false}   # 正式模式下，資料庫已有學生帳號時仍允許重建（只給可丟棄的測試資料庫用）
   allowed-origins: ${APP_ALLOWED_ORIGINS:*}    # 允許呼叫 API 與 WebSocket 的來源網域，逗號分隔；正式環境請填自己的網域
   llm:                                          # Claude API（AI 助理入口、課綱／簡章／教師專長的 AI 擷取）；沒有金鑰時全部以規則模式運作

@@ -69,7 +69,7 @@ public class NotificationService {
     }
 
     public void registerDevice(int userId, String token) {
-        db.exec("INSERT INTO device_tokens (user_id, token) VALUES (:u, :t) ON CONFLICT DO NOTHING", "u", userId, "t", token);
+        db.exec("INSERT INTO device_tokens (user_id, token, created_at) VALUES (:u, :t, :at) ON CONFLICT DO NOTHING", "u", userId, "t", token, "at", Db.ts(clock.instant()));
     }
 
     public void log(Integer actorId, String entity, Integer entityId, String action, String payloadJson) {

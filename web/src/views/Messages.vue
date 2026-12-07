@@ -102,7 +102,7 @@
 <script setup>
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { get, post } from '../api'
+import { get, post, serverNow } from '../api'
 import { store, labels, initial, grade, shortTime, clock, statusTag, hoursLeft } from '../store'
 import { onEvent } from '../realtime'
 import Ico from '../components/Ico.vue'
@@ -157,7 +157,7 @@ async function open(id) {
     conv.value = d; msgs.value = m; hasMore.value = m.length === PAGE
     toBottom(); markRead()
     if (d.kind === 'TEAM') team.value = await get('/cases/' + d.team.id)
-    else if (d.peer) peer.value = await get('/users/' + d.peer.id).catch(() => null)
+    else if (d.peer) peer.value = await get(`/users/${d.peer.id}/resume`).catch(() => null)     // 只拿技能階級；不含分數
   } catch (e) { if (currentId.value === id) { store.notify(e.status === 404 ? '找不到這個對話，可能已經離開隊伍' : e.message, 'error'); router.replace('/messages') } }
 }
 async function refresh() {
@@ -226,7 +226,7 @@ const newClientId = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().
 function send() {
   const body = draft.value.trim()
   if (!body || !conv.value || conv.value.readOnly) return
-  const temp = { id: 'tmp-' + newClientId(), kind: 'TEXT', body, senderId: store.user.id, senderName: store.user.name, createdAt: new Date().toISOString(), state: 'sending' }
+  const temp = { id: 'tmp-' + newClientId(), kind: 'TEXT', body, senderId: store.user.id, senderName: store.user.name, createdAt: new Date(serverNow()).toISOString(), state: 'sending' }
   temp.clientId = temp.id.slice(4)
   msgs.value = [...msgs.value, temp]; draft.value = ''; toBottom()
   deliver(temp, conv.value.id)

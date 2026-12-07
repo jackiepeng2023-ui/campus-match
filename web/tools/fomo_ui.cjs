@@ -13,7 +13,8 @@ const SCALE = Number(process.env.SHOT_SCALE || 1);
 fs.mkdirSync(OUT, { recursive: true });
 const errors = [], passed = [];
 const BAD = [/undefined/, /\bNaN\b/, /\[object Object\]/, /Invalid Date/, /\b20\d\d,\d{1,2},\d{1,2}\b/, /\bnull\b/];
-const JARGON = /閘門|契合度|Agent|Skill Profile|權重/;                    // 規格書「友善」第 4 點：學生端不出現這些詞
+const JARGON = /閘門|契合度|媒合分數|(?<![A-Za-z])Agent(?![A-Za-z])|Skill Profile|權重|規則模式/;      // 規格書「友善」第 4 點：學生端不出現這些詞（比賽名稱裡的 Agentic 不算）
+const DECIMAL = /\d\.\d/;                                                    // 「友善」第 4 點：學生端不出現小數分數（用在 AI 助理的回覆與卡片）
 const ok = (name, cond, detail = '') => { if (!cond) { console.log(`FAIL ${name} ${detail}`); process.exitCode = 1; throw new Error(name); } passed.push(name); console.log(`  ✓ ${name}${detail ? '　' + detail : ''}`); };
 const account = (id) => `student${String(id).padStart(3, '0')}@example.edu`;
 
@@ -188,6 +189,8 @@ async function api(method, path, token, body) {
 
   console.log('\n=== 被邀請的同學：通知中心、洽談、即時訊息、接受');
   const B = await open(account(inviteeId));
+  await B.waitForSelector('a.round.bell .badge', { timeout: 8000 }).catch(() => {});                    // 紅點在登入後才載入：等它出現再檢查（沒出現就由下一行報失敗）
+  await B.waitForSelector('.mainnav a:has-text("訊息") .badge', { timeout: 8000 }).catch(() => {});
   ok('被邀請的同學看到通知與訊息的紅點', await B.locator('a.round.bell .badge').count() === 1 && await B.locator('.mainnav a:has-text("訊息") .badge').count() === 1);
   await B.click('a.round.bell'); await B.waitForSelector('.hub-main .nitem');
   ok('鈴鐺進通知中心整頁，左邊是類別', B.url().endsWith('#/notifications') && await B.locator('.hub-side button').count() === 6);
@@ -332,6 +335,31 @@ async function api(method, path, token, body) {
   await A.click('.ai-pop-tabs button:has-text("紀錄")'); await A.click('.hist-open');
   await A.waitForSelector('.ai-pop .answer');
   ok('點紀錄裡的一則，回到對話分頁接著看', (await A.locator('.ai-pop-tabs button.on').innerText()) === '對話' && await A.locator('.ai-pop .bubble').first().isVisible());
+  const said = await A.locator('.ai-pop .card:has(.answer)').last().innerText();
+  ok('老師卡片依優先順序排列，不顯示分數', said.includes('越前面越優先') && said.includes('要先確認') && !JARGON.test(said) && !DECIMAL.test(said) && await A.locator('.ai-pop .fit').count() === 0);
+  await A.click('.ai-pop-head button:has-text("新對話")'); await A.waitForSelector('.ai-pop .suggest');
+
+  // 一句話做完整件事：整理技能 → 找比賽 → 找隊友 → 找老師 → 擬開隊草稿。回覆、步驟、卡片都用白話，沒有分數
+  await A.click('.ai-pop .suggest button:has-text("我想參加比賽")'); await A.waitForSelector('.ai-pop .answer', { timeout: 30000 });
+  await A.waitForFunction(() => !document.querySelector('.ai-pop .spin'), null, { timeout: 30000 });
+  const reply = A.locator('.ai-pop .card:has(.answer)').last();
+  const answer = await reply.locator('.answer').innerText();
+  ok('回覆分成五段', ['【我的技能】', '【推薦的比賽】', '【互補的隊友】', '【指導老師】', '【要你確認的動作】'].every(h => answer.includes(h)), answer.split('\n')[1].slice(0, 40));
+  ok('五張卡片：技能、比賽、隊友、老師、開隊草稿', await reply.locator('.acard').count() === 5 && (await reply.locator('.acard h4 .pill').allInnerTexts()).slice(0, 4).join('、') === '整理技能、找比賽、找隊友、找老師');
+  const whole = await reply.innerText();
+  ok('回覆與卡片沒有分數（小數）與系統內部用語', !JARGON.test(whole) && !DECIMAL.test(whole) && !/tokens|\bms\b|白名單|執行軌跡|輸出檢核/.test(whole) && await reply.locator('.fit').count() === 0,
+    (whole.match(JARGON) || whole.match(DECIMAL) || whole.match(/tokens|\bms\b|白名單|執行軌跡|輸出檢核/) || [''])[0]);
+  ok('比賽卡片講已具備與還缺的技能，隊友卡片講補上哪些技能', whole.includes('已具備') && whole.includes('越前面越適合你') && whole.includes('越前面越推薦') && whole.includes('每週可投入'));
+  ok('做完之後步驟收起來，只留一行', await reply.locator('.trace .st').count() === 0 && (await reply.locator('.trace').innerText()).includes('我做了 5 個步驟')
+    && await reply.locator('.steps-toggle').getAttribute('aria-expanded') === 'false');
+  await reply.locator('.steps-toggle').click();
+  const steps = await reply.locator('.trace .st').allInnerTexts();
+  ok('按「看步驟」列出每一步做了什麼，沒有程式名稱與毫秒', steps.length === 5 && await reply.locator('.trace code').count() === 0 && !/_|\bms\b|\{/.test(steps.join(' '))
+    && steps[0].includes('整理技能') && steps[4].includes('擬開隊草稿'), steps[1].replace(/\s+/g, ' ').slice(0, 50));
+  await shot(A, 'AI助理-一句話規劃', false);
+  await reply.locator('.steps-toggle').click();
+  ok('再按一次收起來', await reply.locator('.trace .st').count() === 0);
+  ok('開隊只是草稿，要按確認才會做', (await reply.locator('.acard.confirm').innerText()).includes('等你確認') && await reply.locator('.acard.confirm button:has-text("確認，開隊")').count() === 1);
   await A.click('.ai-pop-head button:has-text("新對話")'); await A.waitForSelector('.ai-pop .suggest');
   await nav(A, '找隊友'); await A.waitForSelector('.tcard');
   ok('換頁之後浮動視窗還開著', await A.locator('.ai-pop').isVisible());
@@ -383,12 +411,18 @@ async function api(method, path, token, body) {
   await shot(P, '手機-個人管理中心', true);
   await P.click('.round.ai'); await P.waitForSelector('text=說出你的目標');
   ok('手機版的 AI 助理是整頁', P.url().endsWith('#/assistant'));
+  await P.click('.suggest button:has-text("推薦我可以參加的比賽")'); await P.waitForSelector('.answer', { timeout: 30000 });
+  await P.waitForFunction(() => !document.querySelector('.spin'), null, { timeout: 30000 });
+  const ptext = await P.locator('.card:has(.answer)').last().innerText();
+  ok('手機版的回覆與比賽卡片同樣沒有分數與內部用語', ptext.includes('【推薦的比賽】') && !JARGON.test(ptext) && !DECIMAL.test(ptext) && await P.locator('.fit').count() === 0);
+  await shot(P, '手機-AI助理', true);
   ok('手機版每一頁都沒有水平捲動', !errors.some(e => e.includes('水平捲動')));
 
   console.log('\n=== 比賽結束後的互評（快轉時鐘）');
   const tokA = await A.evaluate(() => localStorage.getItem('token'));
   const team = await api('GET', '/cases/' + teamId, tokA);
-  const days = Math.ceil((new Date(team.endDate) - Date.now()) / 864e5) + 9;                              // 比賽結束後 7 天自動結束
+  const sysNow = Date.parse((await api('GET', '/admin/clock', admin)).now);                              // 伺服器的系統時間：示範模式的日期是固定的，不一定是今天
+  const days = Math.ceil((new Date(team.endDate) - sysNow) / 864e5) + 9;                                  // 比賽結束後 7 天自動結束
   await api('POST', '/admin/clock', admin, { hours: days * 24 });
   ok('比賽結束後隊伍自動結束', (await api('GET', '/cases/' + teamId, tokA)).status === 'CLOSED', `快轉 ${days} 天`);
   await B.goto(BASE + '/#/notifications'); await B.waitForSelector('.hub-main');

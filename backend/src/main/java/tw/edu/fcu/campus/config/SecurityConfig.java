@@ -47,6 +47,7 @@ public class SecurityConfig {
         c.setAllowedOriginPatterns(Arrays.stream(allowedOrigins.split(",")).map(String::trim).filter(x -> !x.isEmpty()).toList());
         c.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS"));
         c.setAllowedHeaders(List.of("*"));
+        c.setExposedHeaders(List.of("X-Server-Time", "Content-Disposition"));      // 網頁放在別的網域時，也讀得到伺服器時間與下載檔名
         UrlBasedCorsConfigurationSource s = new UrlBasedCorsConfigurationSource();
         s.registerCorsConfiguration("/**", c);
         return s;

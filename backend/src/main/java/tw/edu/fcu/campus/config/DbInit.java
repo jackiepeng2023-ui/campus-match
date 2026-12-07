@@ -13,7 +13,9 @@ import tw.edu.fcu.campus.profile.SkillProfileService;
 
 import javax.sql.DataSource;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 
 /**
  * 資料初始化。以 InitializingBean 執行，確保在 Tomcat 開放連線之前完成（避免啟動瞬間登入失敗）。
@@ -38,16 +40,17 @@ public class DbInit implements InitializingBean {
     private final DataSource dataSource;
     private final PasswordEncoder encoder;
     private final SkillProfileService profile;
+    private final DemoClock clock;
     private final boolean resetOnStart, demoClock, allowDestructiveReset;
     private final String seedMode, demoPassword, adminEmail, adminPassword, adminName, jwtSecret;
 
-    public DbInit(Db db, DataSource dataSource, PasswordEncoder encoder, SkillProfileService profile,
+    public DbInit(Db db, DataSource dataSource, PasswordEncoder encoder, SkillProfileService profile, DemoClock clock,
                   @Value("${app.reset-on-start}") boolean resetOnStart, @Value("${app.seed-mode}") String seedMode,
                   @Value("${app.demo-password}") String demoPassword, @Value("${app.admin-email}") String adminEmail,
                   @Value("${app.admin-password}") String adminPassword, @Value("${app.admin-name}") String adminName,
                   @Value("${app.demo-clock}") boolean demoClock, @Value("${app.jwt-secret}") String jwtSecret,
                   @Value("${app.allow-destructive-reset}") boolean allowDestructiveReset) {
-        this.db = db; this.dataSource = dataSource; this.encoder = encoder; this.profile = profile; this.resetOnStart = resetOnStart; this.seedMode = seedMode; this.demoPassword = demoPassword;
+        this.db = db; this.dataSource = dataSource; this.encoder = encoder; this.profile = profile; this.clock = clock; this.resetOnStart = resetOnStart; this.seedMode = seedMode; this.demoPassword = demoPassword;
         this.adminEmail = adminEmail; this.adminPassword = adminPassword; this.adminName = adminName;
         this.demoClock = demoClock; this.jwtSecret = jwtSecret; this.allowDestructiveReset = allowDestructiveReset;
     }
@@ -106,8 +109,9 @@ public class DbInit implements InitializingBean {
         migrate();
         if (isDemo()) {
             // 3.1 的示範資料：比賽隊伍（對應到競賽清單）、隊伍群組的訊息、一筆等待回覆的邀請；要在遷移之後才有這些資料表與欄位
-            db.jdbc.getJdbcOperations().execute(read("db/data-3.1.sql"));
-            log.info("3.1 示範資料：{} 支比賽隊伍招募中", db.count("SELECT count(*) FROM cases WHERE status = 'OPEN' AND competition_id IS NOT NULL"));
+            db.jdbc.getJdbcOperations().execute(atClock(read("db/data-3.1.sql")));
+            clampToClock();
+            log.info("3.1 示範資料：{} 支比賽隊伍招募中（系統日期 {}）", db.count("SELECT count(*) FROM cases WHERE status = 'OPEN' AND competition_id IS NOT NULL"), LocalDate.now(clock));
         }
         ensureAdmin();
         ready = true;
@@ -147,6 +151,31 @@ public class DbInit implements InitializingBean {
     private boolean tablesExist() {
         return db.count("SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'courses'") > 0;
     }
+
+    /**
+     * 示範資料的「現在」跟著系統時鐘：示範模式的日期是固定的（DemoClock），種子腳本裡的 now()、current_date 是資料庫的真實時間，
+     * 直接執行會把隊伍開在「未來」。執行前換成系統時鐘當下的時間。
+     */
+    String atClock(String sql) {
+        var now = clock.instant().atZone(clock.getZone()).truncatedTo(ChronoUnit.SECONDS);
+        String ts = "TIMESTAMPTZ '" + now.toOffsetDateTime() + "'", day = "DATE '" + now.toLocalDate() + "'";
+        return sql.replaceAll("(?i)\\bnow\\(\\)", ts).replaceAll("(?i)\\bcurrent_date\\b", day);
+    }
+
+    /** 建立時間這類欄位有些由資料庫填真實時間（欄位預設值、遷移腳本補資料）；系統日期比真實日期早的時候，把超前的時間拉回系統時鐘的現在 */
+    private void clampToClock() {
+        if (!clock.instant().isBefore(Instant.now())) return;
+        var t = Db.ts(clock.instant());
+        int n = 0;
+        for (String[] c : STAMPS) n += db.exec("UPDATE " + c[0] + " SET " + c[1] + " = :t WHERE " + c[1] + " > :t", "t", t);
+        log.info("示範模式：{} 筆由資料庫填的時間調回系統時鐘", n);
+    }
+
+    /** 只記「什麼時候建立或更新」的欄位；不含截止日、到期日這些本來就在未來的時間 */
+    private static final String[][] STAMPS = {
+            {"users", "created_at"}, {"user_skills", "updated_at"}, {"skill_level_history", "changed_at"}, {"user_credentials", "created_at"},
+            {"consents", "agreed_at"}, {"competitions", "created_at"}, {"cases", "created_at"}, {"engagements", "created_at"}, {"case_members", "joined_at"},
+            {"conversations", "created_at"}, {"conversations", "last_message_at"}, {"conversation_members", "joined_at"}, {"messages", "created_at"}};
 
     private static String read(String path) throws Exception {
         return new String(new ClassPathResource(path).getInputStream().readAllBytes(), StandardCharsets.UTF_8);

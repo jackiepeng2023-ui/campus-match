@@ -57,10 +57,10 @@ public class UserService {
         LocalDate grad;
         try { grad = LocalDate.parse(in.expectedGraduation()); } catch (Exception e) { throw ApiException.badRequest("預計畢業日格式須為 YYYY-MM-DD"); }
         int id = db.insertReturningId("""
-                INSERT INTO users (student_no, name, email, password_hash, degree, year, department_id, entry_year, expected_graduation)
-                VALUES (:s, :n, :e, :p, :d, :y, :dep, :ey, :g) RETURNING id""",
+                INSERT INTO users (student_no, name, email, password_hash, degree, year, department_id, entry_year, expected_graduation, created_at)
+                VALUES (:s, :n, :e, :p, :d, :y, :dep, :ey, :g, :t) RETURNING id""",
                 "s", in.studentNo().trim(), "n", in.name().trim(), "e", in.email().trim().toLowerCase(), "p", encoder.encode(in.password()),
-                "d", in.degree(), "y", in.year(), "dep", in.departmentId(), "ey", entryYear, "g", grad);
+                "d", in.degree(), "y", in.year(), "dep", in.departmentId(), "ey", entryYear, "g", grad, "t", Db.ts(clock.instant()));
         LocalDate today = LocalDate.now(clock);
         db.exec("INSERT INTO user_availability VALUES (:u, :h, :f, :t)", "u", id, "h", in.hoursPerWeek() == null ? 8 : in.hoursPerWeek(), "f", today, "t", today.plusMonths(6));
         db.exec("INSERT INTO consents (user_id, purpose, terms_version, agreed_at) VALUES (:u, 'MATCHING', :v, :t), (:u, 'RETENTION', :v, :t)", "u", id, "v", TERMS_VERSION, "t", Db.ts(clock.instant()));
@@ -130,14 +130,28 @@ public class UserService {
                 FROM user_awards a JOIN award_matrix am ON am.rank = a.rank AND am.level = a.level WHERE a.user_id = :u ORDER BY a.award_date DESC""", "u", uid);
     }
 
-    /** 公開檔案：只有技能階級與「自述／已驗證」，沒有分數與成績（D16） */
-    public Map<String, Object> publicProfile(int uid) {
+    /**
+     * 公開檔案（iOS 2.0 在用的舊 API；網頁改用 /users/{id}/resume）：只有技能階級與「自述／已驗證」，沒有分數與成績（D16）。
+     * 看別人的時候（規格書第 12 節）：評價平均、相符度、互評分數不回傳；可信度係數由相符度算出，固定回中性值 1.0；
+     * 得獎只在本人打開「公開名稱」之後列出，而且不含分數與證明連結。欄位都留著，因為 iOS 2.0 的模型把它們當成必填。
+     */
+    public Map<String, Object> publicProfile(int uid, int viewerId) {
         var b = basic(uid);
+        boolean mine = uid == viewerId;
         Map<String, Object> m = new LinkedHashMap<>();
         for (String k : List.of("id", "name", "degree", "year", "department", "college")) m.put(k, b.get(k));
         m.put("skills", profile.publicSkills(uid));
-        m.put("awards", awards(uid));
-        m.put("stats", stats.of(uid).toMap());
+        Map<String, Object> st = stats.of(uid).toMap();
+        List<Map<String, Object>> aw = awards(uid);
+        if (!mine) {
+            st.put("avgRating", null); st.put("avgMatch", null); st.put("peerScore", null);
+            st.put("credibility", 1.0); st.put("awardScore", 0.0);
+            boolean show = Boolean.TRUE.equals(db.scalar(Boolean.class, "SELECT show_records FROM users WHERE id = :u AND deidentified_at IS NULL", "u", uid));
+            if (!show) aw = List.of();
+            else for (var a : aw) { a.put("score", 0); a.put("proofUrl", null); }
+        }
+        m.put("awards", aw);
+        m.put("stats", st);
         m.put("availability", db.one("SELECT hours_per_week \"hoursPerWeek\", available_from \"availableFrom\", available_to \"availableTo\" FROM user_availability WHERE user_id = :u", "u", uid));
         return m;
     }

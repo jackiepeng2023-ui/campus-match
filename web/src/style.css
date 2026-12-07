@@ -233,9 +233,9 @@ pre.prompt { white-space: pre-wrap; background: var(--bg); border-radius: 12px; 
 .chat .bubble { max-width: 78%; margin-left: auto; background: var(--peach); color: var(--ink); border-radius: 16px 16px 4px 16px; padding: 10px 14px; white-space: pre-wrap; }
 .answer { white-space: pre-wrap; line-height: 1.7; }
 .trace { background: var(--bg); border-radius: 12px; padding: 10px 12px; font-size: 13px; }
-.trace .st { display: grid; grid-template-columns: 22px 92px 1fr auto; gap: 8px; align-items: baseline; padding: 4px 0; }
+.trace .st { display: grid; grid-template-columns: 22px 92px 1fr; gap: 8px; align-items: baseline; padding: 4px 0; }
+.trace .steps-toggle { margin: -8px -8px -8px 0; }                              /* 按鈕本身 44px 高；用負邊界讓收起來的步驟列不會因此變高太多 */
 .trace .st + .st { border-top: 1px dashed var(--line); }
-.trace code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--muted); word-break: break-all; }
 .spin { display: inline-block; width: 12px; height: 12px; border: 2px solid var(--line); border-top-color: var(--orange); border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -1px; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .acard { border: 1.5px solid var(--line); border-radius: 14px; padding: 14px; background: #fff; } .acard + .acard { margin-top: 10px; }
@@ -381,7 +381,7 @@ button.fab { cursor: pointer; font-family: inherit; }
 .ai-pop .chat > .stack:not(.chat-side) > form.card { margin-top: auto; bottom: 0 !important; padding: 10px !important; }
 .ai-pop .card { padding: 16px; box-shadow: 3px 4px 0 var(--yellow); } .ai-pop .chat .bubble { max-width: 90%; }
 .ai-pop h2 { font-size: 18px; } .ai-pop .with-art.intro .sq-frame { width: 56px !important; height: 56px !important; }
-.ai-pop .trace .st { grid-template-columns: 18px 1fr; } .ai-pop .trace .st > :nth-child(n+3) { grid-column: 2; }
+.ai-pop .trace .st { grid-template-columns: 18px 1fr; } .ai-pop .trace .st > :nth-child(n+3) { grid-column: 2; } .ai-pop .trace .st .pill { justify-self: start; }
 @media (max-width: 1180px) { .tiles4 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 940px) { .tiles4, .tiles3 { grid-template-columns: repeat(2, minmax(0, 1fr)); } .mainnav a { padding: 14px 10px; }
   .hub { grid-template-columns: 1fr; } .hub-side { position: static; display: flex; flex-wrap: wrap; gap: 5px; } .hub-side button, .hub-side a { width: auto; margin: 0; } }

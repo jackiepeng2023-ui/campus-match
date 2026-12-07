@@ -154,7 +154,10 @@ public class AdminController {
     }
 
     @GetMapping("/clock")
-    public Map<String, Object> clock() { return Map.of("now", clock.instant().toString(), "offsetHours", clock.offset().toHours(), "enabled", demoClock); }
+    public Map<String, Object> clock() {
+        return Map.of("now", clock.instant().toString(), "offsetHours", clock.offset().toHours(), "enabled", demoClock,
+                "demoDate", clock.pinnedDate() == null ? "" : clock.pinnedDate().toString());      // 示範基準日；空字串表示用真實日期
+    }
 
     public record ClockIn(Integer hours) {}
 

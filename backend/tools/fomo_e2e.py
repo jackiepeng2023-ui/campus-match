@@ -9,7 +9,7 @@ Fomo鬆 3.1 主線端到端測試：選比賽 → 開隊 → 推薦／找隊 →
 測試開始與結束都會重置示範資料（POST /admin/reset），只能對 Demo 模式的環境執行。
 只用 Python 標準函式庫；WebSocket 用戶端是下面那個小類別（RFC 6455 的文字訊框）。
 """
-import base64, datetime, json, os, queue, socket, struct, sys, threading, time, urllib.error, urllib.parse, urllib.request
+import base64, datetime, json, os, queue, re, socket, struct, sys, threading, time, urllib.error, urllib.parse, urllib.request
 
 ROOT = sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8080"
 BASE = ROOT + "/api/v1"
@@ -217,6 +217,53 @@ res, mine = call("GET", f"/users/{tx['userId']}/resume", None, A, 200)[1], call(
 ok("沒有打開公開時，別人看不到證照與得獎的名稱；清空的欄位回到未填", res["credentials"] == [] and res["awards"] == [] and res["showRecords"] is False and res["intro"] is None
    and res["prefTeam"] is None and res["timeSlots"] == [] and mine["isMe"] is True)
 ok("重新開放後回到名單", any(x["userId"] == tx["userId"] for x in call("GET", f"/people?caseId={T}&size=50", None, A, 200)[1]["items"]))
+# 舊的個人資料 API（iOS 2.0 在用）：找一位有得獎、也有舊制互評的示範學生，從別人與本人兩邊各看一次
+old = None
+for n in range(2, 51):
+    tok = login(n); mine = call("GET", "/me", None, tok, 200)[1]
+    if mine["awards"] and mine["stats"]["avgMatch"] is not None: old = (tok, mine); break
+ok("示範資料裡有同時有得獎與互評的學生", old is not None)
+OT, om = old
+theirs, own = call("GET", f"/users/{om['id']}", None, A, 200)[1], call("GET", f"/users/{om['id']}", None, OT, 200)[1]
+ok("舊的個人資料 API：別人拿不到評價平均、相符度、互評分數；可信度係數固定回 1.0", theirs["stats"]["avgRating"] is None and theirs["stats"]["avgMatch"] is None
+   and theirs["stats"]["peerScore"] is None and theirs["stats"]["credibility"] == 1.0 and theirs["stats"]["awardScore"] == 0, f"{om['name']}：本人的可信度係數 {own['stats']['credibility']}")
+ok("沒有打開公開時，舊 API 也不列別人的得獎；欄位都還在（iOS 2.0 的模型需要）", theirs["awards"] == []
+   and set(theirs["stats"]) >= {"avgRating", "avgMatch", "reviewCount", "awardScore", "responseRate", "responded", "missed", "credibility", "closedCases", "activeCases"})
+ok("本人用同一支 API 看得到自己的數字與得獎", own["stats"]["avgMatch"] == om["stats"]["avgMatch"] and own["stats"]["credibility"] == om["stats"]["credibility"]
+   and len(own["awards"]) == len(om["awards"]) and own["awards"][0]["score"] > 0)
+call("PUT", "/me/profile", {"showRecords": True}, OT, 200)
+theirs = call("GET", f"/users/{om['id']}", None, A, 200)[1]
+ok("打開公開之後，舊 API 列出得獎名稱，但沒有分數與證明連結", len(theirs["awards"]) == len(om["awards"]) and all(a["score"] == 0 and a["proofUrl"] is None and a["competition"] for a in theirs["awards"])
+   and theirs["stats"]["avgMatch"] is None, theirs["awards"][0]["competition"])
+call("PUT", "/me/profile", {"showRecords": False}, OT, 200)
+# 給學生看的說法（規格書第 11、12 節）：比賽頁的提醒不帶條件代碼；AI 助理的回覆、每一步的摘要與卡片沒有分數，也沒有系統內部用語
+warn = None
+for n in range(2, 21):
+    tok = login(n)
+    for c in call("GET", "/competitions?status=open", None, tok, 200)[1]:
+        d = call("GET", f"/competitions/{c['id']}", None, tok, 200)[1]
+        if d.get("eligible") is False: warn = d; break
+    if warn: break
+ok("比賽頁的提醒是白話：沒有條件代碼，也沒有系統內部的名詞", warn is not None and warn["blockedBy"] and not any(re.search(r"^[A-Z]\d：|Skill Profile|閘門", b) for b in warn["blockedBy"])
+   and not any("可信度" in r for r in warn["reasons"]), f"{warn['shortName']}：{warn['blockedBy'][0]}" if warn else "示範資料裡沒有不能報名的比賽")
+r = call("POST", "/assistant/messages", {"sessionId": None, "text": "我想參加比賽，幫我規劃"}, A, 200)[1]
+for _ in range(300):
+    time.sleep(0.2)
+    ai = call("GET", f"/assistant/messages/{r['assistantMessageId']}", None, A, 200)[1]
+    if ai["status"] != "RUNNING": break
+def score_keys(v, path=""):
+    """卡片裡的分數欄位：breakdown、trace 一律不該有；其餘名稱要值是數字才算（隊友卡片的 coverage 是「哪些技能有人會」的清單，不是分數）"""
+    num = lambda y: isinstance(y, (int, float)) and not isinstance(y, bool)
+    if isinstance(v, dict): return [f"{path}.{k}" for k, y in v.items() if k in ("breakdown", "trace") or (k in ("fit", "score", "coverage", "depth", "confidence", "activeCases", "platformTeams") and num(y))] \
+        + [x for k, y in v.items() for x in score_keys(y, f"{path}.{k}")]
+    if isinstance(v, list): return [x for i, y in enumerate(v) for x in score_keys(y, f"{path}[{i}]")]
+    return []
+ok("AI 助理一句話做完五步；卡片沒有分數、分項與計算過程", ai["status"] == "DONE" and [c["type"] for c in ai["cards"]] == ["profile", "competitions", "teammates", "teachers", "action"]
+   and not score_keys(ai["cards"]) and ai["cards"][1]["recommended"][0]["rated"] is True, "、".join(score_keys(ai["cards"])[:4]) or "、".join(x["summary"].split("（")[0] for x in ai["steps"][:3]))
+said = "\n".join([ai["content"], ai.get("notice") or ""] + [x["summary"] for x in ai["steps"]])
+bad = re.search(r"\d\.\d|契合度|媒合分數|(?<![A-Za-z])Agent(?![A-Za-z])|Skill Profile|閘門|權重|規則模式|API", said)
+ok("AI 助理的回覆與每一步的摘要用白話：沒有小數，也沒有系統內部用語", not bad and "【推薦的比賽】" in ai["content"] and len(ai["steps"]) == 5, bad.group() if bad else ai["steps"][1]["summary"])
+ok("開隊只是草稿：要本人按確認才會做", ai["cards"][4]["status"] == "PENDING" and "按「確認」" in ai["content"])
 s, out = call("GET", f"/people?caseId={T}", None, X); ok("不是隊長不能用別人的隊伍排序", s == 403, out["message"])
 s, out = call("GET", "/people", None, admin); ok("管理員帳號不能用找同學", s == 403, out["message"])
 nt = call("GET", "/people?size=50", None, X, 200)[1]
