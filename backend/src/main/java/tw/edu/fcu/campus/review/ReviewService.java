@@ -37,7 +37,7 @@ public class ReviewService {
 
     @Transactional
     public Map<String, Object> requestClose(int caseId, int uid, CloseIn in) {
-        var c = db.required("SELECT id, owner_id, status, title FROM cases WHERE id = :id FOR UPDATE", "找不到案件", "id", caseId);
+        var c = db.required("SELECT id, owner_id, status, title FROM cases WHERE id = :id FOR NO KEY UPDATE", "找不到案件", "id", caseId);
         if (Db.i(c.get("owner_id")) != uid) throw ApiException.forbidden("只有發案方可以提出結案");
         if (!Set.of("FORMED", "IN_PROGRESS").contains((String) c.get("status"))) throw ApiException.conflict("INVALID_STATE", "成案後才能結案");
         if (!Set.of("COMPLETED", "INCOMPLETE").contains(in.result())) throw ApiException.badRequest("result 須為 COMPLETED（完成）或 INCOMPLETE（未完成）");
@@ -223,7 +223,7 @@ public class ReviewService {
         // 3.1：比賽結束後自動結束隊伍（取代 2.0 的結案投票）。已標記報名的算完成；成隊但沒有標記報名的算未完成。
         var rows = db.list("""
                 SELECT id, competition_id, registered_at FROM cases
-                WHERE status IN ('FORMED','IN_PROGRESS') AND end_date + cast(:d AS int) <= cast(:today AS date) ORDER BY id FOR UPDATE""", "d", days, "today", today);
+                WHERE status IN ('FORMED','IN_PROGRESS') AND end_date + cast(:d AS int) <= cast(:today AS date) ORDER BY id FOR NO KEY UPDATE""", "d", days, "today", today);
         for (var r : rows) {
             int caseId = Db.i(r.get("id"));
             Instant now = clock.instant();

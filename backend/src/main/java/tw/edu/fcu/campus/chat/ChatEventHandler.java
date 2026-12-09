@@ -21,6 +21,8 @@ public class ChatEventHandler {
     public ChatEventHandler(ChatService chat) { this.chat = chat; }
 
     private static String what(String direction) { return "INVITE".equals(direction) ? "邀請" : "申請"; }
+    /** 要加入隊伍的那個人，在申請與邀請裡的稱呼（系統訊息兩邊都看得到，不能寫「對方」） */
+    private static String who(String direction) { return "INVITE".equals(direction) ? "受邀的同學" : "申請人"; }
 
     @EventListener @Transactional
     public void on(TeamOpened e) {
@@ -63,9 +65,12 @@ public class ChatEventHandler {
             chat.system(talk, switch (e.reason()) {
                 case "DECLINED" -> "這筆" + w + "已婉拒。";
                 case "WITHDRAWN" -> "這筆" + w + "已取消。";
-                case "EXPIRED" -> "超過回覆期限，這筆" + w + "已失效。";
-                case "FULL" -> "隊伍已經成隊，不再收人，這筆" + w + "已結束。";
-                default -> "隊伍已停止招募，這筆" + w + "已結束。";
+                case "EXPIRED" -> "回覆截止時間已到，這筆" + w + "自動結束。";
+                case "FULL" -> "名額已滿，這筆" + w + "自動結束。";
+                case "FORMED" -> "隊伍已經成隊，不再收人，這筆" + w + "自動結束。";
+                case "JOINED_OTHER" -> who(e.direction()) + "已加入其他隊伍，這筆" + w + "自動結束。";
+                case "HOURS_FULL" -> who(e.direction()) + "的每週時數已排滿，這筆" + w + "自動結束。";
+                default -> "隊伍已停止招募，這筆" + w + "自動結束。";
             }, e.actorId());
             chat.close(talk);
             chat.push(List.of(e.joinerId(), e.ownerId()), "type", "conversation.updated", "conversationId", talk, "readOnly", true);
@@ -82,6 +87,14 @@ public class ChatEventHandler {
         chat.system(team, e.byDeadline() ? "報名截止，隊伍以目前的名單成隊。"
                 : e.early() ? "隊長確認成隊，不再收新的申請。" + next : "人到齊，成隊了。" + next, e.actorId());
         chat.push(chat.members(team), "type", "team.updated", "caseId", e.caseId(), "conversationId", team, "status", "FORMED");
+    }
+
+    @EventListener @Transactional
+    public void on(RecruitAdjusted e) {
+        Integer team = chat.teamOf(e.caseId());
+        if (team == null) return;
+        chat.system(team, e.note(), e.actorId());
+        chat.push(chat.members(team), "type", "team.updated", "caseId", e.caseId(), "conversationId", team, "status", e.status());
     }
 
     @EventListener @Transactional

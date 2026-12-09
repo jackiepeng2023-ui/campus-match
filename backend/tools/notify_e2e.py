@@ -32,6 +32,9 @@ def http(url, method="GET", body=None, token=None):
 
 
 def call(method, path, body=None, token=None, expect=None):
+    # 開隊要先按「人數確認」（待改進事項 題 5）：測試裡的開隊都當成隊長確認過了
+    if method == "POST" and path == "/cases" and isinstance(body, dict) and "need" in body and "sizeConfirmed" not in body:
+        body = dict(body, sizeConfirmed=True)
     status, out = http(BASE + path, method, body, token)
     if expect is not None and status != expect:
         print(f"FAIL {method} {path} → {status}（預期 {expect}）: {out}"); sys.exit(1)

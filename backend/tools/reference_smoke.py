@@ -76,9 +76,13 @@ if act:
     ok("確認後建立案件", done["status"]=="DONE" and done["result"]["caseId"], str(done["result"].get("invited")))
 # ---- 3.1 主線：正式模式從空的資料庫開始也走得通（開隊 → 隊伍牆 → 申請 → 洽談 → 接受 → 隊伍群組） ----
 mine={t["competition"]["id"] for t in call("GET","/cases/wall?mine=true",None,TA,200)[1]}
-comp=[c for c in call("GET","/competitions?status=open",None,TB,200)[1] if c["id"] not in mine and (c.get("teamMax") or 9)>1][0]
-team=call("POST","/cases",{"competitionId":comp["id"],"title":"冒煙測試隊","need":1,"intro":"","skills":[{"skillId":meA["skills"][0]["skillId"],"required":False}]},TB,200)[1]
-ok("3.1 開隊：直接招募中，截止日由比賽帶入", team["status"]=="OPEN" and team["competitionId"]==comp["id"], f'{comp.get("shortName") or comp["name"]}，剩 {team["daysLeft"]} 天')
+# 開隊要先對照官方公告按「人數確認」（待改進事項 題 5）：挑一場比賽資料有每隊人數、兩個人就能成隊的
+comp=[c for c in call("GET","/competitions?status=open",None,TB,200)[1] if c["id"] not in mine and c.get("teamMin") and (c.get("teamMax") or 0)>1 and c["teamMin"]<=2][0]
+new_team={"competitionId":comp["id"],"title":"冒煙測試隊","need":1,"intro":"","skills":[{"skillId":meA["skills"][0]["skillId"],"required":False}]}
+s,r=call("POST","/cases",new_team,TB); ok("3.1 開隊：沒有按「人數確認」不能開隊", s==400 and "人數確認" in r["message"], r["message"])
+team=call("POST","/cases",dict(new_team,sizeConfirmed=True),TB,200)[1]
+ok("3.1 開隊：直接招募中，截止日由比賽帶入，記下每隊人數與每週時數", team["status"]=="OPEN" and team["competitionId"]==comp["id"] and team["sizeConfirmedAt"] and team["sizeMin"]==comp["teamMin"] and team["hoursPerWeek"]==4,
+   f'{comp.get("shortName") or comp["name"]}，剩 {team["daysLeft"]} 天，每隊 {team["sizeMin"]}–{team["sizeMax"]} 人，每週 {team["hoursPerWeek"]} 小時')
 card=[t for t in call("GET",f'/cases/wall?competitionId={comp["id"]}',None,TA,200)[1] if t["id"]==team["id"]][0]
 ok("3.1 隊伍牆與適合我", card["fit"] and card["fit"]["passed"], "、".join(card["fit"]["tags"]))
 e=call("POST",f'/roles/{card["fit"]["roleId"]}/engagements',{"direction":"APPLY","message":"冒煙測試：想加入"},TA,200)[1]

@@ -38,7 +38,7 @@
           <div v-else class="nlist">
             <div v-for="e in engagements" :key="e.id" class="nitem" :class="{ unread: e.status === 'PENDING' }">
               <div class="body">
-                <h3>{{ e.caseTitle }} <span class="tag" :class="e.status === 'PENDING' ? 'yellow' : e.status === 'ACCEPTED' ? 'green' : 'grey'" style="margin-left:6px">{{ labels.eng[e.status] || e.status }}</span></h3>
+                <h3>{{ e.caseTitle }} <span class="tag" :class="e.status === 'PENDING' ? 'yellow' : e.status === 'ACCEPTED' ? 'green' : 'grey'" style="margin-left:6px">{{ engLabel(e.status, false) }}</span></h3>
                 <div class="sub small">{{ e.direction === 'INVITE' ? `隊長 ${e.ownerName}（${e.ownerDepartment}）邀請你` : `你申請加入，隊長 ${e.ownerName}（${e.ownerDepartment}）` }} · {{ fmtTime(e.createdAt) }}
                   <template v-if="e.status === 'PENDING'"> · 還有 {{ hoursLeft(e.dueAt) }} 小時</template></div>
               </div>
@@ -126,7 +126,7 @@
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { get, post, put, del } from '../api'
-import { store, labels, md, fmtDate, fmtTime, hoursLeft, grade, statusTag } from '../store'
+import { store, labels, engLabel, md, fmtDate, fmtTime, hoursLeft, grade, statusTag } from '../store'
 import { onEvent } from '../realtime'
 import Squirrel from '../components/Squirrel.vue'
 import ConfirmButton from '../components/ConfirmButton.vue'

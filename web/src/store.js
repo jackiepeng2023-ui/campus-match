@@ -43,7 +43,8 @@ export const store = reactive({
 export const labels = {
   type: { PROJECT: '專題', COMPETITION: '比賽', SHORT_TERM: '短期支援', RESEARCH: '研究協作' },
   status: { DRAFT: '草稿', OPEN: '招募中', FORMED: '已成隊', IN_PROGRESS: '已報名', CLOSING: '結束確認中', CLOSED: '已結束', CANCELLED: '已解散', EXPIRED: '截止未成隊' },
-  eng: { PENDING: '等回覆', ACCEPTED: '已成為隊友', DECLINED: '已婉拒', WITHDRAWN: '已取消', EXPIRED: '逾時失效', FULL: '隊伍已成隊' },
+  eng: { PENDING: '等回覆', ACCEPTED: '已成為隊友', DECLINED: '已婉拒', WITHDRAWN: '已取消', EXPIRED: '回覆截止時間已到，自動結束', FULL: '名額已滿，自動結束',
+         JOINED_OTHER: '已加入其他隊伍，自動結束', HOURS_FULL: '每週時數已排滿，自動結束', TEAM_CLOSED: '隊伍已停止招募，自動結束' },
   degree: { BACHELOR: '學士', MASTER: '碩士', PHD: '博士' },
   attribution: { AUTHORSHIP: '論文掛名', ACK: '致謝', NONE: '無' },
   level: { CAMPUS: '校內', NATIONAL: '全國', INTERNATIONAL: '國際' },
@@ -55,6 +56,12 @@ export const labels = {
   importance: { CORE: '核心', SUPPORT: '輔助' },
   agent: { PROFILE: '整理技能', COMPETITION: '找比賽', STUDENT: '找隊友', TEACHER: '找老師', ACTION: '擬開隊草稿', TOOL: '其他' },         // AI 助理每一步在做什麼
   stop: { END_TURN: '完成', RULE: '完成', FALLBACK: 'AI 模型連不上，改用固定流程', MAX_STEPS: '步驟太多，先停在這裡', MAX_TOKENS: '回覆太長，後面被截掉', REFUSAL: '這個要求幫不上忙', ERROR: '發生錯誤' },
+}
+// 申請或邀請的狀態文字。自動結束裡有兩種原因出在加入的那個人身上，要講清楚是誰：隊長看到「對方…」，本人看到「你…」（待改進事項 6-c）
+export function engLabel(status, iAmOwner) {
+  if (status === 'JOINED_OTHER') return iAmOwner ? '對方已加入其他隊伍，自動結束' : '你已加入其他隊伍，自動結束'
+  if (status === 'HOURS_FULL') return iAmOwner ? '對方的每週時數已排滿，自動結束' : '你的每週時數已排滿，自動結束'
+  return labels.eng[status] || status
 }
 export const trustColor = (t) => ({ VERIFIED: 'green', COURSE: 'blue', SELF: 'orange', 已驗證: 'green', 修課成績: 'blue', 自述: 'orange' }[t] || '')
 export const tierColor = (t) => ({ 3: 'purple', 2: 'blue', 1: '', 0: '', 進階: 'purple', 中階: 'blue' }[t] || '')

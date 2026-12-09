@@ -14,7 +14,7 @@
           <h1 style="margin-top:12px">{{ t.title }}</h1>
           <p class="sub">
             <router-link v-if="t.competitionId" :to="'/competitions/' + t.competitionId" class="strong">{{ t.competitionName }}</router-link>
-            · 隊長 {{ t.ownerName }}（{{ t.ownerDepartment }}）· 目前 {{ t.members.length }}／{{ t.teamSize }} 人
+            · 隊長 {{ t.ownerName }}（{{ t.ownerDepartment }}）· 目前 {{ t.members.length }}／{{ t.teamSize }} 人<template v-if="t.hoursPerWeek"> · 每週 {{ t.hoursPerWeek }} 小時</template>
             <template v-if="t.competitionDeadline"> · 報名截止 {{ md(t.competitionDeadline) }}（<span :class="{ urgent: t.daysLeft >= 0 && t.daysLeft <= 7 }">{{ leftText(t.daysLeft) }}</span>）</template>
           </p>
           <p v-if="t.description" style="font-size:16px;line-height:1.75">{{ t.description }}</p>
@@ -95,7 +95,8 @@
 
         <section v-if="t.status === 'OPEN'" class="card soft">
           <div class="row between"><h3 style="margin:0">推薦的隊友</h3><span class="sub small">還能邀請 {{ invitable }} 人</span></div>
-          <p class="sub small" style="margin:6px 0 0">符合「一定要會」的技能、時間配合得上的同學，最適合的排前面。</p>
+          <p class="sub small" style="margin:6px 0 0">符合「一定要會」的技能、每週時數還夠的同學，最適合的排前面。</p>
+          <p class="sub small" style="margin:4px 0 0">可以一次多邀幾位：等待回覆的邀請最多 {{ inviteLimit }} 位。先同意的先加入，名額滿了，其餘的邀請自動結束，不算對方拒絕。</p>
           <div v-if="!rec" class="empty">整理中…</div>
           <div v-else-if="!rec.length" class="empty">目前沒有符合條件的同學。可以把「一定要會」的技能放寬，或等同學來申請。</div>
           <div v-for="p in (rec || []).slice(0, more ? 20 : 6)" :key="p.userId" style="padding:10px 0;border-top:1px solid var(--line);margin-top:10px">
@@ -120,6 +121,12 @@
             <ConfirmButton question="解散後不能復原，隊友會收到通知。" yes="解散隊伍" danger :disabled="busy" @confirm="act('cancel', '隊伍已解散')">解散隊伍</ConfirmButton>
           </div>
           <p class="hint" style="margin-top:10px">{{ t.status === 'OPEN' ? '名額收滿會自動成隊；還沒滿但人夠了，可以提前成隊。' : '已經成隊。有人退出的話，隊伍會回到招募中。' }}</p>
+          <form v-if="canChange" id="recruit-form" class="row" style="margin-top:14px;align-items:flex-end" @submit.prevent="saveRecruit">
+            <div class="field" style="margin:0"><label for="rc-need">還缺幾人</label><input id="rc-need" v-model.number="rc.need" type="number" min="0" :max="needMax" required style="width:96px" /></div>
+            <div class="field" style="margin:0"><label for="rc-hours">每週需要幾小時</label><input id="rc-hours" v-model.number="rc.hours" type="number" min="1" max="40" required style="width:96px" /></div>
+            <button class="btn sm" :disabled="busy || !rcChanged">儲存調整</button>
+          </form>
+          <p v-if="canChange" class="hint" style="margin-top:8px">現有人數加缺額要在每隊人數之內（{{ teamSizeText(t.sizeMin, t.sizeMax) }}）。缺額調成 0 等於確認成隊，已成隊再調高會回到招募中。每週時數在有隊友加入後只能調低。</p>
         </section>
       </div>
     </div>
@@ -129,8 +136,8 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { get, post, del } from '../api'
-import { store, labels, md, leftText, grade, initial, fmtTime, hoursLeft, statusTag } from '../store'
+import { get, post, put, del } from '../api'
+import { store, labels, md, leftText, grade, initial, fmtTime, hoursLeft, statusTag, teamSizeText } from '../store'
 import { onEvent } from '../realtime'
 import Ico from '../components/Ico.vue'
 import ConfirmButton from '../components/ConfirmButton.vue'
@@ -139,6 +146,10 @@ import RegistrationTrack from '../components/RegistrationTrack.vue'
 const route = useRoute(), router = useRouter(), id = +route.params.id
 const admin = store.user.role === 'ADMIN'
 const t = ref(null), fit = ref(null), rec = ref(null), busy = ref(false), note = ref(''), inviting = ref(null), more = ref(false)
+// 隊長在報名前調整招募：還缺幾人、每週時數（待改進事項 題 5、6-b）
+const rc = ref({ need: 0, hours: 4 })
+const needMax = computed(() => t.value.sizeMax != null ? Math.max(0, t.value.sizeMax - t.value.members.length) : 49)
+const rcChanged = computed(() => rc.value.need !== t.value.need || rc.value.hours !== t.value.hoursPerWeek)
 
 const skills = computed(() => t.value.roles.flatMap(r => r.skills))
 const active = computed(() => ['OPEN', 'FORMED', 'IN_PROGRESS'].includes(t.value.status))
@@ -147,6 +158,7 @@ const pending = computed(() => (t.value.myEngagements || []).find(e => e.status 
 const applications = computed(() => (t.value.engagements || []).filter(e => e.status === 'PENDING' && e.direction === 'APPLY'))
 const invites = computed(() => (t.value.engagements || []).filter(e => e.status === 'PENDING' && e.direction === 'INVITE'))
 const invitable = computed(() => t.value.roles.reduce((n, r) => n + r.invitable, 0))
+const inviteLimit = computed(() => t.value.roles.reduce((n, r) => n + (r.inviteLimit || 0), 0))
 const endedText = computed(() => ({ CLOSED: '比賽結束了，隊伍已經結束。', CANCELLED: '這支隊伍已經解散。', EXPIRED: '報名截止前沒有成隊，隊伍已經結束。' }[t.value.status] || ''))
 
 // 推薦名單的理由只留白話的部分：會哪些想找的技能、是不是跨系；分數與比率不放在畫面上
@@ -158,12 +170,13 @@ function plainTags(p) {
     else if (r.startsWith('跨學院')) out.push('跨學院')
     else if (r.startsWith('同學院不同系')) out.push('不同系')
   }
-  out.push(`每週可投入 ${p.hoursPerWeek} 小時`)
+  out.push(`每週還能投入 ${p.freeHours ?? p.hoursPerWeek} 小時`)
   return out
 }
 
 async function load() {
   t.value = await get('/cases/' + id)
+  rc.value = { need: t.value.need, hours: t.value.hoursPerWeek || 4 }
   if (!admin && !t.value.isMember && t.value.status === 'OPEN' && t.value.competitionId) {
     const card = (await get('/cases/wall?competitionId=' + t.value.competitionId)).find(x => x.id === id)
     fit.value = card ? card.fit : null
@@ -186,9 +199,16 @@ const invite = (p) => guard(async () => {
   await post(`/roles/${t.value.roles[0].id}/engagements`, { direction: 'INVITE', userId: p.userId, message: note.value.trim() })
   inviting.value = null; await load()
 }, '邀請送出了')
-const respond = (eid, what) => guard(async () => { await post(`/engagements/${eid}/${what}`); await load() },
+// 同意時對方可能已經不能加入（名額滿了、加入了同場的別隊、每週時數排滿）：那一筆會自動結束，所以失敗也要重新載入
+const respond = (eid, what) => guard(async () => { try { await post(`/engagements/${eid}/${what}`) } finally { await load().catch(() => {}) } },
   { accept: '成為隊友了', decline: '已婉拒', withdraw: '已取消' }[what])
 const act = (what, done) => guard(async () => { t.value = await post(`/cases/${id}/${what}`); await load() }, done)
+const saveRecruit = () => guard(async () => {
+  const body = {}
+  if (rc.value.need !== t.value.need) body.need = rc.value.need
+  if (rc.value.hours !== t.value.hoursPerWeek) body.hoursPerWeek = rc.value.hours
+  try { t.value = await put(`/cases/${id}/recruit`, body) } finally { await load().catch(() => {}) }
+}, '招募已調整')
 const remove = (m) => guard(async () => { t.value = await del(`/cases/${id}/members/${m.userId}`); await load() }, `${m.name} 已離開隊伍`)
 const leave = () => guard(async () => { await post(`/cases/${id}/leave`); store.notify('已退出隊伍', 'success'); router.push('/teams') })
 const openGroup = () => guard(async () => { router.push('/messages/' + (await get(`/cases/${id}/conversation`)).conversationId) })

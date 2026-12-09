@@ -103,7 +103,7 @@
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { get, post, serverNow } from '../api'
-import { store, labels, initial, grade, shortTime, clock, statusTag, hoursLeft } from '../store'
+import { store, labels, engLabel, initial, grade, shortTime, clock, statusTag, hoursLeft } from '../store'
 import { onEvent } from '../realtime'
 import Ico from '../components/Ico.vue'
 import ConfirmButton from '../components/ConfirmButton.vue'
@@ -135,7 +135,7 @@ const groups = computed(() => {
 function contextOf(c) {
   const e = c.engagement, team = c.team.title
   if (e.status === 'PENDING') return e.direction === 'APPLY' ? (c.isOwner ? `申請加入 ${team}` : `你申請加入 ${team}`) : (c.isOwner ? `你邀請加入 ${team}` : `邀請你加入 ${team}`)
-  return `${labels.eng[e.status] || e.status} · ${team}`
+  return `${engLabel(e.status, c.isOwner)} · ${team}`
 }
 const subline = (c) => c.kind === 'TEAM' ? `${c.competition?.name || ''} · ${c.memberCount} 人` : contextOf(c) + (c.engagement.status === 'PENDING' ? ' · 等回覆' : '')
 function previewOf(c) {

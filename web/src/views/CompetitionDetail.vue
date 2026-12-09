@@ -36,7 +36,7 @@
         <div v-for="t in teams" :key="t.id" class="listrow">
           <div class="body">
             <div><router-link :to="'/teams/' + t.id" class="strong" style="font-size:17px;text-decoration:none">{{ t.title }}</router-link>
-              <span class="sub small">　隊長 {{ t.owner.name }}（{{ t.owner.department }} {{ grade(t.owner.degree, t.owner.year) }}）· 目前 {{ t.members }}／{{ t.teamSize }} 人 · 缺 {{ t.need }} 人</span></div>
+              <span class="sub small">　隊長 {{ t.owner.name }}（{{ t.owner.department }} {{ grade(t.owner.degree, t.owner.year) }}）· 目前 {{ t.members }}／{{ t.teamSize }} 人 · 缺 {{ t.need }} 人<template v-if="t.hoursPerWeek"> · 每週 {{ t.hoursPerWeek }} 小時</template></span></div>
             <p v-if="t.intro" style="margin:4px 0 8px">{{ t.intro }}</p>
             <div class="tags">
               <span v-for="s in t.roles.flatMap(r => r.skills)" :key="s.skillId" class="tag">{{ s.name }}<span v-if="s.required" class="tag-req">必</span></span>

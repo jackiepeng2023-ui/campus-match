@@ -5,6 +5,7 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tw.edu.fcu.campus.common.ApiException;
+import tw.edu.fcu.campus.common.Commitments;
 import tw.edu.fcu.campus.common.Db;
 import tw.edu.fcu.campus.common.events.TeamEvents.*;
 import tw.edu.fcu.campus.config.DemoClock;
@@ -22,7 +23,10 @@ import java.util.*;
  * 隊伍（程式裡稱 case）與申請／邀請。3.1 只建立比賽隊伍；精簡的開隊表單與隊伍牆在 {@link TeamService}。
  * 隊伍狀態：OPEN 招募中 → FORMED 已成隊 → IN_PROGRESS 已報名 → CLOSED 已結束；OPEN 可 EXPIRED（截止未成隊）；OPEN、FORMED 可 CANCELLED（解散）。
  * DRAFT、CLOSING 是 2.0 的完整表單與結案投票留下來的狀態，3.1 的畫面不會產生。
- * 申請與邀請共用 engagements（D17），名額在同一交易內以 FOR UPDATE 鎖定（D25）。
+ * 申請與邀請共用 engagements（D17），名額在同一交易內鎖定（D25）。
+ * 鎖的順序：隊伍列 → 申請與缺口列 → 人（{@link Commitments#lockUser}）。隊伍列與人都用 FOR NO KEY UPDATE：
+ * 同類的鎖照樣互斥，但不擋外鍵檢查。一個人加入隊伍時會順手結束他在別隊的申請（closeOthersOf），那一步會寫別隊的對話；
+ * 隊伍列若用 FOR UPDATE，這類跨隊的寫入會被外鍵檢查卡住，兩筆同時的同意就可能互相等待。
  * 流程上發生的事以事件發布（{@link tw.edu.fcu.campus.common.events.TeamEvents}），即時通訊在同一筆交易內接手。
  */
 @Service
@@ -126,7 +130,7 @@ public class CaseService {
     }
 
     private Map<String, Object> owned(int caseId, int uid) {
-        var c = db.required("SELECT id, owner_id, status, title, type, start_date, end_date, apply_deadline FROM cases WHERE id = :id FOR UPDATE", "找不到隊伍", "id", caseId);
+        var c = db.required("SELECT id, owner_id, status, title, type, start_date, end_date, apply_deadline FROM cases WHERE id = :id FOR NO KEY UPDATE", "找不到隊伍", "id", caseId);
         if (Db.i(c.get("owner_id")) != uid) throw ApiException.forbidden("只有隊長可以這樣做");
         return c;
     }
@@ -162,17 +166,19 @@ public class CaseService {
 
     /**
      * 把這支隊伍還在等回覆的申請與邀請全部結束（解散、提前成隊、標記報名、截止時用）。
-     * status 寫進 engagements；reason 給對話的系統訊息用（TEAM_ENDED 隊伍停止招募、FULL 隊伍已成隊）。
+     * 一律記成 TEAM_CLOSED（隊伍自己停止招募）：不是誰拒絕、也不是誰沒回覆，不計入回應率（待改進事項 6-c）。
+     * reason 給通知與對話的系統訊息用：TEAM_ENDED 隊伍解散或報名截止、FORMED 隊長確認成隊或標記報名。
      */
-    void closePending(int caseId, int ownerId, String title, String status, String reason) {
+    void closePending(int caseId, int ownerId, String title, String reason) {
+        String status = "TEAM_CLOSED";
         boolean ended = "TEAM_ENDED".equals(reason);
         for (var e : db.list("""
                 SELECT e.id, e.user_id, e.direction FROM engagements e JOIN case_roles r ON r.id = e.case_role_id
                 WHERE r.case_id = :c AND e.status = 'PENDING' ORDER BY e.id FOR UPDATE OF e""", "c", caseId)) {
             int id = Db.i(e.get("id")), joiner = Db.i(e.get("user_id"));
             db.exec("UPDATE engagements SET status = :s, decided_at = :t WHERE id = :id", "s", status, "t", Db.ts(clock.instant()), "id", id);
-            notify.notify(joiner, ended ? "CASE_CANCELLED" : "FULL", ended ? "隊伍已停止招募" : "隊伍已經成隊",
-                    "「" + title + "」" + (ended ? "已停止招募" : "已經成隊，不再收人") + "，你的" + ("INVITE".equals(e.get("direction")) ? "邀請" : "申請") + "已結束", "/messages?e=" + id);
+            notify.notify(joiner, ended ? "CASE_CANCELLED" : "FULL", ended ? "隊伍已停止招募，自動結束" : "隊伍已經成隊，自動結束",
+                    "「" + title + "」" + (ended ? "已停止招募" : "已經成隊，不再收人") + "，你的" + ("INVITE".equals(e.get("direction")) ? "邀請" : "申請") + "自動結束", "/messages?e=" + id);
             events.publishEvent(new EngagementClosed(id, caseId, joiner, ownerId, (String) e.get("direction"), reason, null, title));
         }
     }
@@ -186,7 +192,9 @@ public class CaseService {
         int max = param("max_open_cases", 0);
         if (max > 0 && db.count("SELECT count(*) FROM cases WHERE owner_id = :u AND status = 'OPEN'", "u", uid) >= max)
             throw ApiException.conflict("LIMIT", "同時開放的案件已達上限 " + max + " 件");
+        requireHours(uid, caseId, teamHours(caseId), "開這支隊伍");
         db.exec("UPDATE cases SET status = 'OPEN' WHERE id = :id", "id", caseId);
+        closeOthersOf(uid, competitionOf(caseId), caseId);
         notify.log(uid, "case", caseId, "PUBLISH", null);
         opened(caseId, uid, (String) c.get("title"));
         return detail(caseId, uid, false);
@@ -199,7 +207,7 @@ public class CaseService {
         if (!Set.of("DRAFT", "OPEN", "FORMED").contains(status)) throw ApiException.conflict("INVALID_STATE", "隊伍已經報名或已經結束，不能解散");
         db.exec("UPDATE cases SET status = 'CANCELLED' WHERE id = :id", "id", caseId);
         releaseMembers(caseId);
-        closePending(caseId, uid, title, "DECLINED", "TEAM_ENDED");
+        closePending(caseId, uid, title, "TEAM_ENDED");
         for (var m : db.list("SELECT user_id FROM case_members WHERE case_id = :c AND NOT is_owner", "c", caseId))
             notify.notify(Db.i(m.get("user_id")), "CASE_CANCELLED", "隊伍已解散", "「" + title + "」已由隊長解散", "/cases/" + caseId);
         if (!"DRAFT".equals(status)) events.publishEvent(new TeamEnded(caseId, "CANCELLED", title));
@@ -249,6 +257,8 @@ public class CaseService {
                        c.competition_id "competitionId", coalesce(nullif(cp.short_name, ''), cp.name) "competitionName", cp.url "competitionUrl", cp.apply_deadline "competitionDeadline",
                        cp.event_date "competitionEventDate", cp.team_min "competitionTeamMin", cp.team_max "competitionTeamMax", cp.advisor_required "competitionAdvisorRequired",
                        cp.category "competitionCategory", cp.checked_at "competitionCheckedAt",
+                       coalesce(c.size_min, cp.team_min) "sizeMin", coalesce(c.size_max, cp.team_max) "sizeMax",
+                       c.size_confirmed_at "sizeConfirmedAt", c.size_by_captain "sizeByCaptain",
                        c.registered_at "registeredAt", c.roster_locked "rosterLocked",
                        c.advisor_teacher_id "advisorTeacherId", t.name "advisorName", t.title "advisorTitle", td.name "advisorDepartment"
                 FROM cases c JOIN users u ON u.id = c.owner_id JOIN departments d ON d.id = u.department_id JOIN colleges col ON col.id = d.college_id
@@ -267,9 +277,12 @@ public class CaseService {
                 FROM case_roles r WHERE r.case_id = :c ORDER BY r.id""", "c", caseId);
         for (var r : roles) {
             r.put("skills", db.list("SELECT rs.skill_id \"skillId\", s.name, s.category, rs.min_level \"minLevel\", rs.is_required \"isRequired\" FROM case_role_skills rs JOIN skills s ON s.id = rs.skill_id WHERE rs.case_role_id = :r ORDER BY rs.is_required DESC, s.name", "r", r.get("id")));
-            r.put("invitable", Math.max(0, Db.i(r.get("headcount")) - Db.i(r.get("filledCount")) - Db.i(r.get("pendingInvites"))));
+            int open = Db.i(r.get("headcount")) - Db.i(r.get("filledCount"));
+            r.put("inviteLimit", Commitments.inviteLimit(db, open));
+            r.put("invitable", Math.max(0, Commitments.inviteLimit(db, open) - Db.i(r.get("pendingInvites"))));
         }
         m.put("roles", roles);
+        m.put("hoursPerWeek", roles.stream().mapToInt(r -> Db.i(r.get("hoursPerWeek"))).max().orElse(0));
         m.put("need", roles.stream().mapToInt(r -> Db.i(r.get("headcount")) - Db.i(r.get("filledCount"))).sum());
         m.put("members", db.list("""
                 SELECT m.user_id "userId", u.name, d.name department, col.name college, u.degree, u.year, m.is_owner "isOwner", r.role_name "roleName", m.joined_at "joinedAt"
@@ -319,11 +332,11 @@ public class CaseService {
      * 隊伍層級的寫入（申請、接受、解散、成隊、退出、標記報名、排程）都照這個順序，兩個請求同時進來不會互相卡死。
      */
     private void lockTeamOfRole(int roleId) {
-        db.one("SELECT id FROM cases WHERE id = (SELECT case_id FROM case_roles WHERE id = :r) FOR UPDATE", "r", roleId);
+        db.one("SELECT id FROM cases WHERE id = (SELECT case_id FROM case_roles WHERE id = :r) FOR NO KEY UPDATE", "r", roleId);
     }
 
     private void lockTeamOfEngagement(int engagementId) {
-        db.one("SELECT id FROM cases WHERE id = (SELECT r.case_id FROM engagements e JOIN case_roles r ON r.id = e.case_role_id WHERE e.id = :e) FOR UPDATE", "e", engagementId);
+        db.one("SELECT id FROM cases WHERE id = (SELECT r.case_id FROM engagements e JOIN case_roles r ON r.id = e.case_role_id WHERE e.id = :e) FOR NO KEY UPDATE", "e", engagementId);
     }
 
     @Transactional
@@ -345,8 +358,9 @@ public class CaseService {
             if (open == null) throw ApiException.notFound("找不到這位同學");
             if (!open) throw ApiException.blocked("這位同學目前不接受邀請", List.of("對方把「開放被邀請」關掉了；他自己仍然可以申請加入"));
             int pendingInvites = db.count("SELECT count(*) FROM engagements WHERE case_role_id = :r AND direction = 'INVITE' AND status = 'PENDING'", "r", roleId);
-            int invitable = Db.i(role.get("headcount")) - Db.i(role.get("filled_count")) - pendingInvites;
-            if (invitable <= 0) throw ApiException.conflict("NO_SEAT", "可以邀請的名額用完了（還在等回覆的邀請也算名額）");
+            int seats = Db.i(role.get("headcount")) - Db.i(role.get("filled_count")), limit = Commitments.inviteLimit(db, seats);
+            if (seats <= 0) throw ApiException.conflict("NO_SEAT", "名額已滿");
+            if (pendingInvites >= limit) throw ApiException.conflict("INVITE_LIMIT", "等待回覆的邀請已經有 " + pendingInvites + " 位（上限 " + limit + " 位），等有人回覆再邀");
         } else {
             if (!"APPLY".equals(in.direction())) throw ApiException.badRequest("direction 須為 APPLY 或 INVITE");
             joiner = actorId;
@@ -388,7 +402,7 @@ public class CaseService {
     private Map<String, Object> engagement(int id) {
         lockTeamOfEngagement(id);
         return db.required("""
-                SELECT e.id, e.case_role_id, e.user_id, e.direction, e.status, r.case_id, r.headcount, r.filled_count, c.owner_id, c.status case_status, c.title,
+                SELECT e.id, e.case_role_id, e.user_id, e.direction, e.status, r.case_id, r.headcount, r.filled_count, r.hours_per_week, c.owner_id, c.status case_status, c.title,
                        c.competition_id, c.roster_locked
                 FROM engagements e JOIN case_roles r ON r.id = e.case_role_id JOIN cases c ON c.id = r.case_id WHERE e.id = :id FOR UPDATE OF e, r""", "找不到申請或邀請", "id", id);
     }
@@ -396,23 +410,45 @@ public class CaseService {
     private static int responder(Map<String, Object> e) { return "INVITE".equals(e.get("direction")) ? Db.i(e.get("user_id")) : Db.i(e.get("owner_id")); }
     private static int initiator(Map<String, Object> e) { return "INVITE".equals(e.get("direction")) ? Db.i(e.get("owner_id")) : Db.i(e.get("user_id")); }
 
-    /** 對方同意：APPLY 由發案方核准，INVITE 由被邀請者接受；名額在鎖內檢查 */
-    @Transactional
+    /**
+     * 對方同意：APPLY 由隊長核准，INVITE 由被邀請者接受；名額在鎖內檢查。
+     * 這個人已經不能加入時（名額已滿、已經在同場的另一隊、每週時數排滿），這一筆自動結束並提交（Settled），回 409；
+     * 自動結束不算拒絕，也不計入任何人的回應率（待改進事項 6-c）。
+     */
+    @Transactional(noRollbackFor = ApiException.Settled.class)
     public Map<String, Object> accept(int engagementId, int uid) {
         var e = engagement(engagementId);
         if (responder(e) != uid) throw ApiException.forbidden("這一筆不是由你回覆");
-        if (!"PENDING".equals(e.get("status"))) throw ApiException.conflict("INVALID_STATE", "這一筆已經處理過了");
+        String whose = "INVITE".equals(e.get("direction")) ? "你" : "這位同學";   // 回覆的人：邀請是被邀請者自己，申請是隊長
+        // 已經結束的那一筆講出原因：兩邊同時按的時候，慢的那一邊才知道發生了什麼事
+        if (!"PENDING".equals(e.get("status"))) throw ApiException.conflict("INVALID_STATE", switch ((String) e.get("status")) {
+            case "JOINED_OTHER" -> whose + "已經加入這場比賽的另一支隊伍，這一筆已經自動結束";
+            case "HOURS_FULL" -> whose + "的每週時數已經排滿，這一筆已經自動結束";
+            case "FULL" -> "名額已滿，這一筆已經自動結束";
+            case "TEAM_CLOSED" -> "隊伍已經停止招募，這一筆已經自動結束";
+            case "EXPIRED" -> "回覆截止時間已到，這一筆已經自動結束";
+            default -> "這一筆已經處理過了";
+        });
         if (!"OPEN".equals(e.get("case_status"))) throw ApiException.conflict("INVALID_STATE", "這支隊伍已經不在招募");
         int caseId = Db.i(e.get("case_id")), roleId = Db.i(e.get("case_role_id")), joiner = Db.i(e.get("user_id"));
+        Commitments.lockUser(db, joiner);       // 同一個人的兩筆同意一次只處理一筆：同場一隊與時數上限都靠這把鎖
         Instant now = clock.instant();
         if (Db.i(e.get("filled_count")) >= Db.i(e.get("headcount"))) {
-            db.exec("UPDATE engagements SET status = 'FULL', decided_at = :t WHERE id = :id", "t", Db.ts(now), "id", engagementId);
-            throw ApiException.conflict("NO_SEAT", "名額已滿");
+            settle(e, "FULL", now, uid);
+            throw new ApiException.Settled(409, "NO_SEAT", "名額已滿，這一筆自動結束");
         }
         if (db.count("SELECT count(*) FROM case_members WHERE case_id = :c AND user_id = :u", "c", caseId, "u", joiner) > 0)
             throw ApiException.conflict("ALREADY_MEMBER", "這位同學已經是隊友");
         Integer competitionId = e.get("competition_id") == null ? null : Db.i(e.get("competition_id"));
-        assertNotInCompetition(joiner, competitionId, caseId);
+        if (competitionId != null && db.count("SELECT count(*) FROM case_members WHERE user_id = :u AND competition_id = :comp AND active AND case_id <> :x",
+                "u", joiner, "comp", competitionId, "x", caseId) > 0) {
+            settle(e, "JOINED_OTHER", now, uid);
+            throw new ApiException.Settled(409, "ALREADY_IN_COMPETITION", whose + "已經在這場比賽的另一支隊伍，這一筆自動結束");
+        }
+        if (Commitments.free(db, joiner, caseId) < Db.i(e.get("hours_per_week"))) {
+            settle(e, "HOURS_FULL", now, uid);
+            throw new ApiException.Settled(409, "HOURS_FULL", whose + "的每週時數已經排滿，這一筆自動結束");
+        }
         db.exec("UPDATE engagements SET status = 'ACCEPTED', decided_at = :t WHERE id = :id", "t", Db.ts(now), "id", engagementId);
         db.exec("UPDATE case_roles SET filled_count = filled_count + 1 WHERE id = :r", "r", roleId);
         addMember(caseId, joiner, roleId, false, competitionId);
@@ -425,7 +461,7 @@ public class CaseService {
         if (filled >= Db.i(e.get("headcount"))) {
             for (var o : db.list("SELECT id, user_id, direction FROM engagements WHERE case_role_id = :r AND status = 'PENDING' ORDER BY id FOR UPDATE", "r", roleId)) {
                 db.exec("UPDATE engagements SET status = 'FULL', decided_at = :t WHERE id = :id", "t", Db.ts(now), "id", o.get("id"));
-                notify.notify(Db.i(o.get("user_id")), "FULL", "名額已滿", "「" + title + "」已經收滿人", "/messages?e=" + o.get("id"));
+                notify.notify(Db.i(o.get("user_id")), "FULL", "名額已滿，自動結束", "「" + title + "」已經收滿人，你的" + ("INVITE".equals(o.get("direction")) ? "邀請" : "申請") + "自動結束", "/messages?e=" + o.get("id"));
                 events.publishEvent(new EngagementClosed(Db.i(o.get("id")), caseId, Db.i(o.get("user_id")), ownerId, (String) o.get("direction"), "FULL", null, title));
             }
         }
@@ -443,7 +479,90 @@ public class CaseService {
                 notify.notify(Db.i(m.get("user_id")), "MEMBER_JOINED", "有新隊友加入", joinerName + " 加入了「" + title + "」", "/cases/" + caseId);
         }
         notify.log(uid, "engagement", engagementId, "ACCEPT", null);
+        closeOthersOf(joiner, competitionId, caseId);
         return detail(caseId, uid, false);
+    }
+
+    // ---------- 每週時數與自動結束（待改進事項 6） ----------
+    /** 一支隊伍每週需要的時數：各缺口裡最大的那個（3.1 的開隊表單只有一個缺口） */
+    int teamHours(int caseId) { return db.count("SELECT coalesce(max(hours_per_week), 0) FROM case_roles WHERE case_id = :c", "c", caseId); }
+
+    Integer competitionOf(int caseId) { return db.scalar(Integer.class, "SELECT competition_id FROM cases WHERE id = :c", "c", caseId); }
+
+    /** 隊長自己的每週時數要夠（6-b）：其他隊伍已經佔用的時數加上這一支，不能超過履歷填的每週可投入時數。開隊、發布、調高隊伍時數時檢查 */
+    void requireHours(int userId, Integer exceptCaseId, int needHours, String what) {
+        Commitments.lockUser(db, userId);
+        int weekly = Commitments.weekly(db, userId), committed = Commitments.committed(db, userId, exceptCaseId);
+        if (committed + needHours <= weekly) return;
+        throw ApiException.blocked("每週時數不夠，不能" + what,
+                List.of("你每週可投入 " + weekly + " 小時，其他隊伍已經佔用 " + committed + " 小時，這支隊伍需要 " + needHours + " 小時。可以到個人頁調高每週時數，或先退出其他隊伍"));
+    }
+
+    /**
+     * 把一筆等回覆的申請或邀請自動結束，並告訴雙方原因。status 同時是原因：
+     * FULL 名額已滿、JOINED_OTHER 這個人已加入同場的其他隊伍、HOURS_FULL 這個人的每週時數排滿。
+     * e 要有 id、user_id、direction、case_id、owner_id、title。actorId 是當下按按鈕的人（他從回應就知道了，不另外通知）。
+     */
+    private void settle(Map<String, Object> e, String status, Instant now, Integer actorId) {
+        int id = Db.i(e.get("id")), joiner = Db.i(e.get("user_id")), ownerId = Db.i(e.get("owner_id")), caseId = Db.i(e.get("case_id"));
+        if (db.exec("UPDATE engagements SET status = :s, decided_at = :t WHERE id = :id AND status = 'PENDING'", "s", status, "t", Db.ts(now), "id", id) == 0) return;
+        String title = (String) e.get("title"), w = "INVITE".equals(e.get("direction")) ? "邀請" : "申請", link = "/messages?e=" + id;
+        if (actorId == null || actorId != joiner) notify.notify(joiner, status, switch (status) {
+            case "JOINED_OTHER" -> "已加入其他隊伍，自動結束";
+            case "HOURS_FULL" -> "每週時數已排滿，自動結束";
+            default -> "名額已滿，自動結束";
+        }, switch (status) {
+            case "JOINED_OTHER" -> "你已經加入這場比賽的另一支隊伍，「" + title + "」的" + w + "自動結束";
+            case "HOURS_FULL" -> "你的每週時數已經排滿，「" + title + "」的" + w + "自動結束。還想加入的話，先到個人頁調高每週時數或退出其他隊伍";
+            default -> "「" + title + "」已經收滿人，你的" + w + "自動結束";
+        }, link);
+        if (!"FULL".equals(status) && (actorId == null || actorId != ownerId)) notify.notify(ownerId, status,
+                "JOINED_OTHER".equals(status) ? "對方已加入其他隊伍，自動結束" : "對方的每週時數已排滿，自動結束",
+                "「" + title + "」的" + w + "：" + ("JOINED_OTHER".equals(status) ? "對方已加入其他隊伍" : "對方的每週時數已排滿") + "。不計入你的回應紀錄", link);
+        events.publishEvent(new EngagementClosed(id, caseId, joiner, ownerId, (String) e.get("direction"), status, null, title));
+        notify.log(actorId, "engagement", id, "AUTO_" + status, null);
+    }
+
+    /**
+     * 一個人加入隊伍（或自己開隊）之後，他其他還在等回覆的申請與邀請裡，已經不可能成立的自動結束：
+     * 同一場比賽的 → JOINED_OTHER；剩下的每週時數裝不下的 → HOURS_FULL。
+     * 別的交易正在處理的那幾筆先跳過（SKIP LOCKED），由 accept 自己的檢查或排程的 sweepUnjoinable 收尾，避免兩邊互相等待。
+     */
+    void closeOthersOf(int joiner, Integer competitionId, int joinedCaseId) {
+        Instant now = clock.instant();
+        int free = Commitments.free(db, joiner, null);
+        for (var o : db.list("""
+                SELECT e.id, e.user_id, e.direction, r.case_id, r.hours_per_week, c.owner_id, c.title, c.competition_id
+                FROM engagements e JOIN case_roles r ON r.id = e.case_role_id JOIN cases c ON c.id = r.case_id
+                WHERE e.user_id = :u AND e.status = 'PENDING' AND r.case_id <> :x ORDER BY e.id FOR UPDATE OF e SKIP LOCKED""", "u", joiner, "x", joinedCaseId)) {
+            boolean same = competitionId != null && o.get("competition_id") != null && Db.i(o.get("competition_id")) == competitionId;
+            String why = same ? "JOINED_OTHER" : Db.i(o.get("hours_per_week")) > free ? "HOURS_FULL" : null;
+            if (why != null) settle(o, why, now, null);
+        }
+    }
+
+    /**
+     * 排程：收尾。等回覆的申請與邀請裡，那個人已經在同場的另一隊、或每週時數裝不下的，自動結束。
+     * 平常由 accept 與 closeOthersOf 當下處理；這裡收的是當下被跳過的，以及隊長事後調高隊伍每週時數、申請人裝不下的情況。
+     */
+    @Transactional
+    public int sweepUnjoinable() {
+        Instant now = clock.instant();
+        int n = 0;
+        for (var o : db.list("""
+                SELECT e.id, e.user_id, e.direction, r.case_id, r.hours_per_week, c.owner_id, c.title,
+                       c.competition_id IS NOT NULL AND EXISTS (SELECT 1 FROM case_members m WHERE m.user_id = e.user_id AND m.active
+                               AND m.competition_id = c.competition_id AND m.case_id <> c.id) same_comp,
+                       coalesce((SELECT a.hours_per_week FROM user_availability a WHERE a.user_id = e.user_id), 0) - """ + Commitments.sql("e.user_id", "r.case_id") + """
+                        free_hours
+                FROM engagements e JOIN case_roles r ON r.id = e.case_role_id JOIN cases c ON c.id = r.case_id
+                WHERE e.status = 'PENDING' AND c.status = 'OPEN' ORDER BY e.id FOR UPDATE OF e SKIP LOCKED""")) {
+            String why = Boolean.TRUE.equals(o.get("same_comp")) ? "JOINED_OTHER" : Db.i(o.get("hours_per_week")) > Db.i(o.get("free_hours")) ? "HOURS_FULL" : null;
+            if (why == null) continue;
+            settle(o, why, now, null);
+            n++;
+        }
+        return n;
     }
 
     @Transactional
@@ -498,8 +617,8 @@ public class CaseService {
             // 帶著狀態條件更新：排程和使用者同時動同一筆時，只會有一邊成立
             if (db.exec("UPDATE engagements SET status = 'EXPIRED', decided_at = :t WHERE id = :id AND status = 'PENDING'", "t", Db.ts(now), "id", id) == 0) continue;
             String what = "INVITE".equals(e.get("direction")) ? "邀請" : "申請";
-            notify.notify(responder(e), "EXPIRED", "逾時未回覆，已自動失效", "「" + e.get("title") + "」的" + what + "超過回覆期限（會計入回應率）", "/messages?e=" + id);
-            notify.notify(initiator(e), "EXPIRED", "對方逾時未回覆", "「" + e.get("title") + "」的" + what + "已失效，名額已釋放", "/messages?e=" + id);
+            notify.notify(responder(e), "EXPIRED", "回覆截止時間已到，自動結束", "「" + e.get("title") + "」的" + what + "超過回覆期限沒有回覆（會計入你的回應率）", "/messages?e=" + id);
+            notify.notify(initiator(e), "EXPIRED", "回覆截止時間已到，自動結束", "「" + e.get("title") + "」的" + what + "：對方沒有在期限內回覆", "/messages?e=" + id);
             events.publishEvent(new EngagementClosed(id, caseId, Db.i(e.get("user_id")), Db.i(e.get("owner_id")), (String) e.get("direction"), "EXPIRED", null, (String) e.get("title")));
             notify.log(null, "engagement", id, "EXPIRE", null);
         }
@@ -507,10 +626,10 @@ public class CaseService {
         for (var c : db.list("""
                 SELECT c.id, c.title, c.owner_id, (SELECT count(*) FROM case_members m WHERE m.case_id = c.id) members, coalesce(cp.team_min, 2) team_min
                 FROM cases c LEFT JOIN competitions cp ON cp.id = c.competition_id
-                WHERE c.status = 'OPEN' AND c.apply_deadline <= :t ORDER BY c.id FOR UPDATE OF c""", "t", Db.ts(now))) {
+                WHERE c.status = 'OPEN' AND c.apply_deadline <= :t ORDER BY c.id FOR NO KEY UPDATE OF c""", "t", Db.ts(now))) {
             int caseId = Db.i(c.get("id"));
             String title = (String) c.get("title");
-            closePending(caseId, Db.i(c.get("owner_id")), title, "EXPIRED", "TEAM_ENDED");
+            closePending(caseId, Db.i(c.get("owner_id")), title, "TEAM_ENDED");
             boolean enough = Db.i(c.get("members")) >= Math.max(2, Db.i(c.get("team_min")));
             db.exec("UPDATE cases SET status = :s WHERE id = :id", "s", enough ? "FORMED" : "EXPIRED", "id", caseId);
             if (!enough) releaseMembers(caseId);

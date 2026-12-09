@@ -19,6 +19,9 @@ _opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))      # �
 
 
 def call(method, path, body=None, token=None, expect=None):
+    # 開隊要先按「人數確認」（待改進事項 題 5）。測試裡的開隊預設都當成隊長確認過了；要測沒確認的情況，自己帶 sizeConfirmed=False
+    if method == "POST" and path == "/cases" and isinstance(body, dict) and "need" in body and "sizeConfirmed" not in body:
+        body = dict(body, sizeConfirmed=True)
     req = urllib.request.Request(BASE + path, method=method, data=None if body is None else json.dumps(body).encode())
     req.add_header("Content-Type", "application/json")
     if token: req.add_header("Authorization", "Bearer " + token)
@@ -179,6 +182,9 @@ for n in range(10, 51):
     if len(people) == 7: break
 ok("找到 7 位通過條件的同學當測試角色", len(people) == 7, "、".join(v[1]["name"] for v in people.values()))
 (B, meB), (C, meC), (D, meD), (E, meE), (F, meF), (G, meG), (H, meH) = people.values()
+# 加入或開隊會佔用每週時數（待改進事項 題 6-b）。這幾位測試角色後面會同時待在兩、三支隊伍，先把每週時數調到 20，
+# 前面的流程才不會被時數上限打斷；時數上限本身在第 10b 步用剛好的數字另外測。
+for tok in (B, C, D, E, F, G, H): call("PUT", "/me/profile", {"hoursPerWeek": 20}, tok, 200)
 s, out = call("GET", f"/cases/{T}/conversation", None, B); ok("不是隊伍成員找不到隊伍群組", s == 404)
 
 step("2b", "找同學與開放被邀請（FR-03、FR-08、FR-09）")
@@ -362,8 +368,13 @@ joined = notices(B, "MEMBER_JOINED")
 ok("隊伍動態：原本的隊友收到「有新隊友加入」，隊長與加入的人沒有這一則", len(joined) == 1 and joined[0]["body"] == f"{meD['name']} 加入了「創業一號」" and joined[0]["link"] == f"/cases/{T}"
    and notices(A, "MEMBER_JOINED") == [] and notices(D, "MEMBER_JOINED") == [], joined[0]["body"] if joined else "")
 inv4 = call("POST", f"/roles/{ROLE}/engagements", {"direction": "INVITE", "userId": meE["id"]}, A, 200)[1]
+# 一隊可以多邀（待改進事項 題 6-d）：等待回覆的邀請上限＝缺額的 3 倍、最多 10 位，兩個數字管理員可調。這時還缺 1 人，上限 3 位
+role_now = call("GET", f"/cases/{T}", None, A, 200)[1]["roles"][0]
+ok("缺 1 人時，等待回覆的邀請上限是 3 位，已經邀了 1 位、還能再邀 2 位", role_now["inviteLimit"] == 3 and role_now["invitable"] == 2, f"上限 {role_now['inviteLimit']} 位，還能邀 {role_now['invitable']} 位")
+call("PUT", "/admin/params", {"params": {"invite_factor": 1}}, admin, 200)
 s, out = call("POST", f"/roles/{ROLE}/engagements", {"direction": "INVITE", "userId": meF["id"]}, A)
-ok("等待回覆的邀請也算名額，不能超發", s == 409 and code(out) == "NO_SEAT", out["message"])
+ok("管理員把倍數調成 1：等待回覆的邀請到上限就不能再邀，訊息講出目前幾位、上限幾位", s == 409 and code(out) == "INVITE_LIMIT" and "上限 1 位" in out["message"], out["message"])
+call("PUT", "/admin/params", {"params": {"invite_factor": 3}}, admin, 200)
 app_f = call("POST", f"/roles/{ROLE}/engagements", {"direction": "APPLY", "message": "我也想加入。"}, F, 200)[1]
 
 step(6, "同一場比賽一人一隊")
@@ -380,7 +391,7 @@ s, out = call("POST", f"/cases/{T}/form", {}, B); ok("只有隊長可以確認�
 team = call("POST", f"/cases/{T}/form", {}, A, 200)[1]
 ce, cf = conv_of(E, inv4["id"]), conv_of(F, app_f["id"])
 ok("提前成隊：狀態改成已成隊，還在等回覆的邀請與申請一併結束、對話唯讀", team["status"] == "FORMED" and ce["readOnly"] and cf["readOnly"]
-   and ce["engagement"]["status"] == "FULL" and cf["engagement"]["status"] == "FULL", messages(F, cf["id"])[-1]["body"])
+   and ce["engagement"]["status"] == "TEAM_CLOSED" and cf["engagement"]["status"] == "TEAM_CLOSED", messages(F, cf["id"])[-1]["body"])
 ok("隊伍群組有成隊的系統訊息，提醒下一步是報名", "報名" in messages(B, GB)[-1]["body"], messages(B, GB)[-1]["body"])
 s, out = call("POST", f"/roles/{ROLE}/engagements", {"direction": "APPLY"}, G); ok("成隊後不再收申請", s == 409, out["message"])
 ok("成隊後不再出現在隊伍牆", all(x["id"] != T for x in call("GET", "/cases/wall", None, G, 200)[1]))
@@ -417,7 +428,7 @@ s, out = call("POST", f"/cases/{T3}/registration", {}, G); ok("人數不到下�
 s, out = call("POST", f"/cases/{T}/registration", {}, B); ok("只有隊長可以標記已報名", s == 403, out["message"])
 app_h = call("POST", f"/roles/{ROLE}/engagements", {"direction": "APPLY"}, H, 200)[1]
 team = call("POST", f"/cases/{T}/registration", {}, A, 200)[1]
-ok("標記已報名：名單鎖定，還在等回覆的申請一併結束", team["status"] == "IN_PROGRESS" and team["rosterLocked"] and team["registeredAt"] and conv_of(H, app_h["id"])["engagement"]["status"] == "FULL",
+ok("標記已報名：名單鎖定，還在等回覆的申請一併結束", team["status"] == "IN_PROGRESS" and team["rosterLocked"] and team["registeredAt"] and conv_of(H, app_h["id"])["engagement"]["status"] == "TEAM_CLOSED",
    messages(A, GA)[-1]["body"])
 ok("隊友收到已報名的通知", len(notices(B, "REGISTERED")) == 1)
 s1, o1 = call("POST", f"/cases/{T}/leave", {}, B); s2, o2 = call("DELETE", f"/cases/{T}/members/{meB['id']}", None, A); s3, o3 = call("POST", f"/cases/{T}/cancel", {}, A)
@@ -459,6 +470,162 @@ pushed = [f["message"]["id"] for _, f in wsA.take(2.0) if f["type"] == "message.
 listed = [m["id"] for m in messages(A, GA, "?limit=200") if m["id"] not in before]
 ok("16 則訊息同時送出：全部存下來、依編號排序、全部推送到，沒有漏也沒有重複", all(r[0] == 200 for r in res) and listed == new_ids and sorted(pushed) == new_ids and len(set(new_ids)) == 16,
    f"推送順序與編號順序{'一致' if pushed == new_ids else '不完全一致（用戶端依編號排序）'}")
+
+step("10b", "人數確認、調整招募、每週時數、自動結束（待改進事項 題 5、6）")
+# 這一步用另外 8 位沒有參加任何隊伍的同學，自己開隊、自己收尾，不動到前面的測試角色
+used = {m["id"] for m in (meA, meB, meC, meD, meE, meF, meG, meH)}
+fresh = []
+for n in range(2, 51):
+    tok = login(n); m = call("GET", "/me", None, tok, 200)[1]
+    if m["id"] in used or m["committedHours"] or not m["profile"]["openToInvite"] or m["availability"]["availableTo"] < "2027-01-01": continue
+    call("PUT", "/me/profile", {"hoursPerWeek": 8}, tok, 200)
+    fresh.append((tok, m))
+    if len(fresh) == 8: break
+ok("找到 8 位沒有參加任何隊伍的同學，每週時數都設成 8 小時", len(fresh) == 8, "、".join(m["name"] for _, m in fresh))
+(P, meP), (R, meR), (Q, meQ), (W, meW), (S, meS), (U, meU), (V1, meV1), (V2, meV2) = fresh
+hours_of = lambda tok: (lambda m: (m["availability"]["hoursPerWeek"], m["committedHours"]))(call("GET", "/me", None, tok, 200)[1])
+resp_of = lambda tok: (lambda st: (st["responded"], st["missed"]))(call("GET", "/me", None, tok, 200)[1]["stats"])
+eng_of = lambda tok, e: conv_of(tok, e["id"])["engagement"]["status"]
+last_of = lambda tok, e: messages(tok, conv_of(tok, e["id"])["id"])[-1]["body"]
+apply_to = lambda team, tok, expect=200: call("POST", f"/roles/{team['roles'][0]['id']}/engagements", {"direction": "APPLY"}, tok, expect)[1]
+invite_to = lambda team, cap, who, expect=200: call("POST", f"/roles/{team['roles'][0]['id']}/engagements", {"direction": "INVITE", "userId": who["id"]}, cap, expect)[1]
+accept = lambda e, tok, expect=200: call("POST", f"/engagements/{e['id']}/accept", {}, tok, expect)[1]
+c_nodata = next(c for c in comps if c["teamMin"] is None and c["teamMax"] is None)       # 比賽資料沒有每隊人數
+c_e = next(c for c in comps if c["teamMin"] == 3)                                         # 每隊至少 3 人
+c_kw = next(c for c in comps if "瓩" in c["name"]); c_film = next(c for c in comps if "短片" in c["name"])
+base = {"title": "X 隊", "need": 2, "skills": one_skill, "intro": ""}
+
+# 題 5：人數規定以官方公告為準，隊長按過「人數確認」才能開隊
+s, out = call("POST", "/cases", dict(base, competitionId=c_e["id"], sizeConfirmed=False), P)
+ok("沒有按「人數確認」不能開隊", s == 400 and "人數確認" in out["message"], out["message"])
+s, out = call("POST", "/cases", dict(base, competitionId=c_e["id"], need=1), P)
+ok("還缺幾人有下限：每隊至少 3 人的比賽，含隊長至少還要找 2 人", s == 400 and "2 到 5" in out["message"], out["message"])
+s, out = call("POST", "/cases", dict(base, competitionId=c_e["id"], hoursPerWeek=41), P); ok("每週需要的時數要在 1–40", s == 400, out["message"])
+# 題 5-a：比賽資料沒有每隊人數，隊長依公告自己填再確認，系統通知管理員
+s, out = call("POST", "/cases", dict(base, competitionId=c_nodata["id"]), P)
+ok("比賽資料沒有每隊人數：要先依公告填上下限", s == 400 and "還沒有資料" in out["message"], out["message"])
+before_admin = len(notices(admin, "COMP_SIZE"))
+X = call("POST", "/cases", dict(base, competitionId=c_nodata["id"], need=4, sizeMin=2, sizeMax=5, hoursPerWeek=4), P, 200)[1]
+ok("隊長填每隊 2–5 人並確認後開隊：隊伍記下人數規定、確認時間、每週時數", X["sizeMin"] == 2 and X["sizeMax"] == 5 and X["sizeByCaptain"] and X["sizeConfirmedAt"]
+   and X["hoursPerWeek"] == 4 and X["need"] == 4)
+size_note = notices(admin, "COMP_SIZE")
+ok("人數是隊長自己填的：通知管理員核對比賽資料", len(size_note) == before_admin + 1 and "2–5 人" in size_note[0]["body"], size_note[0]["body"] if size_note else "")
+ok("開隊就佔用隊長的每週時數", hours_of(P) == (8, 4), "每週 %d 小時，已佔用 %d 小時" % hours_of(P))
+s, out = call("POST", f"/cases/{X['id']}/size-confirm", {"sizeMin": 2, "sizeMax": 4}, Q); ok("只有隊長可以確認人數", s == 403, out["message"])
+GX = call("GET", f"/cases/{X['id']}/conversation", None, P, 200)[1]["conversationId"]
+X = call("POST", f"/cases/{X['id']}/size-confirm", {"sizeMin": 2, "sizeMax": 4}, P, 200)[1]
+ok("公告有變，隊長更正成每隊 2–4 人：超出上限的缺額跟著收掉，隊伍群組留一則說明", X["sizeMax"] == 4 and X["need"] == 3 and "每隊人數：2–4 人" in messages(P, GX)[-1]["body"],
+   messages(P, GX)[-1]["body"])
+seeded = next(x for x in call("GET", "/cases/wall", None, P, 200)[1] if call("GET", f"/cases/{x['id']}", None, P, 200)[1]["sizeConfirmedAt"] is None)
+cap = login(seeded["owner"]["id"])
+s, out = call("POST", f"/cases/{seeded['id']}/registration", {}, cap)
+ok("沒有確認過人數的隊伍不能標記已報名", s == 409 and code(out) == "SIZE_UNCONFIRMED", f"{seeded['title']}：{out['message']}")
+s, out = call("POST", f"/cases/{seeded['id']}/size-confirm", {}, cap)
+ok("比賽資料只有上限、沒有下限：確認時要把上下限填齊", s == 400 and "上下限" in out["message"], out["message"])
+sd = call("POST", f"/cases/{seeded['id']}/size-confirm", {"sizeMin": 2, "sizeMax": call("GET", f"/cases/{seeded['id']}", None, cap, 200)[1]["sizeMax"] or 4}, cap, 200)[1]
+ok("事後補確認：隊伍頁可以補按人數確認", sd["sizeConfirmedAt"] and sd["sizeMin"] == 2 and sd["sizeByCaptain"])
+
+# 題 5：報名前隊長可以調整還缺幾人；題 6-b：每週時數由隊長說明，隨時可以調低，還沒有隊友時才能調高
+s, out = call("PUT", f"/cases/{X['id']}/recruit", {"need": 2}, Q); ok("只有隊長可以調整招募", s == 403, out["message"])
+s, out = call("PUT", f"/cases/{X['id']}/recruit", {"need": 4}, P); ok("缺額不能讓隊伍超過每隊上限", s == 400 and "最多還能找 3 人" in out["message"], out["message"])
+s, out = call("PUT", f"/cases/{X['id']}/recruit", {"need": 0}, P); ok("缺額不能讓隊伍低於每隊下限", s == 400 and "至少要填 1" in out["message"], out["message"])
+X = call("PUT", f"/cases/{X['id']}/recruit", {"need": 2}, P, 200)[1]
+ok("把缺額調成 2 人：隊伍群組留一則說明", X["need"] == 2 and X["teamSize"] == 3 and "還缺 2 人" in messages(P, GX)[-1]["body"], messages(P, GX)[-1]["body"])
+X = call("PUT", f"/cases/{X['id']}/recruit", {"hoursPerWeek": 6}, P, 200)[1]
+ok("還沒有隊友時可以調高每週時數，隊長自己的佔用跟著變", X["hoursPerWeek"] == 6 and hours_of(P) == (8, 6))
+s, out = call("PUT", f"/cases/{X['id']}/recruit", {"hoursPerWeek": 10}, P)
+ok("調高到超過隊長自己的每週時數會被擋下來", s == 422 and "每週時數不夠" in out["message"], out["reasons"][0])
+X = call("PUT", f"/cases/{X['id']}/recruit", {"hoursPerWeek": 4}, P, 200)[1]
+
+# 題 6-b：每週時數累計。Q 每週 6 小時，X 隊與 Y 隊各需要 4 小時 → 只能參加一隊；調到 8 小時才能參加兩隊
+Y = call("POST", "/cases", dict(base, competitionId=c_kw["id"], title="Y 隊"), R, 200)[1]
+call("PUT", "/me/profile", {"hoursPerWeek": 6}, Q, 200)
+accept(apply_to(X, Q), P)
+ok("Q 每週 6 小時，加入 X 隊（4 小時）之後還能投入 2 小時", hours_of(Q) == (6, 4))
+s, out = call("POST", f"/roles/{Y['roles'][0]['id']}/engagements", {"direction": "APPLY"}, Q)
+ok("剩 2 小時不能申請需要 4 小時的 Y 隊，原因講出還能投入幾小時、需要幾小時", s == 422 and "你還能投入 2 小時，這支隊伍需要 4 小時" in "".join(out["reasons"]), "；".join(out["reasons"]))
+s, out = call("POST", f"/roles/{Y['roles'][0]['id']}/engagements", {"direction": "INVITE", "userId": meQ["id"]}, R)
+ok("Y 隊隊長也不能邀請他，原因不透露對方的時數", s == 422 and "每週還能投入的時數不夠" in "".join(out["reasons"]) and "2 小時" not in "".join(out["reasons"]), "；".join(out["reasons"]))
+card = next(x for x in call("GET", f"/cases/wall?competitionId={c_kw['id']}", None, Q, 200)[1] if x["id"] == Y["id"])
+ok("隊伍牆上 Y 隊對他標成不適合，原因是每週時數", card["fit"]["passed"] is False and "每週時數不夠" in card["fit"]["blocked"][0] and card["hoursPerWeek"] == 4, card["fit"]["blocked"][0])
+rec = call("GET", f"/roles/{Y['roles'][0]['id']}/recommendations", None, R, 200)[1]["recommended"]
+ok("Y 隊的推薦隊友名單不列每週時數裝不下的人", all(p["userId"] != meQ["id"] for p in rec) and all(p["freeHours"] >= 4 for p in rec))
+call("PUT", "/me/profile", {"hoursPerWeek": 8}, Q, 200)
+accept(apply_to(Y, Q), R)
+ok("每週時數調成 8 小時後可以參加兩隊，兩隊加起來佔用 8 小時", hours_of(Q) == (8, 8))
+s, out = call("PUT", "/me/profile", {"hoursPerWeek": 7}, Q)
+ok("每週時數不能調到低於已經答應隊伍的時數", s == 409 and code(out) == "HOURS_COMMITTED", out["message"])
+s, out = call("POST", "/cases", dict(base, competitionId=c_film["id"], title="Q 的隊"), Q)
+ok("時數排滿的人也不能再自己開隊", s == 422 and "每週時數不夠，不能開這支隊伍" in out["message"], out["reasons"][0])
+
+# 題 6：裝不下的申請與邀請自動結束（每週時數）。W 每週 8 小時，同時有三筆在等：申請 X 隊、Y 隊邀請、申請 Z 隊
+Z = call("POST", "/cases", dict(base, competitionId=c_e["id"], title="Z 隊"), S, 200)[1]
+w_x, w_y, w_z = apply_to(X, W), invite_to(Y, R, meW), apply_to(Z, W)
+before_s, before_w = resp_of(S), resp_of(W)
+X = accept(w_x, P)
+ok("加入 X 隊後還剩 4 小時：另外兩筆各需要 4 小時、都還裝得下，繼續等回覆", hours_of(W) == (8, 4) and eng_of(W, w_y) == "PENDING" and eng_of(W, w_z) == "PENDING")
+ok("X 隊收滿，自動成隊", X["status"] == "FORMED" and len(X["members"]) == 3)
+accept(w_y, W)
+ok("再加入 Y 隊就排滿 8 小時：申請 Z 隊的那一筆自動結束，對話唯讀", hours_of(W) == (8, 8) and eng_of(W, w_z) == "HOURS_FULL" and conv_of(S, w_z["id"])["readOnly"], last_of(S, w_z))
+ok("對話裡的系統訊息講的是事實：申請人的每週時數已排滿", "申請人的每週時數已排滿" in last_of(S, w_z))
+n_w, n_s = notices(W, "HOURS_FULL"), notices(S, "HOURS_FULL")
+ok("本人收到通知，提醒可以調高每週時數或退出其他隊伍", len(n_w) == 1 and n_w[0]["title"] == "每週時數已排滿，自動結束" and "調高每週時數" in n_w[0]["body"], n_w[0]["body"] if n_w else "")
+ok("隊長看到的文字是「對方的每週時數已排滿，自動結束」，並說明不計入回應紀錄", len(n_s) == 1 and n_s[0]["title"] == "對方的每週時數已排滿，自動結束" and "不計入你的回應紀錄" in n_s[0]["body"],
+   n_s[0]["body"] if n_s else "")
+s, out = call("POST", f"/engagements/{w_z['id']}/accept", {}, S); ok("自動結束的申請不能再接受", s == 409 and code(out) == "INVALID_STATE", out["message"])
+
+# 題 6：同一場比賽報兩隊，最先同意的隊伍成立，其他同時自動結束
+Z1 = call("POST", "/cases", dict(base, competitionId=c_film["id"], title="短片甲隊"), V1, 200)[1]
+Z2 = call("POST", "/cases", dict(base, competitionId=c_film["id"], title="短片乙隊", need=1), V2, 200)[1]
+u1, u2 = apply_to(Z1, U), apply_to(Z2, U)
+before_v2 = resp_of(V2)
+accept(u1, V1)
+ok("同一場比賽申請兩隊：甲隊先同意就加入甲隊，乙隊那一筆同時自動結束", eng_of(U, u2) == "JOINED_OTHER" and conv_of(V2, u2["id"])["readOnly"] and "申請人已加入其他隊伍" in last_of(V2, u2), last_of(V2, u2))
+n_u, n_v = notices(U, "JOINED_OTHER"), notices(V2, "JOINED_OTHER")
+ok("兩邊的通知各講各的事實", len(n_u) == 1 and n_u[0]["title"] == "已加入其他隊伍，自動結束" and len(n_v) == 1 and n_v[0]["title"] == "對方已加入其他隊伍，自動結束", n_v[0]["body"] if n_v else "")
+s, out = call("POST", f"/engagements/{u2['id']}/accept", {}, V2); ok("乙隊隊長之後再按接受也不會成立", s == 409, out["message"])
+
+# 題 6-d：一隊可以多邀，等待回覆的邀請上限是缺額的 3 倍；收滿後其餘的自動結束
+i_p, i_r, i_s = invite_to(Z2, V2, meP), invite_to(Z2, V2, meR), invite_to(Z2, V2, meS)
+s, out = call("POST", f"/roles/{Z2['roles'][0]['id']}/engagements", {"direction": "INVITE", "userId": meV1["id"]}, V2)
+ok("缺 1 人最多同時邀 3 位，第 4 位要等有人回覆", s == 409 and code(out) == "INVITE_LIMIT" and "上限 3 位" in out["message"], out["message"])
+Z2 = accept(i_p, P)
+n_r = notices(R, "FULL")
+ok("第一位同意就收滿成隊，另外兩筆邀請以「名額已滿，自動結束」結束", Z2["status"] == "FORMED" and eng_of(R, i_r) == "FULL" and eng_of(S, i_s) == "FULL"
+   and len(n_r) == 1 and n_r[0]["title"] == "名額已滿，自動結束" and "名額已滿" in last_of(R, i_r), last_of(R, i_r))
+
+# 排程收尾：隊長把每週時數調高之後，等回覆的申請裝不下了
+v_z = apply_to(Z, V1)
+call("PUT", f"/cases/{Z['id']}/recruit", {"hoursPerWeek": 6}, S, 200)
+jobs = call("POST", "/admin/run-jobs", {}, admin, 200)[1]
+ok("排程把裝不下的申請自動結束", jobs["unjoinable"] == 1 and eng_of(V1, v_z) == "HOURS_FULL", f"收尾 {jobs['unjoinable']} 筆")
+ok("排程再跑一次不會重複處理", call("POST", "/admin/run-jobs", {}, admin, 200)[1]["unjoinable"] == 0)
+
+# 已成隊的隊伍：有隊友之後每週時數只能調低；缺額調高回到招募中，調成 0 等於確認成隊
+s, out = call("PUT", f"/cases/{X['id']}/recruit", {"hoursPerWeek": 5}, P); ok("已經有隊友加入，每週時數不能調高", s == 409 and code(out) == "HAS_MEMBERS", out["message"])
+X = call("PUT", f"/cases/{X['id']}/recruit", {"hoursPerWeek": 3}, P, 200)[1]
+ok("每週時數調低：隊友的佔用跟著變少", X["hoursPerWeek"] == 3 and hours_of(Q) == (8, 7) and hours_of(W) == (8, 7))
+X = call("PUT", f"/cases/{X['id']}/recruit", {"need": 1}, P, 200)[1]
+ok("已成隊的隊伍把缺額調成 1：回到招募中", X["status"] == "OPEN" and X["need"] == 1 and "回到招募中" in messages(P, GX)[-1]["body"], messages(P, GX)[-1]["body"])
+call("PUT", f"/cases/{Z['id']}/recruit", {"hoursPerWeek": 3}, S, 200)
+u_x = apply_to(X, U)
+X = call("PUT", f"/cases/{X['id']}/recruit", {"need": 0}, P, 200)[1]
+ok("缺額調成 0 等於確認成隊：還在等回覆的申請以「隊伍已停止招募」結束", X["status"] == "FORMED" and eng_of(U, u_x) == "TEAM_CLOSED" and "隊伍已經成隊" in last_of(U, u_x), last_of(U, u_x))
+
+# 隊伍自己停止招募（解散）：不算誰拒絕，也不算誰沒回覆
+u_z = apply_to(Z, U)
+call("POST", f"/cases/{Z['id']}/cancel", {}, S, 200)
+n_c = notices(U, "CASE_CANCELLED")
+ok("隊長解散隊伍：等回覆的申請記成「隊伍已停止招募」，不是「已婉拒」", eng_of(U, u_z) == "TEAM_CLOSED" and n_c and n_c[0]["title"] == "隊伍已停止招募，自動結束", last_of(U, u_z))
+ok("系統造成的自動結束都不算拒絕、也不算未回應：S 隊長（時數排滿 2 筆、名額已滿 1 筆、隊伍停止招募 1 筆）與乙隊隊長（對方加入別隊 1 筆）的回應紀錄沒有變",
+   resp_of(S) == before_s and resp_of(V2) == before_v2, f"S 已回應 {before_s[0]}、未回應 {before_s[1]}；乙隊隊長已回應 {before_v2[0]}、未回應 {before_v2[1]}")
+ok("自己按接受的那一筆照常算已回應", resp_of(W) == (before_w[0] + 1, before_w[1]))
+# 公告更正後的上限剛好等於現有人數：沒有名額了，直接成隊
+Z1 = call("POST", f"/cases/{Z1['id']}/size-confirm", {"sizeMin": 2, "sizeMax": 2}, V1, 200)[1]
+ok("隊長把每隊人數更正成 2 人，隊上剛好 2 人：缺額收掉，隊伍直接成隊", Z1["status"] == "FORMED" and Z1["need"] == 0 and Z1["sizeMax"] == 2 and len(Z1["members"]) == 2)
+# 收尾：把這一步開的隊伍解散，後面的排程測試只看前面那幾支
+for team, capt in ((X, P), (Y, R), (Z1, V1), (Z2, V2)): call("POST", f"/cases/{team['id']}/cancel", {}, capt, 200)
+ok("解散後每週時數全部釋出", all(hours_of(t)[1] == 0 for t in (P, R, Q, W, S, U, V1, V2)))
 
 step(11, "排程：報名提醒、截止、比賽結束（快轉時鐘）")
 call("POST", f"/engagements/{app_d['id']}/accept", {}, C, 200)

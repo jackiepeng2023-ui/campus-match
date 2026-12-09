@@ -84,7 +84,7 @@ public final class RankingEngine {
         double hoursRatio = role.hoursPerWeek() <= 0 ? 1 : Math.min(c.hoursPerWeek() / (double) role.hoursPerWeek(), 1);
         double overlap = overlapRatio(role.start(), role.end(), c.availFrom(), c.availTo());
         if (c.hoursPerWeek() < role.hoursPerWeek())
-            blocked.add("G3：每週可投入 " + c.hoursPerWeek() + " 小時，低於需求 " + role.hoursPerWeek() + " 小時");
+            blocked.add("G3：每週還能投入 " + c.hoursPerWeek() + " 小時，低於需求 " + role.hoursPerWeek() + " 小時");
         if (overlap <= 0) blocked.add("G3：可用期間與案件期間不重疊");
         double T = hoursRatio * overlap;
         if (T > 0) reasons.add("每週 " + c.hoursPerWeek() + " 小時（需求 " + role.hoursPerWeek() + "），期間重疊 " + Math.round(overlap * 100) + "%");

@@ -3,6 +3,7 @@ package tw.edu.fcu.campus.user;
 import org.springframework.stereotype.Service;
 import tw.edu.fcu.campus.cases.TeamService;
 import tw.edu.fcu.campus.common.ApiException;
+import tw.edu.fcu.campus.common.Commitments;
 import tw.edu.fcu.campus.common.Db;
 import tw.edu.fcu.campus.profile.SkillProfileService;
 import tw.edu.fcu.campus.ranking.RankingEngine;
@@ -150,7 +151,7 @@ public class PeopleService {
             int roleId = Db.i(team.get("roleId"));
             RankingService.RoleCtx ctx = ranking.loadRole(roleId);
             wanted = ctx.role().skills();
-            invitable = Math.max(0, ctx.headcount() - ctx.filled() - ctx.pendingInvites());
+            invitable = Math.max(0, Commitments.inviteLimit(db, ctx.headcount() - ctx.filled()) - ctx.pendingInvites());     // 可以多邀：上限是缺額的幾倍（題 6-d）
             members = db.list("SELECT user_id FROM case_members WHERE case_id = :c", "c", ctx.caseId()).stream().map(r -> Db.i(r.get("user_id"))).collect(Collectors.toSet());
             for (var e : db.list("SELECT id, user_id, direction FROM engagements WHERE case_role_id = :r AND status = 'PENDING'", "r", roleId))
                 pendingBy.put(Db.i(e.get("user_id")), Map.of("id", e.get("id"), "direction", e.get("direction")));
@@ -204,6 +205,7 @@ public class PeopleService {
             m.put("avatar", extra.getOrDefault(u.id(), Map.of()).get("avatar"));
             m.put("intro", extra.getOrDefault(u.id(), Map.of()).get("intro"));
             m.put("hoursPerWeek", u.hours());
+            m.put("freeHours", u.freeHours());          // 還能投入的每週時數（扣掉其他隊伍已經佔用的）
             m.put("timeSlots", slots((String) extra.getOrDefault(u.id(), Map.of()).get("time_slots")));
             m.put("relation", relationRank(u, me) == 0 ? "CROSS_COLLEGE" : relationRank(u, me) == 1 ? "CROSS_DEPT" : "SAME_DEPT");
             // 技能：隊伍要找的排最前面，其次是篩選的那一項，再依階級；最多 4 項，其餘只給數量

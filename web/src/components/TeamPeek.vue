@@ -12,6 +12,7 @@
     <p class="sub" style="margin-bottom:10px">
       <router-link :to="'/competitions/' + t.competition.id" class="strong" @click="$emit('close')">{{ t.competition.name }}</router-link>
       · 報名截止 {{ md(t.competition.applyDeadline) }}（<span :class="{ urgent: t.competition.daysLeft <= 7 }">{{ leftText(t.competition.daysLeft) }}</span>）
+      <template v-if="t.hoursPerWeek"> · 每週需要投入 {{ t.hoursPerWeek }} 小時</template>
     </p>
     <p v-if="t.intro" style="font-size:16px;line-height:1.75">{{ t.intro }}</p>
 

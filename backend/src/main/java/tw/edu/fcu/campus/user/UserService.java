@@ -4,6 +4,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tw.edu.fcu.campus.common.ApiException;
+import tw.edu.fcu.campus.common.Commitments;
 import tw.edu.fcu.campus.common.Db;
 import tw.edu.fcu.campus.config.DemoClock;
 import tw.edu.fcu.campus.config.JwtService;
@@ -91,6 +92,7 @@ public class UserService {
     public Map<String, Object> me(int uid) {
         Map<String, Object> m = new LinkedHashMap<>(basic(uid));
         m.put("availability", db.one("SELECT hours_per_week \"hoursPerWeek\", available_from \"availableFrom\", available_to \"availableTo\" FROM user_availability WHERE user_id = :u", "u", uid));
+        m.put("committedHours", Commitments.committed(db, uid, null));      // 還沒結束的隊伍已經佔用的每週時數（6-b）
         m.put("grades", db.list("""
                 SELECT g.id, g.course_id "courseId", co.name course, co.code, co.requirement, co.credits, co.grade_year "gradeYear", co.term,
                        d.name department, g.score, g.semester,
@@ -160,6 +162,7 @@ public class UserService {
         m.put("awards", aw);
         m.put("stats", st);
         m.put("availability", db.one("SELECT hours_per_week \"hoursPerWeek\", available_from \"availableFrom\", available_to \"availableTo\" FROM user_availability WHERE user_id = :u", "u", uid));
+        m.put("committedHours", Commitments.committed(db, uid, null));      // 還沒結束的隊伍已經佔用的每週時數（6-b）
         return m;
     }
 
@@ -255,14 +258,24 @@ public class UserService {
 
     public record AvailabilityIn(Integer hoursPerWeek, String availableFrom, String availableTo) {}
 
+    @Transactional
     public Map<String, Object> updateAvailability(int uid, AvailabilityIn in) {
         if (in.hoursPerWeek() == null || in.hoursPerWeek() < 0 || in.hoursPerWeek() > 80) throw ApiException.badRequest("每週時數須介於 0–80");
         LocalDate f, t;
         try { f = LocalDate.parse(in.availableFrom()); t = LocalDate.parse(in.availableTo()); } catch (Exception e) { throw ApiException.badRequest("日期格式須為 YYYY-MM-DD"); }
         if (t.isBefore(f)) throw ApiException.badRequest("結束日不可早於開始日");
+        requireNotBelowCommitted(uid, in.hoursPerWeek());
         db.exec("INSERT INTO user_availability VALUES (:u, :h, :f, :t) ON CONFLICT (user_id) DO UPDATE SET hours_per_week = :h, available_from = :f, available_to = :t",
                 "u", uid, "h", in.hoursPerWeek(), "f", f, "t", t);
         return me(uid);
+    }
+
+    /** 每週時數不能調到低於已經答應隊伍的時數（6-b）；要調低，先退出隊伍 */
+    private void requireNotBelowCommitted(int uid, int hours) {
+        Commitments.lockUser(db, uid);      // 和「加入隊伍」排隊：不然同一時間的同意會用到調低前的時數
+        int committed = Commitments.committed(db, uid, null);
+        if (hours < committed)
+            throw ApiException.conflict("HOURS_COMMITTED", "你的隊伍已經佔用每週 " + committed + " 小時，每週時數不能低於這個數字。要調低，先退出其中一支隊伍");
     }
 
     public record GraduationIn(String status, String expectedGraduation, String degree) {}
@@ -326,6 +339,7 @@ public class UserService {
             slots = String.join(",", set);
         }
         if (in.hoursPerWeek() != null && (in.hoursPerWeek() < 0 || in.hoursPerWeek() > 80)) throw ApiException.badRequest("每週時數須介於 0–80");
+        if (in.hoursPerWeek() != null) requireNotBelowCommitted(uid, in.hoursPerWeek());
 
         db.exec("""
                 UPDATE users SET

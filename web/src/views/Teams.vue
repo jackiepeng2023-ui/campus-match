@@ -51,7 +51,7 @@
             <span>{{ md(t.competition.applyDeadline) }} 截止 · <span :class="{ urgent: t.competition.daysLeft <= 7 }">{{ leftText(t.competition.daysLeft) }}</span></span>
           </div>
           <h3>{{ t.competition.name }}</h3>
-          <div class="meta">{{ t.title }} · 隊長 {{ t.owner.name }}（{{ t.owner.department }}）· 目前 {{ t.members }}／{{ t.teamSize }} 人</div>
+          <div class="meta">{{ t.title }} · 隊長 {{ t.owner.name }}（{{ t.owner.department }}）· 目前 {{ t.members }}／{{ t.teamSize }} 人<template v-if="t.hoursPerWeek"> · 每週 {{ t.hoursPerWeek }} 小時</template></div>
           <p v-if="t.intro" class="intro">{{ t.intro }}</p>
           <div class="tags">
             <span v-for="s in skillsOf(t)" :key="s.skillId" class="tag" :class="{ peach: s.required }" :title="s.required ? '一定要會' : '會的話加分'">{{ s.name }}<span v-if="s.required" class="tag-req">必</span></span>
@@ -76,7 +76,7 @@
                 <div v-if="noteOf(t).length" class="tags" style="margin-top:4px"><span v-for="g in noteOf(t)" :key="g.text" :class="g.cls">{{ g.text }}</span></div></td>
               <td data-label="缺的技能"><span v-for="s in skillsOf(t)" :key="s.skillId" class="tag" :class="{ peach: s.required }">{{ s.name }}<span v-if="s.required" class="tag-req">必</span></span>
                 <span v-if="t.competition.advisorRequired" class="tag blue">需指導老師</span></td>
-              <td data-label="人數" class="nowrap">目前 {{ t.members }}／{{ t.teamSize }} 人<template v-if="t.status === 'OPEN'">　<b>缺 {{ t.need }} 人</b></template></td>
+              <td data-label="人數" class="nowrap">目前 {{ t.members }}／{{ t.teamSize }} 人<template v-if="t.status === 'OPEN'">　<b>缺 {{ t.need }} 人</b><span v-if="t.hoursPerWeek" class="sub small">　每週 {{ t.hoursPerWeek }} 小時</span></template></td>
               <td data-label="報名截止" class="nowrap">{{ md(t.competition.applyDeadline) }}<span class="sub small" :class="{ urgent: t.competition.daysLeft <= 7 }">　{{ leftText(t.competition.daysLeft) }}</span></td>
               <td class="acts">
                 <router-link v-if="t.my.pending" :to="'/messages?e=' + t.my.pending.id" class="btn sm">去聊聊</router-link>

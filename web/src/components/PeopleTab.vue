@@ -43,7 +43,7 @@
           <span v-for="s in p.skills" :key="s.skillId" class="tag" :class="{ yellow: s.wanted }">{{ s.name }} {{ s.tier }}</span>
           <span v-if="p.moreSkills" class="why">＋{{ p.moreSkills }} 項</span>
         </div>
-        <div class="meta">{{ relationText[p.relation] }} · 每週可投入 {{ p.hoursPerWeek }} 小時<br />可合作時間：{{ slotSummary(p.timeSlots) }}</div>
+        <div class="meta">{{ relationText[p.relation] }} · 每週可投入 {{ p.hoursPerWeek }} 小時{{ freeText(p) }}<br />可合作時間：{{ slotSummary(p.timeSlots) }}</div>
         <div v-if="p.reasons.length || p.blocked.length" class="tags">
           <span v-for="g in p.reasons" :key="g" class="tag green">{{ g }}</span>
           <span v-if="p.blocked.length" class="why">{{ p.blocked[0] }}</span>
@@ -66,7 +66,7 @@
             <td v-if="team"><span v-if="p.recommended" class="rank" :class="'m' + (p.medal || 0)">{{ medalText[p.medal] || '推薦' }}</span><span v-else class="why">{{ p.blocked[0] || '' }}</span></td>
             <td><div class="person"><Avatar :name="p.name" :avatar="p.avatar" :size="40" /><div><b>{{ p.name }}</b><div class="sub small">{{ p.department }} · {{ grade(p.degree, p.year) }}</div></div></div></td>
             <td data-label="技能"><span v-for="s in p.skills" :key="s.skillId" class="tag" :class="{ yellow: s.wanted }">{{ s.name }} {{ s.tier }}</span><span v-if="p.moreSkills" class="why">＋{{ p.moreSkills }} 項</span></td>
-            <td data-label="每週時間">{{ p.hoursPerWeek }} 小時<div class="sub small">{{ slotSummary(p.timeSlots) }}</div></td>
+            <td data-label="每週時間">{{ p.hoursPerWeek }} 小時{{ freeText(p) }}<div class="sub small">{{ slotSummary(p.timeSlots) }}</div></td>
             <td data-label="合作互評"><span class="peer-tags"><span v-for="t in p.tags" :key="t.code" class="peer-tag">{{ t.label }} ×{{ t.count }}</span><span v-if="!p.tags.length" class="sub">還沒有互評</span></span></td>
             <td class="acts">
               <router-link :to="'/users/' + p.userId" class="btn sm white">看履歷</router-link>
@@ -90,6 +90,8 @@
   </div>
 </template>
 <script setup>
+// 每週時數會被隊伍佔用（待改進事項 6-b）：別的隊伍已經佔掉一部分時，寫出還能投入幾小時
+const freeText = (p) => p.freeHours != null && p.freeHours < p.hoursPerWeek ? `（還能投入 ${p.freeHours}）` : ''
 // 找隊友的「找同學」分頁（FR-08、FR-09）：開放被邀請的同學。我有招募中的隊伍時依隊伍還缺的技能排序，前三名有獎牌；
 // 伺服器只回傳順序與獎牌，不回傳分數。
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'

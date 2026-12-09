@@ -152,3 +152,14 @@ END $$ LANGUAGE plpgsql;
 
 SELECT demo_invite('Imagine 提案組', 'student001@example.edu', '看到你會商業企劃和簡報。我們的原型做好了，想請你幫忙把商業模式講清楚，有興趣聊聊嗎？', 3);
 DROP FUNCTION demo_invite(TEXT, TEXT, TEXT, INT);
+
+-- 每週時數（待改進事項 題 6-b）：加入或開隊會佔用履歷上的每週時數，剩下的不夠就不能再加入。
+-- 示範帳號原本每週 4 小時，開一支隊伍（預設每週 4 小時）就排滿，上面那筆等待回覆的邀請會跟著自動結束，示範不出「8 小時可以參加兩隊」。
+-- 這裡調成 8 小時：開一隊之後還能再加入一隊，第三隊才會被擋下來。
+UPDATE user_availability SET hours_per_week = 8
+WHERE user_id = (SELECT id FROM users WHERE email = 'student001@example.edu') AND hours_per_week < 8;
+
+-- 人數確認（待改進事項 題 5）：示範隊伍的隊長都對照過官方公告。比賽資料沒有每隊人數的隊伍留著沒確認，示範「隊長自己填再確認」。
+UPDATE cases c SET size_confirmed_at = c.created_at
+FROM competitions cp
+WHERE cp.id = c.competition_id AND cp.team_min IS NOT NULL AND cp.team_max IS NOT NULL AND c.size_confirmed_at IS NULL;

@@ -2,7 +2,7 @@
 
 ![Fomo鬆 橫幅：找到跨系夥伴，讓你的創意有人一起完成](web/src/assets/brand/banner-teammates-1024.webp)
 
-> **3.1 開發中（分支 `fomo-3.1`，2026-11-23；五頁介面 2026-12-07；示範日期與 AI 助理用語 2026-12-08，在分支 `ui-five-tabs`）**
+> **3.1 開發中（分支 `fomo-3.1`，2026-11-23；五頁介面 2026-12-07；示範日期與 AI 助理用語 2026-12-08；第 1 批（人數確認、每週時數、自動結束）2026-12-10，在分支 `ui-five-tabs`）**
 >
 > 3.1 只做比賽，主線七步：選比賽 → 開隊 → 推薦／找隊 → 申請／邀請 → 洽談 → 成隊 → 報名追蹤，並加上即時通訊與新的介面（Fomo鬆）。
 > 網頁的主選單是五格：找比賽、找隊友（找隊伍、找同學）、找老師、訊息、個人頁；另有通知中心、個人管理中心與 AI 助理浮動視窗。
@@ -14,6 +14,9 @@
 > | [`docs/3.1/實作紀錄-M0-M4.md`](docs/3.1/實作紀錄-M0-M4.md) | 主線七步：已經做了什麼、怎麼驗證、和設計哪裡不一樣、還沒做的 |
 > | [`docs/3.1/實作紀錄-五頁介面.md`](docs/3.1/實作紀錄-五頁介面.md) | 五頁介面：每一頁做了什麼、排序規則、新增的 API 與欄位、測試結果、還沒做的 |
 > | [`docs/3.1/實作紀錄-確認事項.md`](docs/3.1/實作紀錄-確認事項.md) | 示範模式的系統日期、AI 助理不顯示分數、舊 API 不回傳別人的評價數字：做法、測試結果、還沒做的 |
+> | [`docs/3.1/實作紀錄-通知與公開名稱.md`](docs/3.1/實作紀錄-通知與公開名稱.md) | 通知開關、Email 通知、履歷上的名稱預設公開 |
+> | [`docs/3.1/待改進事項.md`](docs/3.1/待改進事項.md) | 2026-12-10 確認的決定、分成五批的內容與每一批的狀態 |
+> | [`docs/3.1/實作紀錄-第1批.md`](docs/3.1/實作紀錄-第1批.md) | 第 1 批：每隊人數確認、調整招募、每週時數累計、自動結束、多邀上限：規則、API、測試結果、還沒做的 |
 > | [`docs/3.1/screenshots/`](docs/3.1/screenshots) | 目前的畫面（42 張） |
 >
 > 已完成：M0（遷移工具、啟動檢查）、M1（只做比賽、開隊、隊伍牆）、M3（即時通訊）、M4 核心（提前成隊、退出與請離、報名追蹤）、新的網頁；
@@ -23,7 +26,7 @@
 > 和 2.0 不同、啟動前要知道的事：
 > 1. 專題、短期支援、研究協作已停用；成長儀表板與知識圖譜的畫面已移除（AI 成長建議 Prompt 搬到個人頁）。
 > 2. 正式模式（`APP_SEED_MODE=reference`）必須設 `APP_JWT_SECRET`、`APP_DEMO_CLOCK=false`、`APP_RESET_ON_START=false`，否則拒絕啟動。
-> 3. 測試改成 `backend/tools/fomo_e2e.py`（主線，141 項）、`web/tools/fomo_ui.cjs`（網頁，117 項）與 `backend/tools/notify_e2e.py`（通知開關與 Email，58 項，要先啟動收信替身 `mail_sink.py`）；2.0 的 `demo_e2e.py`、`ui_smoke.cjs` 已移除。
+> 3. 測試改成 `backend/tools/fomo_e2e.py`（主線，192 項）、`web/tools/fomo_ui.cjs`（網頁，128 項）與 `backend/tools/notify_e2e.py`（通知開關與 Email，58 項，要先啟動收信替身 `mail_sink.py`）；2.0 的 `demo_e2e.py`、`ui_smoke.cjs` 已移除。
 > 4. 示範模式的系統日期從基準日起算（`APP_DEMO_TODAY`，預設 `2026-12-08`），不一定是真實的今天：示範隊伍掛在真實的比賽上，這樣資料與測試才不會隨真實日期過期。
 >    登入頁會寫出系統日期。`APP_DEMO_TODAY=real` 改用真實日期；正式模式不看這個設定。
 > 5. 網頁開發時 WebSocket 也走代理；後端不在 8080 時用 `VITE_PROXY_TARGET` 指定。
@@ -32,6 +35,14 @@
 >    帳號設定有「隊伍動態」「新訊息」兩個開關，其餘通知固定開著。示範帳號的信箱（example.edu）不是真的，不會寄，寄信主機是本機時例外。
 > 8. 履歷上證照、作品、得獎的名稱改成預設公開，本人可以在「編輯履歷」關掉；證明連結、成績與分數仍然只有本人看得到。
 >    下面 2.0 段落裡的畫面描述與「什麼資料會送到 Claude API」已不是現況，以《實作紀錄：六件確認事項》第 3 節為準。
+> 9. 2026-12-10 第 1 批（《實作紀錄：第 1 批》）：
+>    - 開隊要對照官方報名公告按「人數確認」；比賽資料沒有每隊人數時，隊長自己填上下限，系統通知管理員。沒有確認過人數的隊伍不能標記已報名。
+>    - 每週時數有上限：每個人在履歷填每週可以投入幾小時，每支隊伍每週需要幾小時由隊長開隊時填。還沒結束的隊伍時數加總不能超過自己填的時數，超過就不能申請、被邀請或開隊。
+>      示範帳號 student001 的每週時數因此由 4 改成 8 小時（開一隊之後還能再加入一隊）。
+>    - 已經不可能成立的申請與邀請由系統自動結束（回覆逾時、對方加入同場的另一隊、對方每週時數排滿、名額已滿、隊伍停止招募），只有回覆逾時計入回應率。
+>    - 一隊可以多邀：等待回覆的邀請上限是缺額的 `invite_factor` 倍（預設 3）、最多 `max_pending_invites` 位（預設 10），兩個都在管理頁的參數裡。
+>    - 開隊的 API（`POST /cases`）多了必填的 `sizeConfirmed`，選填 `hoursPerWeek`、`sizeMin`、`sizeMax`；新增 `POST /cases/{id}/size-confirm`、`PUT /cases/{id}/recruit`。
+>    - 呼叫模型的輸出上限調大（AI 助理 8,192、擷取 4,096 個 token）；AI 助理的思考強度可以用 `APP_ANTHROPIC_EXTRA_BODY` 設定（§11.1）。
 >
 > **以下是 2.0 的說明**，提到案件類型、成長儀表板、`demo_e2e.py`、`ui_smoke.cjs` 的段落還沒改寫（排在 M7）。
 
@@ -494,7 +505,12 @@ Base URL `/api/v1`；除註冊、登入、`/meta`、`/health` 外皆需 `Authori
 | AI 助理（多步驟工具呼叫） | `claude-sonnet-5-5` | `APP_ANTHROPIC_MODEL` | Messages API，工具呼叫迴圈 |
 | AI 擷取（課綱、簡章） | `claude-haiku-5-5` | `APP_ANTHROPIC_MODEL_FAST` | 結構化輸出（`output_config.format`，JSON Schema） |
 
-請求只帶 `model`、`max_tokens`、`system`、`messages`，以及 `tools` 或 `output_config`；標頭 `x-api-key`、`anthropic-version`。成本估算的預設單價為每百萬 token 輸入 2 美元、輸出 10 美元（Claude Sonnet 5.5 的公告價，2026-11-11 查閱官方定價頁；換模型時請同步調整，實際以帳單為準）。
+請求只帶 `model`、`max_tokens`、`system`、`messages`，以及 `tools` 或 `output_config`；標頭 `x-api-key`、`anthropic-version`。
+
+**輸出上限與思考強度**（2026-12-10）：`max_tokens` 是 AI 助理每次呼叫 8,192、擷取 4,096。這兩個模型預設會先思考，思考用掉的 token 也算在 `max_tokens` 裡，上限太小時回覆會被截掉；上限只是封頂，費用照實際用量計算。
+Claude Sonnet 5.5 在 API 上的思考強度預設是 high；AI 助理做的是工具呼叫，想省費用與時間可以設成 medium：`APP_ANTHROPIC_EXTRA_BODY={"output_config":{"effort":"medium"}}`。這個設定只會套到 AI 助理的呼叫——擷取的請求本來就帶著 `output_config`（指定輸出格式），程式不會覆蓋已經有的欄位。
+依據是 Anthropic 官方文件（2026-12-10 查閱）：[Claude Sonnet 5.5 遷移指南](https://platform.claude.com/docs/en/models/sonnet-5-5/migration-guide)、[Effort](https://platform.claude.com/docs/en/build-with-claude/effort)。設成 medium 之後的實際表現還沒有用真實模型量測過，請先跑 `agent_eval.py` 再決定。
+成本估算的預設單價為每百萬 token 輸入 2 美元、輸出 10 美元（Claude Sonnet 5.5 的公告價，2026-11-11 查閱官方定價頁；換模型時請同步調整，實際以帳單為準）。
 
 ### 11.2 環境變數
 
@@ -507,7 +523,7 @@ Base URL `/api/v1`；除註冊、登入、`/meta`、`/health` 外皆需 `Authori
 | `APP_ANTHROPIC_VERSION` | `2023-06-01` | `anthropic-version` 標頭 |
 | `APP_ANTHROPIC_BASE_URL` | `https://api.anthropic.com` | API 端點（測試時指向 `mock_anthropic.py`） |
 | `APP_ANTHROPIC_TIMEOUT` | `90` | 每次呼叫逾時秒數 |
-| `APP_ANTHROPIC_EXTRA_BODY` | 空 | 選用：併入請求的 JSON 物件（模型專屬參數） |
+| `APP_ANTHROPIC_EXTRA_BODY` | 空 | 選用：併入請求的 JSON 物件（模型專屬參數）；請求裡已經有的欄位不會被覆蓋。例：`{"output_config":{"effort":"medium"}}`（§11.1） |
 | `APP_ANTHROPIC_PRICE_IN`／`_OUT` | `2.0`／`10.0` | 成本估算單價（美元／百萬 token） |
 | `APP_SYLLABUS_FETCH` | `true` | 是否向逢甲課程檢索系統擷取公開課綱 |
 | `APP_SEED_MODE` | `demo` | `demo`：50 位虛構示範學生＋劇本資料；`reference`：正式上線，只載入參考資料 |
@@ -614,7 +630,7 @@ Demo 模式載入 50 位**虛構**示範學生（學士 35、碩士 10、博士 
 | student002@example.edu | 王雅婷，資工三 | AI 助理主角：Python、機器學習進階，缺深度學習 → 助理找到互補隊友與指導老師 |
 | student005@example.edu | 王子軒，創設二 | 競賽頁手動流程：找隊友、找老師、起草；作品集驗證（自述 → 已驗證） |
 | student007@example.edu | 葉品妍，資工二 | 自述偏高（Vue、HTML/CSS 進階・自述）→ 結案互評相符度低 → 可信度下降 |
-| student001@example.edu | 江筱涵，企管三 | 發案方：「創業競賽需要網站 Demo」 |
+| student001@example.edu | 江筱涵，企管三 | 發案方：「創業競賽需要網站 Demo」。3.1 的示範主角；每週可投入 8 小時（2026-12-10 由 4 改成 8，見上面第 9 點） |
 | student003@example.edu | 葉宇翔，資工四 | Spring Boot 進階，結案後取得結案證據（已驗證） |
 | student006@example.edu | 簡建宏，創設四 | 技能符合但每週只有 2 小時 → 被時間閘門擋下 |
 | student008@example.edu | 蕭婉婷，資工博三 | 研究生：成績先換算到共同量尺 |
@@ -785,6 +801,7 @@ docs/
 
 | 版本 | 日期 | 內容 |
 |---|---|---|
+| 3.1 第 1 批 | 2026-12-10 | 每隊人數以官方公告為準並由隊長確認；報名前可調整缺額與每週時數；每週時數累計上限；同場最先同意的隊伍成立；一隊可以多邀；五種自動結束各用符合事實的文字，只有回覆逾時計入回應率；AI 輸出上限調大。資料庫遷移 `V3_4_0`。細節見 [`docs/3.1/實作紀錄-第1批.md`](docs/3.1/實作紀錄-第1批.md) |
 | 2.0 | 2026-11-11 | NAPAI 決賽版。評估機制改為 Skill／Level（0–100、三階）／Evidence（自述｜已驗證、不疊加）；能力盤點模組；競賽、學生、教師三個媒合 Agent；AI 助理入口（Claude 工具呼叫＋規則模式備援、待確認動作、去識別化、輸出檢核、軌跡、指標）；課綱與簡章的 AI 擷取；競賽 28 筆、教師 305 位；同意條款 v2；網頁與 iOS 對應畫面；評測工具與決賽文件 |
 | 1.1 | 2026-11-02 | 知識圖譜與 Obsidian Vault 匯出；科目→技能規則擴充；正式上線模式；逢甲 112–115 入學年度正式科目表 |
 | 1.0 | 2026-10-27 | Demo 版：50 位示範學生、8 步閉環劇本、網頁內嵌於 jar、iOS App、APNs |

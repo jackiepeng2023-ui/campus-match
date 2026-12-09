@@ -1,6 +1,7 @@
 package tw.edu.fcu.campus;
 
 import org.junit.jupiter.api.Test;
+import tw.edu.fcu.campus.cases.TeamService;
 import tw.edu.fcu.campus.ranking.RankingEngine;
 
 import java.time.LocalDate;
@@ -110,5 +111,22 @@ class RankingEngineTest {
         var full = new RankingEngine.Role(6, s, e, role.skills(), "商學院", "企業管理學系", true, 0);
         var r = engine.evaluate(full, cand(Map.of(8, 95), 8, null, 0, 1, 1, "資電學院", "資訊工程學系", false, false, false), RankingEngine.Weights.DEFAULT);
         assertTrue(r.blockedBy().stream().anyMatch(b -> b.startsWith("G4")));
+    }
+
+    /**
+     * 每週時數的閘門看的是「還能投入」的時數（履歷填的時數扣掉其他隊伍已經佔用的，待改進事項 6-b）；
+     * 引擎輸出的原因要能改寫成給學生看的白話：本人看到自己還能投入幾小時，隊長看別人時不透露對方的時數。
+     */
+    @Test
+    void hoursGateSpeaksOfRemainingHoursAndReadsPlainly() {
+        var r = engine.evaluate(role, cand(Map.of(8, 95), 2, null, 0, 1, 1, "資電學院", "資訊工程學系", false, false, false), RankingEngine.Weights.DEFAULT);
+        assertFalse(r.passed());
+        assertEquals(List.of("G3：每週還能投入 2 小時，低於需求 6 小時"), r.blockedBy());
+        assertEquals(List.of("每週時數不夠：你還能投入 2 小時，這支隊伍需要 6 小時"), TeamService.plain(r.blockedBy()));
+        var other = TeamService.plain(r.blockedBy(), true);
+        assertEquals(List.of("這位同學每週還能投入的時數不夠（這支隊伍每週需要 6 小時）"), other);
+        assertFalse(other.get(0).contains("2 小時"));
+        // 剛好夠就通過
+        assertTrue(engine.evaluate(role, cand(Map.of(8, 95), 6, null, 0, 1, 1, "資電學院", "資訊工程學系", false, false, false), RankingEngine.Weights.DEFAULT).passed());
     }
 }

@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tw.edu.fcu.campus.common.ApiException;
+import tw.edu.fcu.campus.common.Commitments;
 import tw.edu.fcu.campus.common.Db;
 import tw.edu.fcu.campus.config.DemoClock;
 import tw.edu.fcu.campus.profile.SkillProfileService;
@@ -63,19 +64,24 @@ public class RankingService {
 
     // ---------- 候選人 ----------
     /** open：開放被邀請（FR-03）。關掉的人不進推薦名單，但他自己申請時照常評估 */
-    public record UserRow(int id, String name, String college, String dept, String degree, int year, int hours, LocalDate from, LocalDate to, boolean open) {}
+    /** hours：履歷填的每週可投入時數；committed：還沒結束的隊伍已經佔用的時數（6-b） */
+    public record UserRow(int id, String name, String college, String dept, String degree, int year, int hours, LocalDate from, LocalDate to, boolean open, int committed) {
+        public int freeHours() { return Math.max(0, hours - committed); }
+    }
 
     public List<UserRow> loadStudents(Integer onlyUserId) {
         return db.list("""
                 SELECT u.id, u.name, u.degree, u.year, d.name dept, col.name college, u.open_to_invite,
-                       coalesce(a.hours_per_week, 0) hours, a.available_from, a.available_to
+                       coalesce(a.hours_per_week, 0) hours, a.available_from, a.available_to, """ + Commitments.sql("u.id", "NULL") + """
+                        committed
                 FROM users u JOIN departments d ON d.id = u.department_id JOIN colleges col ON col.id = d.college_id
                 LEFT JOIN user_availability a ON a.user_id = u.id
                 WHERE u.role = 'STUDENT' AND u.deidentified_at IS NULL AND (cast(:uid AS int) IS NULL OR u.id = :uid)""", "uid", onlyUserId)
                 .stream().map(r -> new UserRow(Db.i(r.get("id")), (String) r.get("name"), (String) r.get("college"), (String) r.get("dept"),
                         (String) r.get("degree"), Db.i(r.get("year")), Db.i(r.get("hours")),
                         r.get("available_from") == null ? null : ((Date) r.get("available_from")).toLocalDate(),
-                        r.get("available_to") == null ? null : ((Date) r.get("available_to")).toLocalDate(), Boolean.TRUE.equals(r.get("open_to_invite")))).toList();
+                        r.get("available_to") == null ? null : ((Date) r.get("available_to")).toLocalDate(), Boolean.TRUE.equals(r.get("open_to_invite")),
+                        Db.i(r.get("committed")))).toList();
     }
 
     /** 一位學生的 Skill Profile（供引擎與三個媒合 Agent 共用）：分數、階級、可信狀態標籤 */
@@ -99,7 +105,7 @@ public class RankingService {
     public RankingEngine.Candidate candidate(UserRow u, SkillSet sk, StatsService.Stats st, int ownerId, Set<Integer> members, Set<Integer> pending) {
         if (sk == null) sk = SkillSet.EMPTY;
         return new RankingEngine.Candidate(u.id(), u.name(), u.college(), u.dept(), sk.scores(), sk.levels(), sk.trust(),
-                u.hours(), u.from(), u.to(), st.peerScore(), st.awardScore(), st.responseRate(), st.credibility(),
+                u.freeHours(), u.from(), u.to(), st.peerScore(), st.awardScore(), st.responseRate(), st.credibility(),
                 u.id() == ownerId, members.contains(u.id()), pending.contains(u.id()), st.activeCases());
     }
 
@@ -171,7 +177,7 @@ public class RankingService {
         }
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("role", Map.of("id", roleId, "roleName", ctx.roleName(), "headcount", ctx.headcount(), "filled", ctx.filled(),
-                "pendingInvites", ctx.pendingInvites(), "invitable", Math.max(0, ctx.headcount() - ctx.filled() - ctx.pendingInvites()),
+                "pendingInvites", ctx.pendingInvites(), "invitable", Math.max(0, Commitments.inviteLimit(db, ctx.headcount() - ctx.filled()) - ctx.pendingInvites()),
                 "skills", ctx.role().skills()));
         out.put("weights", w);
         out.put("recommended", passed.stream().map(r -> view(r, byId.get(r.userId()), st.get(r.userId()))).toList());
@@ -183,6 +189,7 @@ public class RankingService {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("userId", u.id()); m.put("name", u.name()); m.put("college", u.college()); m.put("dept", u.dept());
         m.put("degree", u.degree()); m.put("year", u.year()); m.put("hoursPerWeek", u.hours());
+        m.put("freeHours", u.freeHours());              // 還能投入的每週時數（扣掉其他隊伍已經佔用的）
         m.put("score", r.score()); m.put("breakdown", r.breakdown()); m.put("reasons", r.reasons()); m.put("blockedBy", r.blockedBy());
         m.put("stats", st.toMap());
         return m;

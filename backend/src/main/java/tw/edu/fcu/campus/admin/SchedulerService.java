@@ -48,6 +48,7 @@ public class SchedulerService {
         if (!dbInit.ready) { out.put("skipped", "資料重建中"); return out; }      // Demo 重置或啟動初始化期間不跑排程
         out.put("remind", safe("remind", cases::remindDue));
         out.put("expire", safe("expire", cases::expireDue));
+        out.put("unjoinable", safe("unjoinable", cases::sweepUnjoinable));
         out.put("registrationReminder", safe("registrationReminder", teams::registrationReminders));
         out.put("closeVoteTimeout", safe("closeVoteTimeout", reviews::closeVoteTimeout));
         out.put("autoClose", safe("autoClose", reviews::autoClose));

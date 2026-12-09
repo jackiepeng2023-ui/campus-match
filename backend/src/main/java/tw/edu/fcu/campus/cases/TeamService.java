@@ -4,6 +4,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tw.edu.fcu.campus.common.ApiException;
+import tw.edu.fcu.campus.common.Commitments;
 import tw.edu.fcu.campus.common.Db;
 import tw.edu.fcu.campus.common.events.TeamEvents.*;
 import tw.edu.fcu.campus.config.DemoClock;
@@ -40,9 +41,15 @@ public class TeamService {
         this.db = db; this.clock = clock; this.notify = notify; this.ranking = ranking; this.cases = cases; this.events = events;
     }
 
-    // ---------- 開隊（FR-06）：隊名、還缺幾人、想找的技能、一句話；截止日與人數上限由比賽帶入 ----------
+    // ---------- 開隊（FR-06）：隊名、還缺幾人、每週時數、想找的技能、一句話；截止日由比賽帶入 ----------
     public record TeamSkillIn(Integer skillId, Boolean required, Integer minLevel) {}
-    public record TeamIn(Integer competitionId, String title, Integer need, List<TeamSkillIn> skills, String intro) {}
+    /**
+     * hoursPerWeek：這支隊伍每週需要投入的時數（6-b），沒給就用預設值。
+     * sizeMin／sizeMax：比賽資料沒有每隊人數、或和官方公告不一樣時，隊長依公告自己填（5-a）。
+     * sizeConfirmed：隊長按了「人數確認」（題 5），沒按不能開隊。
+     */
+    public record TeamIn(Integer competitionId, String title, Integer need, List<TeamSkillIn> skills, String intro,
+                         Integer hoursPerWeek, Integer sizeMin, Integer sizeMax, Boolean sizeConfirmed) {}
 
     @Transactional
     public Map<String, Object> create(int uid, TeamIn in) {
@@ -50,7 +57,7 @@ public class TeamService {
             throw ApiException.forbidden("只有學生帳號可以開隊");
         if (in.competitionId() == null) throw ApiException.badRequest("請先選一場比賽");
         var comp = db.one("""
-                SELECT id, coalesce(nullif(short_name, ''), name) display, apply_deadline, event_date, team_max, approved
+                SELECT id, coalesce(nullif(short_name, ''), name) display, apply_deadline, event_date, team_min, team_max, approved
                 FROM competitions WHERE id = :id""", "id", in.competitionId());
         if (comp == null || !Boolean.TRUE.equals(comp.get("approved"))) throw ApiException.badRequest("找不到這場比賽");
         LocalDate today = LocalDate.now(clock);
@@ -63,11 +70,19 @@ public class TeamService {
         if (title.length() > 40) throw ApiException.badRequest("隊名最多 40 個字");
         String intro = in.intro() == null ? "" : in.intro().trim();
         if (intro.length() > 200) throw ApiException.badRequest("一句話介紹最多 200 個字");
-        if (in.need() == null || in.need() < 1) throw ApiException.badRequest("還缺幾人至少填 1");
-        Integer teamMax = comp.get("team_max") == null ? null : Db.i(comp.get("team_max"));
-        if (teamMax != null && 1 + in.need() > teamMax)
-            throw ApiException.badRequest(teamMax <= 1 ? "這場比賽是個人賽，不需要開隊" : "這場比賽每隊最多 " + teamMax + " 人，含你自己最多還能找 " + (teamMax - 1) + " 人");
-        if (in.need() > 20) throw ApiException.badRequest("還缺幾人最多填 20");
+        // 人數規定以官方報名公告為準（題 5、5-a）：比賽資料有就用資料；資料缺漏、或隊長對照公告後填了不一樣的數字，用隊長填的
+        Integer compMin = comp.get("team_min") == null ? null : Db.i(comp.get("team_min")), compMax = comp.get("team_max") == null ? null : Db.i(comp.get("team_max"));
+        Integer min = in.sizeMin() != null ? in.sizeMin() : compMin, max = in.sizeMax() != null ? in.sizeMax() : compMax;
+        if (min == null || max == null) throw ApiException.badRequest(missingSize(compMin, compMax));
+        checkRule(min, max);
+        if (max <= 1) throw ApiException.badRequest("這場比賽是個人賽，不需要開隊");
+        if (!Boolean.TRUE.equals(in.sizeConfirmed())) throw ApiException.badRequest("請先對照官方公告，按「人數確認」");
+        int lo = Math.max(1, min - 1), hi = max - 1;
+        if (in.need() == null || in.need() < lo || in.need() > hi)
+            throw ApiException.badRequest("這場比賽每隊 " + range(min, max) + " 人，含你自己，還缺幾人要填 " + (lo == hi ? lo : lo + " 到 " + hi));
+        boolean byCaptain = !Objects.equals(min, compMin) || !Objects.equals(max, compMax);
+        int hours = in.hoursPerWeek() == null ? cases.param("default_role_hours", 4) : in.hoursPerWeek();
+        if (hours < 1 || hours > 40) throw ApiException.badRequest("每週需要投入的時數須介於 1–40");
 
         // 技能條件至少 1 項、從技能表選（D63）；沒勾「一定要會」的只影響排序
         if (in.skills() == null || in.skills().isEmpty()) throw ApiException.badRequest("至少選 1 項想找的技能");
@@ -79,29 +94,61 @@ public class TeamService {
             if (db.count("SELECT count(*) FROM skills WHERE id = :s", "s", s.skillId()) == 0) throw ApiException.badRequest("技能表裡沒有這項技能");
         }
 
+        Commitments.lockUser(db, uid);         // 同一個人同時開隊、同時被接受：一次只處理一件（同場一隊、每週時數）
         cases.assertNotInCompetition(uid, in.competitionId(), null);
-        int max = cases.param("max_open_cases", 0);
-        if (max > 0 && db.count("SELECT count(*) FROM cases WHERE owner_id = :u AND status = 'OPEN'", "u", uid) >= max)
-            throw ApiException.conflict("LIMIT", "同時招募中的隊伍已達上限 " + max + " 支");
+        int maxOpen = cases.param("max_open_cases", 0);
+        if (maxOpen > 0 && db.count("SELECT count(*) FROM cases WHERE owner_id = :u AND status = 'OPEN'", "u", uid) >= maxOpen)
+            throw ApiException.conflict("LIMIT", "同時招募中的隊伍已達上限 " + maxOpen + " 支");
+
+        cases.requireHours(uid, null, hours, "開這支隊伍");
 
         Instant now = clock.instant();
         // 隊伍的結束日 = 比賽日期；比賽還沒公告日期時，先抓報名截止後一段時間（可調參數），免得報名一截止群組就變唯讀
         LocalDate end = comp.get("event_date") == null ? deadline.plusDays(cases.param("team_days_without_event_date", 120)) : ((java.sql.Date) comp.get("event_date")).toLocalDate();
         if (end.isBefore(deadline)) end = deadline;
         int id = db.insertReturningId("""
-                INSERT INTO cases (owner_id, title, type, description, team_size, apply_deadline, start_date, end_date, status, created_at, competition_id)
-                VALUES (:o, :t, 'COMPETITION', :d, :n, :dl, :s, :e, 'OPEN', :c, :comp) RETURNING id""",
+                INSERT INTO cases (owner_id, title, type, description, team_size, apply_deadline, start_date, end_date, status, created_at, competition_id,
+                                   size_min, size_max, size_confirmed_at, size_by_captain)
+                VALUES (:o, :t, 'COMPETITION', :d, :n, :dl, :s, :e, 'OPEN', :c, :comp, :smin, :smax, :c, :sby) RETURNING id""",
+                "smin", min, "smax", max, "sby", byCaptain,
                 "o", uid, "t", title, "d", intro, "n", 1 + in.need(),
                 "dl", Db.ts(deadline.atTime(23, 59).atZone(TZ).toInstant()), "s", today, "e", end, "c", Db.ts(now), "comp", in.competitionId());
         cases.addMember(id, uid, null, true, in.competitionId());
         int roleId = db.insertReturningId("INSERT INTO case_roles (case_id, role_name, headcount, hours_per_week) VALUES (:c, :n, :h, :w) RETURNING id",
-                "c", id, "n", DEFAULT_ROLE, "h", in.need(), "w", cases.param("default_role_hours", 4));
+                "c", id, "n", DEFAULT_ROLE, "h", in.need(), "w", hours);
         for (TeamSkillIn s : in.skills())
             db.exec("INSERT INTO case_role_skills (case_role_id, skill_id, min_level, is_required) VALUES (:r, :s, :m, :q)",
                     "r", roleId, "s", s.skillId(), "m", s.minLevel() == null ? 1 : s.minLevel(), "q", Boolean.TRUE.equals(s.required()));
-        notify.log(uid, "case", id, "OPEN_TEAM", "{\"competitionId\":" + in.competitionId() + ",\"need\":" + in.need() + "}");
+        notify.log(uid, "case", id, "OPEN_TEAM", "{\"competitionId\":" + in.competitionId() + ",\"need\":" + in.need() + ",\"hoursPerWeek\":" + hours + "}");
         cases.opened(id, uid, title);
+        cases.closeOthersOf(uid, in.competitionId(), id);      // 自己開隊也算加入：同場的其他申請、時數裝不下的申請自動結束（題 6）
+        if (byCaptain) tellAdminsSize(uid, in.competitionId(), (String) comp.get("display"), compMin, compMax, min, max);
         return cases.detail(id, uid, false);
+    }
+
+    /** 比賽資料的每隊人數不齊時的說明：完全沒有，或只有上限、只有下限 */
+    private static String missingSize(Integer compMin, Integer compMax) {
+        if (compMin == null && compMax == null) return "這場比賽的每隊人數還沒有資料，請對照官方公告填上下限";
+        return "這場比賽的每隊人數資料不完整（只有" + (compMax != null ? "上限 " + compMax : "下限 " + compMin) + " 人），請對照官方公告把上下限填齊";
+    }
+
+    private static void checkRule(int min, int max) {
+        if (min < 1 || max < min || max > 50) throw ApiException.badRequest("每隊人數的上下限不合理：下限至少 1、上限不能小於下限、上限最多 50");
+    }
+
+    private static String range(Integer min, Integer max) {
+        if (min == null && max == null) return "人數未公告";
+        if (min == null) return "最多 " + max;
+        if (max == null) return "至少 " + min;
+        return min.equals(max) ? String.valueOf(max) : min + "–" + max;
+    }
+
+    /** 隊長依公告填的人數和比賽資料不一樣（或資料缺漏）：通知管理員核對並補資料（5-a） */
+    private void tellAdminsSize(int uid, int competitionId, String compName, Integer compMin, Integer compMax, int min, int max) {
+        String was = compMin == null && compMax == null ? "比賽資料沒有每隊人數" : "比賽資料是每隊 " + range(compMin, compMax) + " 人";
+        for (var a : db.list("SELECT id FROM users WHERE role = 'ADMIN' ORDER BY id"))
+            notify.notify(Db.i(a.get("id")), "COMP_SIZE", "比賽的每隊人數要核對", "「" + compName + "」" + was + "，有隊長依官方公告填 " + range(min, max) + " 人。請核對後更新比賽資料", "/admin");
+        notify.log(uid, "competition", competitionId, "SIZE_REPORTED", "{\"min\":" + min + ",\"max\":" + max + "}");
     }
 
     // ---------- 隊伍牆（FR-07）：招募中的比賽隊伍；登入者是學生時附上「適合我」 ----------
@@ -129,9 +176,10 @@ public class TeamService {
         // 缺口與技能條件：一次取回
         Map<Integer, List<Map<String, Object>>> rolesByCase = new LinkedHashMap<>();
         Map<Integer, Map<String, Object>> roleById = new LinkedHashMap<>();
-        for (var r : db.list("SELECT id, case_id, headcount, filled_count FROM case_roles WHERE case_id IN (:ids) ORDER BY id", "ids", caseIds)) {
+        for (var r : db.list("SELECT id, case_id, headcount, filled_count, hours_per_week FROM case_roles WHERE case_id IN (:ids) ORDER BY id", "ids", caseIds)) {
             Map<String, Object> role = new LinkedHashMap<>();
             role.put("id", r.get("id")); role.put("need", Db.i(r.get("headcount")) - Db.i(r.get("filled_count"))); role.put("skills", new ArrayList<Map<String, Object>>());
+            role.put("hoursPerWeek", r.get("hours_per_week"));
             rolesByCase.computeIfAbsent(Db.i(r.get("case_id")), k -> new ArrayList<>()).add(role);
             roleById.put(Db.i(r.get("id")), role);
         }
@@ -172,6 +220,7 @@ public class TeamService {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("id", id); m.put("title", r.get("title")); m.put("intro", r.get("description")); m.put("status", r.get("status"));
             m.put("need", need); m.put("members", r.get("members")); m.put("teamSize", r.get("team_size")); m.put("createdAt", r.get("created_at"));
+            m.put("hoursPerWeek", roles.stream().mapToInt(x -> Db.i(x.get("hoursPerWeek"))).max().orElse(0));
             LocalDate deadline = r.get("apply_deadline") == null ? null : ((java.sql.Date) r.get("apply_deadline")).toLocalDate();
             Map<String, Object> comp = new LinkedHashMap<>();
             comp.put("id", r.get("comp_id")); comp.put("name", r.get("comp_name")); comp.put("category", r.get("category"));
@@ -217,13 +266,15 @@ public class TeamService {
     /** 鎖住隊伍列；隊伍層級的寫入都先做這一步（鎖的順序見 CaseService） */
     private Map<String, Object> locked(int caseId) {
         return db.required("""
-                SELECT c.id, c.owner_id, c.status, c.title, c.apply_deadline, c.registered_at, c.roster_locked, cp.team_min, cp.team_max
-                FROM cases c LEFT JOIN competitions cp ON cp.id = c.competition_id WHERE c.id = :id FOR UPDATE OF c""", "找不到隊伍", "id", caseId);
+                SELECT c.id, c.owner_id, c.status, c.title, c.apply_deadline, c.registered_at, c.roster_locked, c.competition_id, c.size_confirmed_at,
+                       coalesce(c.size_min, cp.team_min) team_min, coalesce(c.size_max, cp.team_max) team_max, cp.team_min comp_min, cp.team_max comp_max,
+                       coalesce(nullif(cp.short_name, ''), cp.name) comp_name
+                FROM cases c LEFT JOIN competitions cp ON cp.id = c.competition_id WHERE c.id = :id FOR NO KEY UPDATE OF c""", "找不到隊伍", "id", caseId);
     }
 
     private int memberCount(int caseId) { return db.count("SELECT count(*) FROM case_members WHERE case_id = :c", "c", caseId); }
 
-    /** 人數要落在比賽規定的每隊人數之內；比賽沒有寫下限時不擋 */
+    /** 人數要落在這支隊伍適用的每隊人數之內（隊長確認過的為準，沒有就用比賽資料）；沒有下限時不擋 */
     private void checkSize(Map<String, Object> c, int members) {
         if (c.get("team_min") != null && members < Db.i(c.get("team_min")))
             throw ApiException.conflict("TEAM_TOO_SMALL", "這場比賽每隊至少 " + c.get("team_min") + " 人，目前 " + members + " 人");
@@ -244,12 +295,126 @@ public class TeamService {
         if (!"OPEN".equals(c.get("status"))) throw ApiException.conflict("INVALID_STATE", "隊伍不在招募中，不需要再確認成隊");
         int members = memberCount(caseId);
         checkSize(c, members);
-        String title = (String) c.get("title");
-        cases.closePending(caseId, uid, title, "FULL", "FULL");
+        formNow(caseId, uid, (String) c.get("title"), members, null);
+        return cases.detail(caseId, uid, false);
+    }
+
+    // ---------- 人數確認與調整招募（待改進事項 5、5-a、6-b） ----------
+    public record SizeIn(Integer sizeMin, Integer sizeMax) {}
+
+    private static Integer intOrNull(Object o) { return o == null ? null : Db.i(o); }
+
+    private int openSeats(int caseId) { return db.count("SELECT coalesce(sum(headcount - filled_count), 0) FROM case_roles WHERE case_id = :c", "c", caseId); }
+
+    /** 把缺額總數調成 target：要加的加在第一個缺口，要減的從最後一個缺口往前收（3.1 的開隊表單只有一個缺口）。缺口的名額至少留 1 */
+    private void setOpenSeats(int caseId, int target) {
+        var roles = db.list("SELECT id, headcount, filled_count FROM case_roles WHERE case_id = :c ORDER BY id FOR UPDATE", "c", caseId);
+        int delta = target - roles.stream().mapToInt(r -> Db.i(r.get("headcount")) - Db.i(r.get("filled_count"))).sum();
+        if (delta > 0) db.exec("UPDATE case_roles SET headcount = headcount + :d WHERE id = :r", "d", delta, "r", roles.get(0).get("id"));
+        for (int i = roles.size() - 1; i >= 0 && delta < 0; i--) {
+            int head = Db.i(roles.get(i).get("headcount")), filled = Db.i(roles.get(i).get("filled_count"));
+            int cut = Math.min(head - Math.max(filled, 1), -delta);
+            if (cut <= 0) continue;
+            db.exec("UPDATE case_roles SET headcount = headcount - :d WHERE id = :r", "d", cut, "r", roles.get(i).get("id"));
+            delta += cut;
+        }
+        if (delta < 0) throw ApiException.conflict("NO_MEMBER", "還沒有隊友時，缺額不能調成 0。要以目前的名單報名，直接按「標記已報名」；不參加的話可以解散隊伍");
+        db.exec("UPDATE cases SET team_size = (SELECT count(*) FROM case_members m WHERE m.case_id = :c) + :t WHERE id = :c", "c", caseId, "t", target);
+    }
+
+    private void formNow(int caseId, int uid, String title, int members, String note) {
+        cases.closePending(caseId, uid, title, "FORMED");
         db.exec("UPDATE cases SET status = 'FORMED' WHERE id = :c", "c", caseId);
         events.publishEvent(new TeamFormed(caseId, title, true, false, uid));
         notifyOthers(caseId, uid, "FORMED", "成隊了", "「" + title + "」隊長確認成隊。下一步：到比賽官網完成報名");
-        notify.log(uid, "case", caseId, "FORM_EARLY", "{\"members\":" + members + "}");
+        notify.log(uid, "case", caseId, "FORM_EARLY", "{\"members\":" + members + (note == null ? "" : ",\"by\":\"" + note + "\"") + "}");
+    }
+
+    /**
+     * 人數確認：隊長對照官方報名公告，確認這支隊伍適用的每隊人數。開隊時確認過的，公告有變可以再按一次更正；
+     * 不是從開隊表單建立的隊伍（AI 助理起草、這條規則之前開的）在這裡補確認。標記報名後不能再改。
+     */
+    @Transactional
+    public Map<String, Object> confirmSize(int caseId, int uid, SizeIn in) {
+        var c = locked(caseId);
+        if (Db.i(c.get("owner_id")) != uid) throw ApiException.forbidden("只有隊長可以確認人數");
+        if (!Set.of("OPEN", "FORMED").contains((String) c.get("status"))) throw ApiException.conflict("INVALID_STATE", "隊伍已經報名或已經結束，不能再改人數規定");
+        Integer compMin = intOrNull(c.get("comp_min")), compMax = intOrNull(c.get("comp_max"));
+        Integer min = in != null && in.sizeMin() != null ? in.sizeMin() : intOrNull(c.get("team_min"));
+        Integer max = in != null && in.sizeMax() != null ? in.sizeMax() : intOrNull(c.get("team_max"));
+        if (min == null || max == null) throw ApiException.badRequest(missingSize(compMin, compMax));
+        checkRule(min, max);
+        int members = memberCount(caseId);
+        if (members > max) throw ApiException.conflict("TEAM_TOO_LARGE", "隊伍已經有 " + members + " 人，超過每隊上限 " + max + " 人；請先調整名單");
+        boolean byCaptain = !Objects.equals(min, compMin) || !Objects.equals(max, compMax);
+        db.exec("UPDATE cases SET size_min = :a, size_max = :b, size_confirmed_at = :t, size_by_captain = :by WHERE id = :c",
+                "a", min, "b", max, "t", Db.ts(clock.instant()), "by", byCaptain, "c", caseId);
+        // 缺額超過新的上限就收到上限；不足下限時不自動加，報名追蹤會寫還差幾人，由隊長自己調整
+        boolean shrunk = members + openSeats(caseId) > max;
+        if (shrunk) setOpenSeats(caseId, max - members);
+        boolean formed = shrunk && members == max && "OPEN".equals(c.get("status"));     // 現有人數剛好是新的上限：沒有名額了，等於成隊
+        if (byCaptain && c.get("competition_id") != null)
+            tellAdminsSize(uid, Db.i(c.get("competition_id")), (String) c.get("comp_name"), compMin, compMax, min, max);
+        notify.log(uid, "case", caseId, "SIZE_CONFIRMED", "{\"min\":" + min + ",\"max\":" + max + ",\"byCaptain\":" + byCaptain + "}");
+        events.publishEvent(new RecruitAdjusted(caseId, (String) c.get("title"), uid,
+                "隊長對照官方公告確認了每隊人數：" + range(min, max) + " 人。" + (shrunk ? "缺額跟著調整。" : ""), (String) c.get("status")));
+        if (formed) formNow(caseId, uid, (String) c.get("title"), members, "size");
+        return cases.detail(caseId, uid, false);
+    }
+
+    public record AdjustIn(Integer need, Integer hoursPerWeek) {}
+
+    /**
+     * 報名前調整招募：還缺幾人、每週需要的時數。
+     * 還缺幾人：現有人數加缺額要落在每隊人數之內；調到 0 等於以目前名單成隊，已成隊的隊伍調高就回到招募中（報名截止前）。
+     * 每週時數：隨時可以調低；調高只能在還沒有隊友加入的時候，因為隊友是依原本的時數答應的。
+     */
+    @Transactional
+    public Map<String, Object> adjust(int caseId, int uid, AdjustIn in) {
+        var c = locked(caseId);
+        if (Db.i(c.get("owner_id")) != uid) throw ApiException.forbidden("只有隊長可以調整招募");
+        String status = (String) c.get("status"), title = (String) c.get("title");
+        if (!Set.of("OPEN", "FORMED").contains(status)) throw ApiException.conflict("INVALID_STATE", "隊伍已經報名或已經結束，不能再調整招募");
+        if (Boolean.TRUE.equals(c.get("roster_locked"))) throw ApiException.conflict("ROSTER_LOCKED", "已經報名、名單鎖定，不能再調整招募");
+        if (in == null || (in.need() == null && in.hoursPerWeek() == null)) throw ApiException.badRequest("請給要調整的項目：還缺幾人，或每週時數");
+        int members = memberCount(caseId);
+        List<String> notes = new ArrayList<>();
+        if (in.hoursPerWeek() != null) {
+            int h = in.hoursPerWeek(), cur = cases.teamHours(caseId);
+            if (h < 1 || h > 40) throw ApiException.badRequest("每週需要投入的時數須介於 1–40");
+            if (h > cur) {
+                if (members > 1) throw ApiException.conflict("HAS_MEMBERS", "已經有隊友加入，每週時數只能調低");
+                cases.requireHours(uid, caseId, h, "調高這支隊伍的時數");
+            }
+            if (h != cur) {
+                db.exec("UPDATE case_roles SET hours_per_week = :h WHERE case_id = :c", "h", h, "c", caseId);
+                notes.add("每週時數改成 " + h + " 小時");
+            }
+        }
+        boolean formed = false, reopened = false;
+        if (in.need() != null) {
+            int target = in.need(), open = openSeats(caseId);
+            Integer min = intOrNull(c.get("team_min")), max = intOrNull(c.get("team_max"));
+            if (target < 0) throw ApiException.badRequest("還缺幾人不能是負的");
+            if (max != null && members + target > max)
+                throw ApiException.badRequest("這場比賽每隊最多 " + max + " 人，目前 " + members + " 人，最多還能找 " + Math.max(0, max - members) + " 人");
+            if (min != null && members + target < min)
+                throw ApiException.badRequest("這場比賽每隊至少 " + min + " 人，目前 " + members + " 人，還缺幾人至少要填 " + (min - members));
+            if (target > open && !Db.instant(c.get("apply_deadline")).isAfter(clock.instant())) throw ApiException.conflict("COMPETITION_CLOSED", "報名已經截止，不能再增加名額");
+            if (target != open) {
+                setOpenSeats(caseId, target);
+                notes.add("還缺 " + target + " 人");
+                if (target == 0 && "OPEN".equals(status)) formed = true;
+                if (target > 0 && "FORMED".equals(status)) reopened = true;
+            }
+        }
+        if (formed) formNow(caseId, uid, title, members, "adjust");
+        if (reopened) db.exec("UPDATE cases SET status = 'OPEN' WHERE id = :c", "c", caseId);
+        if (!notes.isEmpty()) {
+            notify.log(uid, "case", caseId, "RECRUIT_ADJUSTED", null);
+            if (!formed) events.publishEvent(new RecruitAdjusted(caseId, title, uid, "隊長調整了招募：" + String.join("，", notes) + "。" + (reopened ? "隊伍回到招募中。" : ""),
+                    reopened ? "OPEN" : status));
+        }
         return cases.detail(caseId, uid, false);
     }
 
@@ -310,9 +475,10 @@ public class TeamService {
         if (c.get("registered_at") != null) return cases.detail(caseId, uid, false);
         String status = (String) c.get("status"), title = (String) c.get("title");
         if (!Set.of("OPEN", "FORMED").contains(status)) throw ApiException.conflict("INVALID_STATE", "隊伍已經結束，不能標記報名");
+        if (c.get("size_confirmed_at") == null) throw ApiException.conflict("SIZE_UNCONFIRMED", "請先對照官方公告，按「人數確認」");
         int members = memberCount(caseId);
         checkSize(c, members);
-        if ("OPEN".equals(status)) cases.closePending(caseId, uid, title, "FULL", "FULL");
+        if ("OPEN".equals(status)) cases.closePending(caseId, uid, title, "FORMED");
         db.exec("UPDATE cases SET status = 'IN_PROGRESS', registered_at = :t, registered_by = :u, roster_locked = TRUE WHERE id = :c", "t", Db.ts(clock.instant()), "u", uid, "c", caseId);
         events.publishEvent(new RegistrationMarked(caseId, uid, true, title));
         notifyOthers(caseId, uid, "REGISTERED", "隊伍已報名", "「" + title + "」隊長已標記完成報名，名單鎖定");
@@ -340,7 +506,7 @@ public class TeamService {
         for (var c : db.list("""
                 SELECT c.id, c.title, c.owner_id, c.reminded_days, cp.apply_deadline FROM cases c JOIN competitions cp ON cp.id = c.competition_id
                 WHERE c.status IN ('OPEN','FORMED') AND c.registered_at IS NULL AND cp.apply_deadline IS NOT NULL
-                  AND cp.apply_deadline - cast(:today AS date) BETWEEN 0 AND 7 ORDER BY c.id FOR UPDATE OF c""", "today", today)) {
+                  AND cp.apply_deadline - cast(:today AS date) BETWEEN 0 AND 7 ORDER BY c.id FOR NO KEY UPDATE OF c""", "today", today)) {
             int daysLeft = (int) ChronoUnit.DAYS.between(today, ((java.sql.Date) c.get("apply_deadline")).toLocalDate());
             int threshold = daysLeft <= 1 ? 1 : daysLeft <= 3 ? 3 : 7;
             if (c.get("reminded_days") != null && Db.i(c.get("reminded_days")) <= threshold) continue;     // 這個門檻（或更近的）已經提醒過
@@ -370,7 +536,7 @@ public class TeamService {
 
     private static final Pattern MISSING = Pattern.compile("^G2：缺少必要技能 (.+)$");
     private static final Pattern BELOW = Pattern.compile("^G2：(.+) (未達初階|初階|中階|進階)，未達 (初階|中階|進階)$");
-    private static final Pattern HOURS = Pattern.compile("^G3：每週可投入 (\\d+) 小時，低於需求 (\\d+) 小時$");
+    private static final Pattern HOURS = Pattern.compile("^G3：每週還能投入 (\\d+) 小時，低於需求 (\\d+) 小時$");
 
     /** 把排序引擎的原因改寫成給學生看的白話（對象是登入者自己） */
     public static List<String> plain(List<String> blockedBy) { return plain(blockedBy, false); }
@@ -386,7 +552,8 @@ public class TeamService {
             else if (b.startsWith("G1：已有待處理")) out.add("已經有一筆申請或邀請在等回覆");
             else if ((m = MISSING.matcher(b)).matches()) out.add("一定要會「" + m.group(1) + "」");
             else if ((m = BELOW.matcher(b)).matches()) out.add("「" + m.group(1) + "」需要" + m.group(3) + "以上");
-            else if ((m = HOURS.matcher(b)).matches()) out.add("每週可投入的時間不夠（需要 " + m.group(2) + " 小時）");
+            else if ((m = HOURS.matcher(b)).matches()) out.add(aboutOther ? "這位同學每週還能投入的時數不夠（這支隊伍每週需要 " + m.group(2) + " 小時）"
+                    : "每週時數不夠：你還能投入 " + m.group(1) + " 小時，這支隊伍需要 " + m.group(2) + " 小時");
             else if (b.startsWith("G3：可用期間")) out.add(who + "的可用期間和比賽期間對不上");
             else if (b.startsWith("G4：案件不在招募中")) out.add("這支隊伍已經不在招募");
             else if (b.startsWith("G4：")) out.add("名額已滿");

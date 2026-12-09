@@ -57,6 +57,12 @@ public class ClaudeClient {
         log.info("Claude API：{}（endpoint={}，model={}，fast={}，version={}）", enabled() ? "已設定金鑰" : "未設定金鑰 → AI 助理與 AI 擷取以規則模式運作", this.baseUrl, model, fastModel, version);
     }
 
+    /**
+     * 輸出上限（max_tokens）。Claude Sonnet 5.5、Haiku 5.5 預設會先思考，思考用掉的 token 也算在 max_tokens 裡；
+     * 上限太小時回覆會在寫出文字之前就停在 max_tokens（官方的遷移指南，2026-12-10 查閱）。上限只是封頂，費用照實際用量計算。
+     */
+    public static final int MAX_REPLY = 8192, MAX_EXTRACT = 4096;
+
     public boolean enabled() { return !apiKey.isEmpty(); }
     public String model() { return model; }
     public String fastModel() { return fastModel; }

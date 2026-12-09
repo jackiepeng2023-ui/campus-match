@@ -105,6 +105,15 @@ async function api(method, path, token, body) {
   await A.click('.tcard:has-text("FITI") button:has-text("我要開隊")'); await A.waitForSelector('.modal #tname');
   ok('卡片上的「我要開隊」開彈窗，比賽已經帶好', await A.locator('#tcomp option:checked').innerText().then(t => t.includes('FITI')));
   await shot(A, '找比賽-我要開隊', false);
+  // 比賽資料沒有每隊人數時，隊長依官方公告自己填上下限再確認（待改進事項 題 5-a）
+  const noSize = await A.locator('#tcomp option', { hasText: '技嘉' }).getAttribute('value');
+  await A.selectOption('#tcomp', noSize); await A.waitForSelector('#tmin');
+  ok('比賽沒有每隊人數的資料：表單改成自己填上下限，填好之前不能按「人數確認」', (await A.locator('#size-rule').innerText()).includes('還沒有每隊人數的資料')
+    && await A.locator('#size-confirm').isDisabled() && await A.locator('#tneed').isDisabled());
+  await A.fill('#tmin', '2'); await A.fill('#tmax', '4');
+  ok('填了每隊 2 到 4 人：可以按「人數確認」，還缺幾人的範圍跟著變成 1 到 3', await A.locator('#size-confirm').isEnabled() && (await A.locator('.modal form').innerText()).includes('可以填 1 到 3'));
+  await A.fill('#thours', '9'); await A.waitForSelector('#thours-short');
+  ok('這支隊伍每週需要的時數比自己還能投入的多：送出前就用紅字提醒', (await A.locator('#thours-short').innerText()).includes('你每週還能投入 8 小時，不夠開這支隊伍'), await A.locator('#thours-short').innerText());
   await A.keyboard.press('Escape'); await A.waitForSelector('.modal', { state: 'detached' });
   ok('按 Esc 關掉彈窗', true);
   await A.click('.tcard:has-text("FITI") a:has-text("看這場比賽")'); await A.waitForSelector('aside button:has-text("＋ 我要開隊")');
@@ -157,15 +166,30 @@ async function api(method, path, token, body) {
   ok('「＋ 我要開隊」先選比賽', await A.locator('.modal #tname').count() === 0);
   const fiti = await A.locator('#tcomp option', { hasText: 'FITI' }).getAttribute('value');
   await A.selectOption('#tcomp', fiti); await A.waitForSelector('.modal #tname');
-  await A.fill('#tname', '創業一號'); await A.fill('#tneed', '2');
+  await A.waitForFunction(() => document.querySelector('.modal form').innerText.includes('你每週可投入'));
+  // 人數規定以官方報名公告為準：表單帶出比賽資料與公告連結，隊長按過「人數確認」才能開隊（待改進事項 題 5）
+  ok('開隊表單帶出這場比賽的每隊人數與官方公告連結，還沒按「人數確認」不能開隊', (await A.locator('#size-rule').innerText()).includes('2–5 人')
+    && await A.locator('#size-rule a:has-text("看官方公告")').count() === 1 && await A.locator('.modal form button:has-text("開隊")').isDisabled());
+  ok('每週需要投入幾小時預設 4 小時，旁邊寫出自己每週可投入幾小時', await A.inputValue('#thours') === '4' && (await A.locator('.modal form').innerText()).includes('你每週可投入 8 小時'));
+  await A.fill('#tname', '創業一號'); await A.fill('#tneed', '3');
+  await A.click('#size-confirm');
+  ok('按了「人數確認」才能送出', (await A.locator('#size-confirm').innerText()).includes('人數已確認') && await A.locator('.modal form button:has-text("開隊")').isEnabled());
   const picks = A.locator('.modal form label.pick'); await picks.nth(0).click(); await picks.nth(1).click();
   await A.fill('#tintro', '想做校園二手教科書平台，缺會做簡報和介面的隊友。');
-  ok('開隊表單四欄：隊名、還缺幾人、想找的技能、一句話介紹', await A.locator('.modal form .field').count() === 5);      // 第 5 個是選了技能才出現的「一定要會」
+  ok('開隊表單六欄：隊名、每隊人數、還缺幾人、每週時數、想找的技能、一句話介紹', await A.locator('.modal form .field').count() === 7);      // 第 7 個是選了技能才出現的「一定要會」
+  await A.locator('#tname').scrollIntoViewIfNeeded();                                                    // 表單比視窗高：截圖取上半段（隊名、每隊人數、還缺幾人、每週時數）
   await shot(A, '找隊友-我要開隊', false);
   await A.click('.modal form button:has-text("開隊")'); await A.waitForURL('**/#/teams/*');
   await A.waitForSelector('text=推薦的隊友'); await A.waitForSelector('button:has-text("邀請")');
   const teamUrl = A.url(), teamId = +teamUrl.split('/').pop();
   ok('開隊後到隊伍頁，直接看到推薦的隊友', await A.locator('button:has-text("邀請")').count() >= 3);
+  // 一隊可以多邀、報名前可以調整還缺幾人（待改進事項 題 5、6-d）
+  const teamText = () => A.locator('main').innerText();
+  ok('隊伍頁寫出每週時數；等待回覆的邀請上限是缺額的 3 倍', (await teamText()).includes('每週 4 小時') && (await teamText()).includes('等待回覆的邀請最多 9 位'));
+  await A.fill('#rc-need', '2'); await A.click('#recruit-form button:has-text("儲存調整")');
+  await A.waitForFunction(() => document.querySelector('main').innerText.includes('目前 1／3 人'));
+  ok('隊長把還缺幾人從 3 調成 2：人數與邀請上限跟著變', (await teamText()).includes('等待回覆的邀請最多 6 位') && await A.inputValue('#rc-need') === '2');
+  await A.waitForFunction(() => !document.querySelector('.toast'));
   ok('推薦名單不顯示分數', !/\d+\.\d 分|S_weighted/.test(await A.locator('main').innerText()));
   await shot(A, '隊伍頁-隊長');
 
@@ -226,7 +250,12 @@ async function api(method, path, token, body) {
   await B.waitForSelector('.im-msg:not(.mine) .bubble:has-text("歡迎加入")', { timeout: 3000 });
   ok('新成員只看到加入之後的訊息', await B.locator('.im-sys:has-text("隊伍群組開好了")').count() === 0 && await B.locator(`.im-sys:has-text("加入了隊伍")`).count() === 1);
   await shot(A, '隊伍群組-報名追蹤', false);
-  ok('隊友看得到報名追蹤，但沒有標記按鈕', await B.locator('.track button:has-text("標記已報名")').count() === 0);
+  ok('報名追蹤寫出每隊人數是隊長對照官方公告確認過的，隊長可以更正', (await A.locator('.track').innerText()).includes('對照官方公告確認') && (await A.locator('#size-confirm-btn').innerText()) === '更正每隊人數');
+  await A.click('#size-confirm-btn'); await A.waitForSelector('#size-form');
+  ok('按「更正每隊人數」出現上下限兩格，帶著目前的 2 和 5', await A.inputValue('#sz-min') === '2' && await A.inputValue('#sz-max') === '5');
+  await A.click('#size-form button:has-text("先不要")'); await A.waitForSelector('#size-form', { state: 'detached' });
+  ok('隊友看得到報名追蹤，但沒有標記按鈕，也不能改人數規定', await B.locator('.track button:has-text("標記已報名")').count() === 0 && await B.locator('#size-confirm-btn').count() === 0
+    && (await B.locator('.track').innerText()).includes('對照官方公告確認'));
   await A.click('.track button:has-text("標記已報名")'); await A.click('.track button:has-text("標記已報名")');
   await A.waitForSelector('.track .big:has-text("已報名")');
   await B.waitForSelector('.track .big:has-text("已報名")', { timeout: 3000 });
@@ -308,6 +337,8 @@ async function api(method, path, token, body) {
   ok('一次只顯示選到的那一段', (await A.locator('.edit-main section.panel h2').allInnerTexts()).map(t => t.trim()).join('、') === '專業技能' && A.url().endsWith('tab=edit&sec=skills'));
   await section(A, '合作偏好', '.time-grid');
   await A.selectOption('#pf-prefTeam', 'TEAM'); await A.selectOption('#pf-prefComm', 'BOTH'); await A.selectOption('#pf-prefPlan', 'PLAN');
+  ok('每週時數旁邊寫出隊伍已經佔用幾小時，而且不能調到比它低', (await A.locator('#pf-hours-note').innerText()).includes('已經佔用每週 4 小時') && await A.getAttribute('#pf-hours', 'min') === '4',
+    await A.locator('#pf-hours-note').innerText());
   await A.fill('#pf-roles', '企劃、簡報主講'); await A.fill('#pf-hours', '10');
   await A.click('button:has-text("平日晚上")'); await A.click('.time-slot >> nth=20');                    // 再加週六上午
   ok('時段表：按「平日晚上」勾 5 格，再點一格共 6 格', await A.locator('.time-slot.on').count() === 6);
@@ -384,7 +415,7 @@ async function api(method, path, token, body) {
   const whole = await reply.innerText();
   ok('回覆與卡片沒有分數（小數）與系統內部用語', !JARGON.test(whole) && !DECIMAL.test(whole) && !/tokens|\bms\b|白名單|執行軌跡|輸出檢核/.test(whole) && await reply.locator('.fit').count() === 0,
     (whole.match(JARGON) || whole.match(DECIMAL) || whole.match(/tokens|\bms\b|白名單|執行軌跡|輸出檢核/) || [''])[0]);
-  ok('比賽卡片講已具備與還缺的技能，隊友卡片講補上哪些技能', whole.includes('已具備') && whole.includes('越前面越適合你') && whole.includes('越前面越推薦') && whole.includes('每週可投入'));
+  ok('比賽卡片講已具備與還缺的技能，隊友卡片講補上哪些技能', whole.includes('已具備') && whole.includes('越前面越適合你') && whole.includes('越前面越推薦') && whole.includes('每週還能投入'));
   ok('做完之後步驟收起來，只留一行', await reply.locator('.trace .st').count() === 0 && (await reply.locator('.trace').innerText()).includes('我做了 5 個步驟')
     && await reply.locator('.steps-toggle').getAttribute('aria-expanded') === 'false');
   await reply.locator('.steps-toggle').click();

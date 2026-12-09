@@ -339,7 +339,7 @@ public class AssistantTools {
             x.set("fills", labels(c.get("fills"))); x.set("partial", labels(c.get("partial")));
             x.set("why", json.valueToTree(c.get("complementReasons")));
             Object hrs = studentCandidate(c).get("hoursPerWeek");
-            x.set("other", json.valueToTree(hrs == null ? List.of() : List.of("每週可投入 " + hrs + " 小時")));
+            x.set("other", json.valueToTree(hrs == null ? List.of() : List.of("每週還能投入 " + hrs + " 小時")));
             stored.add(Map.of("userId", uid, "name", c.get("name")));
         }
         m.put("order", "candidates 已依推薦順序排好，第一位最推薦");

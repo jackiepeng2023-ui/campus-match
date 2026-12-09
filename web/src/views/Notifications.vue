@@ -72,7 +72,7 @@ const router = useRouter()
 const student = store.user.role !== 'ADMIN'
 const items = ref([]), unread = ref(0), loaded = ref(false), busy = ref(false), cat = ref('all'), myTeams = ref([])
 const GROUP = {
-  INVITE: 'eng', APPLY: 'eng', REMINDER: 'eng', ACCEPTED: 'eng', DECLINED: 'eng', WITHDRAWN: 'eng', EXPIRED: 'eng', FULL: 'eng',
+  INVITE: 'eng', APPLY: 'eng', REMINDER: 'eng', ACCEPTED: 'eng', DECLINED: 'eng', WITHDRAWN: 'eng', EXPIRED: 'eng', FULL: 'eng', JOINED_OTHER: 'eng', HOURS_FULL: 'eng',
   FORMED: 'team', CASE_CANCELLED: 'team', CASE_EXPIRED: 'team', MEMBER_JOINED: 'team', MEMBER_LEFT: 'team', MEMBER_REMOVED: 'team',
   REGISTERED: 'team', REG_REMINDER: 'team', REVIEW: 'team',
 }

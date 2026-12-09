@@ -247,7 +247,7 @@ public class AssistantService {
         String system = systemPrompt();
         int maxSteps = Math.max(2, profile.param("assistant_max_steps", 8));
         for (int step = 0; step < maxSteps; step++) {
-            ClaudeClient.Reply reply = claude.send("assistant", turn.uid, claude.model(), system, messages, defs, null, 2048);
+            ClaudeClient.Reply reply = claude.send("assistant", turn.uid, claude.model(), system, messages, defs, null, ClaudeClient.MAX_REPLY);
             meter.llmCalls++; meter.retries += reply.attempts() - 1; meter.in += reply.inputTokens(); meter.out += reply.outputTokens();
             boolean toolUse = "tool_use".equals(reply.stopReason()) && !reply.toolUses().isEmpty();
             ArrayNode content = reply.content();

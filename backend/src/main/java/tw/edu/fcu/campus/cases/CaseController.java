@@ -53,6 +53,8 @@ public class CaseController {
 
     // 主線的後半段：提前成隊、退出、請離、標記已報名
     @PostMapping("/cases/{id}/form") public Map<String, Object> form(@PathVariable int id) { return teams.form(id, Current.id()); }
+    @PostMapping("/cases/{id}/size-confirm") public Map<String, Object> confirmSize(@PathVariable int id, @RequestBody(required = false) TeamService.SizeIn in) { return teams.confirmSize(id, Current.id(), in); }
+    @PutMapping("/cases/{id}/recruit") public Map<String, Object> adjust(@PathVariable int id, @RequestBody TeamService.AdjustIn in) { return teams.adjust(id, Current.id(), in); }
     @PostMapping("/cases/{id}/leave") public Map<String, Object> leave(@PathVariable int id) { return teams.leave(id, Current.id()); }
     @DeleteMapping("/cases/{id}/members/{userId}") public Map<String, Object> remove(@PathVariable int id, @PathVariable int userId) { return teams.remove(id, Current.id(), userId); }
     @PostMapping("/cases/{id}/registration") public Map<String, Object> register(@PathVariable int id) { return teams.markRegistered(id, Current.id()); }

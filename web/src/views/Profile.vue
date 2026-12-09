@@ -59,7 +59,8 @@
           <div class="formgrid" style="margin-top:12px">
             <div v-for="(def, key) in PREF" :key="key" class="field"><label :for="'pf-' + key">{{ def.label }}</label>
               <select :id="'pf-' + key" v-model="f[key]"><option value="">未填</option><option v-for="(text, code) in def.options" :key="code" :value="code">{{ text }}</option></select></div>
-            <div class="field"><label for="pf-hours">每週可以投入幾小時</label><input id="pf-hours" v-model.number="f.hoursPerWeek" type="number" min="0" max="80" required /></div>
+            <div class="field"><label for="pf-hours">每週可以投入幾小時</label><input id="pf-hours" v-model.number="f.hoursPerWeek" type="number" :min="committed" max="80" required aria-describedby="pf-hours-note" />
+              <div id="pf-hours-note" class="hint">{{ hoursNote }}</div></div>
             <div class="field full"><label for="pf-roles">希望擔任的角色（選填）</label><input id="pf-roles" v-model="f.desiredRoles" maxlength="60" placeholder="例：企劃、簡報主講" /></div>
           </div>
           <h3 style="margin:18px 0 4px">可合作時間（選填）</h3>
@@ -245,6 +246,11 @@ const sections = computed(() => [
 ])
 
 const f = reactive({ intro: '', avatar: null, prefTeam: '', prefComm: '', prefPlan: '', desiredRoles: '', hoursPerWeek: 8, slots: new Set() })
+// 每週時數會被隊伍佔用（待改進事項 6-b）：加入或開隊就扣掉那支隊伍每週需要的時數，不夠就不能再加入；這一格不能低於已經答應的時數
+const committed = computed(() => me.value?.committedHours || 0)
+const hoursNote = computed(() => committed.value
+  ? `你的隊伍已經佔用每週 ${committed.value} 小時，還能投入 ${Math.max(0, (f.hoursPerWeek || 0) - committed.value)} 小時。這一格不能低於 ${committed.value}；要調低，先退出其中一支隊伍。`
+  : '加入隊伍或自己開隊，會佔用這裡的時數；剩下的時數不夠，就不能再加入新的隊伍。')
 const ns = reactive({ skillId: null, level: 2, note: '' })
 const blankAward = () => ({ competition: '', level: 'CAMPUS', rank: 'TOP3', awardDate: '', proofUrl: '', skillIds: [] })
 const blankCred = (type = 'CERTIFICATE') => ({ type, catalogId: null, title: '', issuer: '', tier: 2, obtainedOn: '', proofUrl: '', skillIds: [] })
