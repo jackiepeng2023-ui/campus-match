@@ -180,7 +180,7 @@ public class ExtractService {
     // ---------- 競賽簡章 → 草稿 ----------
     public Map<String, Object> draftCompetition(String text, String sourceUrl, int adminId) {
         if (text == null || text.strip().length() < 50) throw ApiException.badRequest("請貼上簡章文字（至少 50 字）");
-        if (!claude.enabled()) throw new ApiException(409, "LLM_DISABLED", "尚未設定 Claude API 金鑰，請改用人工新增");
+        if (!claude.enabled()) throw new ApiException(409, "LLM_DISABLED", claude.hasKey() ? "AI 功能已經關閉，請改用人工新增" : "尚未設定 Claude API 金鑰，請改用人工新增");
         List<Skill> all = skills();
         ObjectNode schema = json.createObjectNode(); schema.put("type", "object"); schema.put("additionalProperties", false);
         ObjectNode p = schema.putObject("properties");

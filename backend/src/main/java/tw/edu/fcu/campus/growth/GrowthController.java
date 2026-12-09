@@ -20,8 +20,9 @@ public class GrowthController {
     private final Db db;
 
     private final GraphService graphs;
+    private final GrowthAdviceService advice;
 
-    public GrowthController(GrowthService growth, GraphService graphs, Db db) { this.growth = growth; this.graphs = graphs; this.db = db; }
+    public GrowthController(GrowthService growth, GraphService graphs, GrowthAdviceService advice, Db db) { this.growth = growth; this.graphs = graphs; this.advice = advice; this.db = db; }
 
     @GetMapping("/me/growth") public Map<String, Object> growth() { return growth.growth(Current.id()); }
 
@@ -38,6 +39,11 @@ public class GrowthController {
                 .contentType(MediaType.parseMediaType("application/zip")).body(zip);
     }
     @PostMapping("/me/growth-prompt") public Map<String, Object> prompt(@RequestBody GrowthService.PromptIn in) { return growth.prompt(Current.id(), in); }
+
+    // ----- 成長建議「請 AI 回答」：先預覽這一次會送出的內容，本人按同意才送（題 9、3a）；複製 Prompt 的方式照舊 -----
+    @GetMapping("/me/growth-advice/status") public Map<String, Object> adviceStatus() { return advice.status(Current.id()); }
+    @PostMapping("/me/growth-advice/preview") public Map<String, Object> advicePreview(@RequestBody GrowthAdviceService.AdviceIn in) { return advice.preview(Current.id(), in); }
+    @PostMapping("/me/growth-advice") public Map<String, Object> adviceSend(@RequestBody GrowthAdviceService.AdviceIn in) { return advice.send(Current.id(), in); }
 
     // ----- 資料分析（ADMIN） -----
     @GetMapping("/analytics/overview")

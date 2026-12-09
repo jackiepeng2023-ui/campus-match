@@ -296,6 +296,94 @@ call("DELETE", f"/assistant/sessions/{sid5}", None, T5, 200)
 s1, _ = call("GET", f"/assistant/sessions/{sid5}", None, T5); s2, _ = call("GET", f"/assistant/sessions/{sid5}/trace", None, T5)
 ok("本人刪除後對話與軌跡都不存在", s1 == 404 and s2 == 404 and sid5 not in [x["id"] for x in call("GET", "/assistant/sessions", None, T5, 200)[1]])
 
+step(15, "成長建議「請 AI 回答」：只送階級版，每一次送出前本人確認；AI 總開關（待改進事項 題 3、9 與補充決定 3a）")
+T1 = login("student001@example.edu"); me1 = call("GET", "/me", None, T1, 200)[1]
+mates = [call("GET", f"/users/{i}", None, admin, 200)[1]["name"] for i in (3, 4)]          # 示範資料：student001 和 003、004 在同一支已經結束的隊伍
+ALL4 = ["BASIC", "SKILLS", "AWARDS", "EXPERIENCE"]
+st = call("GET", "/me/growth-advice/status", None, T1, 200)[1]
+ok("有金鑰、總開關開著、本人同意過 AI 用途：可以請 AI 回答", st["available"] is True and st["reason"] is None and st["aiConsent"] is True and st["left"] == st["dailyLimit"] == 5)
+st50 = call("GET", "/me/growth-advice/status", None, T50, 200)[1]
+s, r = call("POST", "/me/growth-advice/preview", {"goal": "成為工程師", "question": "該補什麼", "sections": ["BASIC"]}, T50)
+ok("沒有同意 AI 用途的人不能用；自己複製去貼的方式照常", st50["available"] is False and st50["reason"] == "NO_CONSENT" and s == 403 and r["code"] == "NO_CONSENT"
+   and call("POST", "/me/growth-advice", {"goal": "成為工程師", "question": "該補什麼", "sections": [], "digest": "x"}, T50)[0] == 403
+   and call("POST", "/me/growth-prompt", {"goal": "成為工程師", "question": "該補什麼"}, T50)[0] == 200, r["message"])
+goal = f"我是{me1['name']}（{me1['studentNo']}），想成為產品經理，信箱 {me1['email']}"
+question = f"之前和{mates[0]}、{mates[1]}同一隊，下學期該補什麼？手機 0912-345-678，同學的學號 d1234567"
+before = len(mock_requests())
+pv = call("POST", "/me/growth-advice/preview", {"goal": goal, "question": question, "sections": ["SKILLS", "EXPERIENCE", "BASIC", "AWARDS"]}, T1, 200)[1]
+txt = pv["text"]
+ok("預覽只是列出內容，還沒有任何東西送到模型", len(mock_requests()) == before)
+ok("預覽有這一次會送出的全文、收件的服務、不會送的項目與指紋", all(h in txt for h in ("【基本資料】", "【技能階級】", "【得獎紀錄】", "【參賽次數】", "【成長目標】", "【我想問的問題】"))
+   and "Claude API" in pv["recipient"] and len(pv["notSent"]) >= 4 and len(pv["digest"]) == 64 and "顧問" in pv["system"])
+ok("段落照固定順序，和勾選的先後無關", [x["key"] for x in pv["sections"]] == ALL4 and txt.index("【基本資料】") < txt.index("【技能階級】") < txt.index("【得獎紀錄】") < txt.index("【參賽次數】"))
+ok("本人與隊友的姓名、學號、Email、手機都換成代號", me1["name"] not in txt and me1["studentNo"] not in txt and me1["email"] not in txt and not any(m in txt for m in mates)
+   and "0912" not in txt and "d1234567" not in txt and all(k in txt for k in ("[本人]", "[同學1]", "[同學2]", "[已遮蔽]")) and pv["masked"] == 7, f"換掉 {pv['masked']} 處")
+block = lambda text, head: text.split(head)[1].split("\n\n")[0].split("\n")[1:]
+ok("技能每一行只有名稱、階級與可信狀態，沒有分數", len(block(txt, "【技能階級】")) == len(me1["skills"])
+   and all(re.fullmatch(r"- .+：(未達初階|初階|中階|進階)（(已驗證|修課成績|自述)）", ln) for ln in block(txt, "【技能階級】")), block(txt, "【技能階級】")[0])
+ok("基本資料只有學制、年級、學院與系所", block(txt, "【基本資料】") == [f"學制：學士，{me1['year']} 年級，{me1['college']}／{me1['department']}"], block(txt, "【基本資料】")[0])
+joined = re.fullmatch(r"- 成隊參加過 (\d+) 場比賽，其中 (\d+) 場已經結束", block(txt, "【參賽次數】")[0])
+ok("參賽次數只有場數，沒有隊名與比賽名稱", len(block(txt, "【參賽次數】")) == 1 and joined and int(joined.group(1)) >= int(joined.group(2)) >= 1 and "跨系三人組" not in txt, block(txt, "【參賽次數】")[0])
+body1 = {"goal": goal, "question": question, "sections": ALL4}
+s, r = call("POST", "/me/growth-advice", body1, T1)
+ok("沒有帶回確認時的指紋就不送", s == 400 and len(mock_requests()) == before, r["message"])
+s, r = call("POST", "/me/growth-advice", dict(body1, goal=goal + "！", digest=pv["digest"]), T1)
+ok("內容和確認時看到的不一樣就不送，請本人重新確認", s == 409 and r["code"] == "CONTENT_CHANGED" and len(mock_requests()) == before, r["message"])
+s, r = call("POST", "/me/growth-advice", dict(body1, sections=["BASIC"], digest=pv["digest"]), T1)
+ok("少帶一段也算內容不同", s == 409 and r["code"] == "CONTENT_CHANGED" and len(mock_requests()) == before)
+ans = call("POST", "/me/growth-advice", dict(body1, digest=pv["digest"]), T1, 200)[1]
+reqs = mock_requests(); sent = reqs[-1]["body"]
+ok("同意後送出：模型回答，標示 AI 產生，僅供參考", ans["label"] == "AI 產生，僅供參考" and ans["answer"].startswith("1. 落差") and ans["truncated"] is False
+   and ans["usedToday"] == 1 and ans["left"] == 4, ans["answer"].split("\n")[0])
+ok("只送一個請求，內容就是確認時看到的那一段；沒有工具", len(reqs) == before + 1 and sent["messages"] == [{"role": "user", "content": pv["text"]}] and sent["system"] == pv["system"]
+   and "tools" not in sent and "temperature" not in sent)
+blob = json.dumps(sent, ensure_ascii=False)
+ok("送出的請求裡沒有任何學生的姓名、學號與 Email", not [n for n in people if n in blob] and me1["studentNo"] not in blob and "@example.edu" not in blob)
+logs = [l for l in call("GET", "/admin/event-logs?limit=30", None, admin, 200)[1] if l["action"] == "CONSENT_SEND"]
+ok("這一次同意有紀錄：誰、帶了哪幾段、內容指紋的前 16 碼；沒有內容與回答", len(logs) == 1 and logs[0]["actorId"] == me1["id"] and pv["digest"][:16] in logs[0]["payload"]
+   and "BASIC,SKILLS,AWARDS,EXPERIENCE" in logs[0]["payload"] and "產品經理" not in logs[0]["payload"] and "落差" not in logs[0]["payload"], logs[0]["payload"])
+# 得獎、成績、分數：用有得獎紀錄的同學
+aw = me2["awards"][0]
+pv2 = call("POST", "/me/growth-advice/preview", {"goal": "成為前端工程師", "question": "該參加哪種比賽？", "sections": ALL4}, T2, 200)[1]
+ok("得獎只有層級與名次，沒有比賽名稱與日期", block(pv2["text"], "【得獎紀錄】") == ["- 校內，佳作"] and aw["competition"] not in pv2["text"] and aw["awardDate"] not in pv2["text"], block(pv2["text"], "【得獎紀錄】")[0])
+ok("沒有修課成績與技能分數", "修課成績】" not in pv2["text"] and not re.search(r"\d+ ?分", pv2["text"]) and me2["grades"] and me2["skills"]
+   and all(re.fullmatch(r"- .+：(未達初階|初階|中階|進階)（(已驗證|修課成績|自述)）", ln) for ln in block(pv2["text"], "【技能階級】")))
+only = call("POST", "/me/growth-advice/preview", {"goal": "成為前端工程師", "question": "該參加哪種比賽？", "sections": []}, T2, 200)[1]
+ok("四段都不勾：只送目標與問題", only["sections"] == [] and "【" not in only["text"].split("【成長目標】")[0] and only["digest"] != pv2["digest"])
+s, r = call("POST", "/me/growth-advice/preview", {"goal": "成為前端工程師", "question": "該參加哪種比賽？", "sections": ["GRADES"]}, T2); ok("不能指定清單以外的段落（例如成績）", s == 400, r["message"])
+s, r = call("POST", "/me/growth-advice/preview", {"goal": "x" * 201, "question": "y"}, T2); ok("目標與問題有長度上限", s == 400, r["message"])
+# 模型沒回答、拒答、回答被截斷
+def try_send(token, q):
+    b = {"goal": "成為前端工程師", "question": q, "sections": ["BASIC"]}
+    return call("POST", "/me/growth-advice", dict(b, digest=call("POST", "/me/growth-advice/preview", b, token, 200)[1]["digest"]), token)
+used = lambda token: call("GET", "/me/growth-advice/status", None, token, 200)[1]["usedToday"]
+s, r = try_send(T2, "500-test 該補什麼"); ok("模型連續失敗：回錯誤碼讓畫面退回複製的方式，不算次數", s == 502 and r["code"] == "LLM_FAILED" and used(T2) == 0, r["message"])
+s, r = try_send(T2, "refuse-test 該補什麼"); ok("模型拒答：回錯誤碼", s == 502 and r["code"] == "LLM_NO_ANSWER", r["message"])
+s, r = try_send(T2, "empty-test 該補什麼"); ok("模型沒有給文字：回錯誤碼", s == 502 and r["code"] == "LLM_NO_ANSWER")
+s, r = try_send(T2, "long-test 該補什麼"); ok("回答被截斷：照樣給已經回來的部分，並標示", s == 200 and r["truncated"] is True and r["answer"])
+# 每日上限
+call("PUT", "/admin/params", {"params": {"growth_advice_daily_limit": 1}}, admin, 200)
+n0 = len(mock_requests())
+s, r = try_send(T1, "下一題"); ok("超過每日上限會擋下，不送出", s == 429 and r["code"] == "DAILY_LIMIT" and len(mock_requests()) == n0, r["message"])
+call("PUT", "/admin/params", {"params": {"growth_advice_daily_limit": 5}}, admin, 200)
+# AI 總開關：有金鑰的環境也能一鍵關掉
+off = call("PUT", "/admin/ai", {"on": False}, admin, 200)[1]
+ok("有金鑰時關掉總開關", off == {"hasKey": True, "switchOn": False, "enabled": False, "model": off["model"], "fastModel": off["fastModel"]})
+n0 = len(mock_requests())
+st_off = call("GET", "/me/growth-advice/status", None, T1, 200)[1]
+s, r = call("POST", "/me/growth-advice/preview", {"goal": "成為產品經理", "question": "該補什麼", "sections": ["BASIC"]}, T1)
+ok("成長建議不能請 AI 回答，原因是管理員關閉", st_off["available"] is False and st_off["reason"] == "SWITCH_OFF" and s == 409 and r["code"] == "LLM_DISABLED" and "關掉" in r["message"], r["message"])
+a_off = call("GET", "/assistant/status", None, T2, 200)[1]
+m_off, _ = ask(T2, "我的技能有哪些？")
+ok("AI 助理改用固定流程，並說明原因", a_off["mode"] == "RULE" and a_off["llmEnabled"] is False and "關掉" in a_off["notice"] and m_off["mode"] == "RULE" and "關掉" in m_off["notice"], m_off["notice"])
+s, r = call("POST", "/admin/extract/competition", {"text": "某某競賽簡章：報名至 2027-01-01，每隊 2 至 4 人。" * 3, "sourceUrl": "https://example.edu/x"}, admin)
+ex_off = call("GET", "/admin/extract/status", None, admin, 200)[1]
+ok("AI 擷取也停用", s == 409 and r["code"] == "LLM_DISABLED" and "關閉" in r["message"] and ex_off["llmEnabled"] is False and ex_off["hasKey"] is True and ex_off["switchOn"] is False, r["message"])
+ok("關閉期間沒有任何請求送到模型", len(mock_requests()) == n0)
+call("PUT", "/admin/ai", {"on": True}, admin, 200)
+ok("重新開啟後恢復：不用重新啟動", call("GET", "/assistant/status", None, T2, 200)[1]["mode"] == "LLM" and call("GET", "/me/growth-advice/status", None, T1, 200)[1]["available"] is True
+   and ask(T2, "我的技能有哪些？")[0]["mode"] == "LLM")
+
 # 刪除帳號：新資料表（證據、證照與作品、AI 助理對話、待確認動作）一併刪除，模型用量紀錄不再連到本人
 T48 = login("student048@example.edu"); me48 = call("GET", "/me", None, T48, 200)[1]
 call("POST", "/me/credentials", {"type": "PORTFOLIO", "title": "刪除測試作品", "tier": 2, "proofUrl": "https://example.edu/x", "skillIds": [SK["簡報設計"]]}, T48, 200)

@@ -187,19 +187,43 @@
     <template v-else>
       <section class="panel">
         <h2>想參加的比賽，還缺哪些技能</h2>
-        <p class="sub small">拿比賽需要的技能和你的技能階級比對，由固定規則計算，不經過 AI。列出還能報名、和你的技能最相關的幾場。</p>
-        <p id="gap-order" class="sub small">排序依據：和你的技能越相符的排越前面；一樣相符的，報名截止日近的在前；再一樣就照名稱。學制不符、報名已截止、和你的技能沒有重疊的比賽不列。</p>
-        <div v-if="!gaps" class="empty">整理中…</div>
-        <div v-else-if="!gaps.length" class="empty"><b>目前沒有可以比對的比賽</b>先到「編輯履歷」做技能自評，或到「找比賽」看看。</div>
-        <div v-for="c in gaps || []" :key="c.id" class="gap-item">
-          <div class="row between"><h3 style="margin:0">{{ c.shortName || c.name }}</h3><span class="sub small">{{ c.applyDeadline ? '報名截止 ' + md(c.applyDeadline) + '（' + leftText(c.daysLeft) + '）' : '報名日期未公告' }}</span></div>
-          <div class="tags"><span class="sub small">已具備</span><span v-for="s in c.strengths" :key="s.skillId" class="tag green">{{ s.name }}</span><span v-if="!c.strengths.length" class="sub small">還沒有</span></div>
-          <div class="tags"><span class="sub small">還缺</span><span v-for="s in lacking(c)" :key="s.skillId" class="tag peach">{{ s.name }}{{ s.mine ? '（目前' + s.mine + '，要' + s.required + '）' : '' }}</span><span v-if="!lacking(c).length" class="sub small">都具備了</span></div>
-          <div class="row">
-            <router-link v-if="lacking(c).length" :to="'/teams?tab=people&skill=' + lacking(c)[0].skillId" class="btn sm">找會「{{ lacking(c)[0].name }}」的隊友</router-link>
-            <router-link :to="'/competitions/' + c.id" class="btn sm white">看這場比賽</router-link>
-          </div>
-        </div>
+        <p class="sub small">拿比賽需要的技能和你的技能階級比對，由固定規則計算，不經過 AI。先列你自己選的比賽；還沒選的時候，列系統推薦的幾場。</p>
+        <div v-if="!wanted || !gaps" class="empty">整理中…</div>
+        <template v-else>
+          <!-- 我自己選的：照報名截止日排 -->
+          <template v-if="wanted.length">
+            <p id="want-order" class="sub small">這 {{ wanted.length }} 場是你自己選的（最多 {{ wantLimit }} 場），照報名截止日排，近的在前；已經截止的排最後。在「找比賽」或比賽頁按「想參加」可以再加。</p>
+            <div v-for="c in wanted" :key="'w' + c.id" class="gap-item mine">
+              <div class="row between"><h3 style="margin:0">{{ c.shortName || c.name }}</h3><span class="sub small">{{ c.applyDeadline ? '報名截止 ' + md(c.applyDeadline) + '（' + leftText(c.daysLeft) + '）' : '報名日期未公告' }}</span></div>
+              <p v-if="c.blockedBy && c.blockedBy.length" class="small urgent" style="margin:0">注意：{{ c.blockedBy.join('；') }}</p>
+              <div class="tags"><span class="sub small">已具備</span><span v-for="s in c.strengths" :key="s.skillId" class="tag green">{{ s.name }}</span><span v-if="!c.strengths.length" class="sub small">還沒有</span></div>
+              <div class="tags"><span class="sub small">還缺</span><span v-for="s in lacking(c)" :key="s.skillId" class="tag peach">{{ s.name }}{{ s.mine ? '（目前' + s.mine + '，要' + s.required + '）' : '' }}</span><span v-if="!lacking(c).length" class="sub small">都具備了</span></div>
+              <div class="row">
+                <router-link v-if="lacking(c).length" :to="'/teams?tab=people&skill=' + lacking(c)[0].skillId" class="btn sm">找會「{{ lacking(c)[0].name }}」的隊友</router-link>
+                <router-link :to="'/competitions/' + c.id" class="btn sm white">看這場比賽</router-link>
+                <button type="button" class="btn sm ghost unwant" :disabled="busy" @click="setWant(c, false)">不想參加了</button>
+              </div>
+            </div>
+            <div class="row" style="margin-top:14px"><button id="rec-toggle" type="button" class="btn sm white" :aria-expanded="showRec" @click="showRec = !showRec">{{ showRec ? '收起系統推薦的比賽' : '看系統推薦的比賽' }}</button></div>
+          </template>
+          <p v-else id="want-empty" class="sub small">你還沒有選想參加的比賽，所以先列系統推薦的。看到想參加的按「想參加」，之後這裡就先列你選的。</p>
+          <!-- 系統推薦的：還沒選的時候直接列；選了之後收在按鈕後面 -->
+          <template v-if="!wanted.length || showRec">
+            <h3 v-if="wanted.length" style="margin:18px 0 0">系統推薦的比賽</h3>
+            <p id="gap-order" class="sub small">排序依據：和你的技能越相符的排越前面；一樣相符的，報名截止日近的在前；再一樣就照名稱。學制不符、報名已截止、和你的技能沒有重疊的比賽不列。</p>
+            <div v-if="!recs.length" class="empty"><b>{{ gaps.length ? '推薦的幾場你都選了' : '目前沒有可以比對的比賽' }}</b>{{ gaps.length ? '到「找比賽」可以看全部的比賽。' : '先到「編輯履歷」做技能自評，或到「找比賽」看看。' }}</div>
+            <div v-for="c in recs" :key="c.id" class="gap-item rec">
+              <div class="row between"><h3 style="margin:0">{{ c.shortName || c.name }}</h3><span class="sub small">{{ c.applyDeadline ? '報名截止 ' + md(c.applyDeadline) + '（' + leftText(c.daysLeft) + '）' : '報名日期未公告' }}</span></div>
+              <div class="tags"><span class="sub small">已具備</span><span v-for="s in c.strengths" :key="s.skillId" class="tag green">{{ s.name }}</span><span v-if="!c.strengths.length" class="sub small">還沒有</span></div>
+              <div class="tags"><span class="sub small">還缺</span><span v-for="s in lacking(c)" :key="s.skillId" class="tag peach">{{ s.name }}{{ s.mine ? '（目前' + s.mine + '，要' + s.required + '）' : '' }}</span><span v-if="!lacking(c).length" class="sub small">都具備了</span></div>
+              <div class="row">
+                <button type="button" class="btn sm want" :disabled="busy" @click="setWant(c, true)">想參加</button>
+                <router-link v-if="lacking(c).length" :to="'/teams?tab=people&skill=' + lacking(c)[0].skillId" class="btn sm white">找會「{{ lacking(c)[0].name }}」的隊友</router-link>
+                <router-link :to="'/competitions/' + c.id" class="btn sm white">看這場比賽</router-link>
+              </div>
+            </div>
+          </template>
+        </template>
       </section>
       <GrowthPrompt style="margin-top:22px" />
     </template>
@@ -227,6 +251,9 @@ const SECS = ['basic', 'skills', 'records', 'awards', 'prefs', 'grades', 'review
 const sec = computed(() => SECS.includes(route.query.sec) ? route.query.sec : 'basic')
 const goSec = (k) => router.replace({ path: '/profile', query: k === 'basic' ? { tab: 'edit' } : { tab: 'edit', sec: k } })
 const me = ref(null), resume = ref(null), reviews = ref(null), gaps = ref(null), picker = ref(false), busy = ref(false), open = reactive({})
+// 成長方向：我自己選的「想參加的比賽」先列；系統推薦的（gaps）在還沒選的時候才直接列出
+const wanted = ref(null), wantLimit = ref(20), showRec = ref(false)
+const recs = computed(() => (gaps.value || []).filter(c => !(wanted.value || []).some(w => w.id === c.id)))
 const AVATAR_KEYS = Object.keys(AVATARS)
 const p = computed(() => me.value?.profile || {})
 const max = computed(() => store.meta?.maxSkillsPerEvidence || 5)
@@ -269,12 +296,24 @@ async function loadTab() {
   try {
     if (tab.value === 'view' && !resume.value) resume.value = await get(`/users/${me.value.id}/resume`)
     else if (tab.value === 'edit' && !reviews.value) reviews.value = await get('/me/reviews')
-    else if (tab.value === 'growth' && !gaps.value) gaps.value = (await get('/agents/competitions?limit=6')).recommended
+    else if (tab.value === 'growth' && (!gaps.value || !wanted.value)) await loadGrowth()
   } catch (e) { store.notify(e.message, 'error') }
+}
+async function loadGrowth() {
+  const [w, r] = await Promise.all([get('/me/wanted-competitions'), get('/agents/competitions?limit=6')])
+  wanted.value = w.items; wantLimit.value = w.limit; gaps.value = r.recommended
+}
+/** 加入或移除「想參加的比賽」，做完重新整理這一頁的兩份清單 */
+async function setWant(c, on) {
+  busy.value = true
+  try {
+    await (on ? put('/me/wanted-competitions/' + c.id) : del('/me/wanted-competitions/' + c.id))
+    await loadGrowth(); store.notify(on ? `已加入想參加的比賽：${c.shortName || c.name}` : `已移除：${c.shortName || c.name}`, 'success')
+  } catch (e) { store.notify(e.message, 'error') } finally { busy.value = false }
 }
 async function run(fn, done = '已更新') {
   busy.value = true
-  try { const r = await fn(); if (r && r.id) apply(r); else await reload(); gaps.value = null; store.notify(done, 'success'); return true }
+  try { const r = await fn(); if (r && r.id) apply(r); else await reload(); gaps.value = null; wanted.value = null; store.notify(done, 'success'); return true }
   catch (e) { store.notify(e.message, 'error'); return false } finally { busy.value = false }
 }
 const toggle = (key) => run(() => put('/me/profile', { [key]: !p.value[key] }),

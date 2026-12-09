@@ -100,6 +100,13 @@ public class CatalogService {
                 .map(r -> comp(r, needs.getOrDefault(Db.i(r.get("id")), List.of()))).toList();
     }
 
+    /** 學生端依編號取比賽：沒有上架的當成不存在（還沒審核的投稿、AI 擷取的草稿、已停用的比賽） */
+    public Comp listed(int id) {
+        Comp c = competition(id);
+        if (!c.approved()) throw ApiException.notFound("找不到競賽");
+        return c;
+    }
+
     public Comp competition(int id) {
         var r = db.required(COMP_SQL + " WHERE id = :id", "找不到競賽", "id", id);
         return comp(r, needsOfCompetition(id));

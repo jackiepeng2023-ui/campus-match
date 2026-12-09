@@ -1,6 +1,7 @@
 package tw.edu.fcu.campus.agent;
 
 import org.springframework.web.bind.annotation.*;
+import tw.edu.fcu.campus.common.ApiException;
 import tw.edu.fcu.campus.common.Current;
 import tw.edu.fcu.campus.common.Db;
 
@@ -19,24 +20,37 @@ public class AgentController {
     private final StudentAgent studentAgent;
     private final TeacherAgent teacherAgent;
     private final tw.edu.fcu.campus.notify.NotificationService notify;
+    private final StudentCompetitionService mine;
 
     public AgentController(Db db, CatalogService catalog, CompetitionAgent competitionAgent, StudentAgent studentAgent, TeacherAgent teacherAgent,
-                           tw.edu.fcu.campus.notify.NotificationService notify) {
+                           tw.edu.fcu.campus.notify.NotificationService notify, StudentCompetitionService mine) {
         this.db = db; this.catalog = catalog; this.competitionAgent = competitionAgent; this.studentAgent = studentAgent; this.teacherAgent = teacherAgent; this.notify = notify;
+        this.mine = mine;
     }
+
+    /** 學生帶比賽編號進來的地方：沒有上架的比賽（還沒審核的投稿、草稿、已停用）當成不存在 */
+    private void requireListed(Integer competitionId) {
+        if (competitionId != null && !Current.isAdmin()) catalog.listed(competitionId);
+    }
+
+    private static void studentOnly() { if (Current.isAdmin()) throw ApiException.forbidden("這是學生的功能"); }
 
     // ----- 競賽 Agent -----
     /** 推薦競賽：優點、弱項、能力缺口 */
     @GetMapping("/agents/competitions")
     public Map<String, Object> recommendCompetitions(@RequestParam(required = false) Integer limit, @RequestParam(required = false) String category) {
-        return competitionAgent.recommend(Current.id(), limit, category);
+        Map<String, Object> out = competitionAgent.recommend(Current.id(), limit, category);
+        Set<Integer> wanted = mine.wantedIds(Current.id());
+        for (Object o : (List<?>) out.get("recommended")) { @SuppressWarnings("unchecked") Map<String, Object> m = (Map<String, Object>) o; m.put("wanted", wanted.contains((Integer) m.get("id"))); }
+        return out;
     }
 
     /** 競賽清單（全部已核准的競賽；status=open 只看還能報名的） */
     @GetMapping("/competitions")
     public List<Map<String, Object>> competitions(@RequestParam(required = false) String status, @RequestParam(required = false) String category, @RequestParam(required = false) String q) {
         String kw = q == null || q.isBlank() ? null : q.trim().toLowerCase();
-        return catalog.competitions(true).stream().map(catalog::view)
+        Set<Integer> wanted = Current.isAdmin() ? Set.of() : mine.wantedIds(Current.id());
+        return catalog.competitions(true).stream().map(catalog::view).peek(m -> m.put("wanted", wanted.contains((Integer) m.get("id"))))
                 .filter(m -> status == null || status.isBlank() || "all".equalsIgnoreCase(status) || ("open".equalsIgnoreCase(status) ? !"CLOSED".equals(m.get("status")) : status.equalsIgnoreCase((String) m.get("status"))))
                 .filter(m -> category == null || category.isBlank() || category.equals(m.get("category")))
                 .filter(m -> kw == null || (m.get("name") + " " + m.get("shortName") + " " + m.get("organizer") + " " + m.get("description")).toLowerCase().contains(kw))
@@ -46,8 +60,10 @@ public class AgentController {
     /** 競賽詳情＋我的契合度（學生）；管理員只看資料 */
     @GetMapping("/competitions/{id}")
     public Map<String, Object> competition(@PathVariable int id) {
-        if (Current.isAdmin()) return catalog.view(catalog.competition(id));
+        if (Current.isAdmin()) return mine.adminView(id);
+        if (!catalog.competition(id).approved() && !mine.linkedTo(Current.id(), id)) throw ApiException.notFound("找不到競賽");     // 沒上架的看不到；已經有隊伍連到它的除外
         Map<String, Object> m = competitionAgent.fitFor(Current.id(), id);
+        m.put("wanted", mine.wantedIds(Current.id()).contains(id));
         m.put("myCases", db.list("""
                 SELECT c.id, c.title, c.status FROM cases c WHERE c.competition_id = :c AND c.status NOT IN ('CANCELLED','EXPIRED')
                   AND EXISTS (SELECT 1 FROM case_members m WHERE m.case_id = c.id AND m.user_id = :u) ORDER BY c.id DESC""", "c", id, "u", Current.id()));
@@ -58,15 +74,35 @@ public class AgentController {
         return m;
     }
 
+    // ----- 想參加的比賽（學生自己選；個人頁的成長方向先列這些） -----
+    @GetMapping("/me/wanted-competitions")
+    public Map<String, Object> wanted() { studentOnly(); return mine.wanted(Current.id()); }
+
+    @PutMapping("/me/wanted-competitions/{competitionId}")
+    public Map<String, Object> want(@PathVariable int competitionId) { studentOnly(); return mine.want(Current.id(), competitionId); }
+
+    @DeleteMapping("/me/wanted-competitions/{competitionId}")
+    public Map<String, Object> unwant(@PathVariable int competitionId) { studentOnly(); return mine.unwant(Current.id(), competitionId); }
+
+    // ----- 學生投稿比賽：管理員核准後才上架、才能開隊 -----
+    @GetMapping("/me/competition-submissions")
+    public Map<String, Object> submissions() { studentOnly(); return mine.mine(Current.id()); }
+
+    @PostMapping("/me/competition-submissions")
+    public Map<String, Object> submit(@RequestBody StudentCompetitionService.SubmitIn in) { studentOnly(); return mine.submit(Current.id(), in); }
+
+    @DeleteMapping("/me/competition-submissions/{id}")
+    public Map<String, Object> withdrawSubmission(@PathVariable int id) { studentOnly(); mine.withdraw(Current.id(), id); return Map.of("ok", true); }
+
     // ----- 學生 Agent -----
     /** 推薦互補隊友：互補原因、團隊缺口、建議組合 */
     @PostMapping("/agents/teammates")
-    public Map<String, Object> teammates(@RequestBody StudentAgent.Req req) { return studentAgent.recommend(Current.id(), req); }
+    public Map<String, Object> teammates(@RequestBody StudentAgent.Req req) { requireListed(req.competitionId()); return studentAgent.recommend(Current.id(), req); }
 
     // ----- 教師 Agent -----
     /** 推薦指導老師：專長契合原因、待確認條件 */
     @PostMapping("/agents/teachers")
-    public Map<String, Object> recommendTeachers(@RequestBody TeacherAgent.Req req) { return teacherAgent.recommend(Current.id(), req); }
+    public Map<String, Object> recommendTeachers(@RequestBody TeacherAgent.Req req) { requireListed(req.competitionId()); return teacherAgent.recommend(Current.id(), req); }
 
     @GetMapping("/teachers")
     public List<Map<String, Object>> teachers(@RequestParam(required = false) Integer departmentId, @RequestParam(required = false) Integer skillId, @RequestParam(required = false) String q) {
@@ -100,21 +136,27 @@ public class AgentController {
 
     // ----- 管理：競賽與教師資料（人工維護；AI 擷取的草稿見 /admin/extract/*） -----
     @GetMapping("/admin/competitions")
-    public List<Map<String, Object>> adminCompetitions() { return catalog.competitions(false).stream().map(catalog::view).toList(); }
+    public List<Map<String, Object>> adminCompetitions() {
+        var info = mine.reviewInfo();                                           // 學生投稿的：誰投的、審核狀態
+        return catalog.competitions(false).stream().map(catalog::view).peek(m -> { var x = info.get((Integer) m.get("id")); if (x != null) m.putAll(x); }).toList();
+    }
 
     @PostMapping("/admin/competitions")
-    public Map<String, Object> addCompetition(@RequestBody CatalogService.CompIn in) { return catalog.saveCompetition(null, in, "MANUAL"); }
+    public Map<String, Object> addCompetition(@RequestBody CatalogService.CompIn in) { return mine.adminSave(null, in, Current.id()); }
 
     @PutMapping("/admin/competitions/{id}")
-    public Map<String, Object> updateCompetition(@PathVariable int id, @RequestBody CatalogService.CompIn in) { return catalog.saveCompetition(id, in, "MANUAL"); }
+    public Map<String, Object> updateCompetition(@PathVariable int id, @RequestBody CatalogService.CompIn in) { return mine.adminSave(id, in, Current.id()); }
 
     public record ApproveIn(Boolean approved) {}
 
     @PutMapping("/admin/competitions/{id}/approval")
     public Map<String, Object> approveCompetition(@PathVariable int id, @RequestBody ApproveIn in) {
-        catalog.approveCompetition(id, in.approved() == null || in.approved());
-        return catalog.view(catalog.competition(id));
+        return mine.adminApprove(id, in.approved() == null || in.approved(), Current.id());
     }
+
+    /** 退回學生投稿的比賽：要寫原因，投稿人會收到通知 */
+    @PutMapping("/admin/competitions/{id}/reject")
+    public Map<String, Object> rejectCompetition(@PathVariable int id, @RequestBody StudentCompetitionService.RejectIn in) { return mine.adminReject(id, in, Current.id()); }
 
     @DeleteMapping("/admin/competitions/{id}")
     public Map<String, Object> deleteCompetition(@PathVariable int id) { catalog.deleteCompetition(id); return Map.of("ok", true); }

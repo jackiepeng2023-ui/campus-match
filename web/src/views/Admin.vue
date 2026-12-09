@@ -81,12 +81,27 @@
           <td><button class="btn sm" :class="{ secondary: evDone }" @click="verify(e, !evDone)">{{ evDone ? '撤銷' : '驗證' }}</button></td></tr></table></div>
     </div>
     <div class="grid grid-2" style="margin-top:16px">
-      <div class="card">
-        <h3>競賽資料庫 <span class="sub small">{{ comps.length }} 筆；每筆保留來源與查證日，停用後學生端與 Agent 都看不到</span></h3>
-        <div style="max-height:320px;overflow:auto"><table><tr><th>競賽</th><th>報名截止</th><th>技能</th><th></th></tr>
-          <tr v-for="c in comps" :key="c.id"><td><a :href="c.sourceUrl" target="_blank" rel="noopener">{{ c.shortName }}</a><div class="sub small">{{ c.category }} · 查證 {{ c.checkedAt }} · {{ { SEED: '內建', MANUAL: '人工', LLM: 'AI 擷取' }[c.source] }}</div></td>
-            <td class="small">{{ c.applyDeadline || '—' }} <span class="pill" :class="c.status === 'OPEN' ? 'green' : c.status === 'CLOSED' ? '' : 'orange'">{{ { OPEN: '可報名', CLOSED: '已截止', UNKNOWN: '未公告' }[c.status] }}</span></td>
-            <td class="small">{{ c.skills.length }} 項</td><td><button class="btn sm" :class="c.approved ? 'secondary' : ''" @click="approveComp(c)">{{ c.approved ? '停用' : '核准' }}</button></td></tr></table></div>
+      <div id="comp-admin" class="card">
+        <div class="row between"><h3 style="margin:0">競賽資料庫 <span class="sub small">{{ comps.length }} 筆；每筆保留來源與查證日，停用後學生端與 Agent 都看不到</span></h3>
+          <button id="comp-add" type="button" class="btn sm" @click="editing = {}">新增比賽</button></div>
+        <p v-if="pendingSubs" id="comp-pending" class="small urgent" style="margin:8px 0 0">有 {{ pendingSubs }} 筆學生投稿等待審核：按「編輯」核對官方公告、補上需要的技能並上架；不收的按「退回」寫原因。核准之前學生看不到，也不能用來開隊。</p>
+        <div style="max-height:380px;overflow:auto;margin-top:8px"><table><tr><th>競賽</th><th>報名截止</th><th>技能</th><th></th></tr>
+          <template v-for="c in compsSorted" :key="c.id">
+            <tr :class="{ 'sub-pending': c.reviewStatus === 'PENDING' }"><td><a :href="c.sourceUrl" target="_blank" rel="noopener">{{ c.shortName }}</a>
+                <span v-if="c.reviewStatus === 'PENDING'" class="pill orange" style="margin-left:6px">等待審核</span><span v-else-if="c.reviewStatus === 'REJECTED'" class="pill red" style="margin-left:6px">已退回</span>
+                <div class="sub small">{{ c.category }} · {{ c.checkedAt ? '查證 ' + c.checkedAt : '還沒查證' }} · {{ { SEED: '內建', MANUAL: '人工', LLM: 'AI 擷取', STUDENT: '學生投稿' }[c.source] }}<template v-if="c.submittedBy"> · {{ c.submittedBy }}</template></div>
+                <div v-if="c.reviewStatus === 'REJECTED' && c.reviewNote" class="sub small">退回原因：{{ c.reviewNote }}</div></td>
+              <td class="small">{{ c.applyDeadline || '—' }} <span class="pill" :class="c.status === 'OPEN' ? 'green' : c.status === 'CLOSED' ? '' : 'orange'">{{ { OPEN: '可報名', CLOSED: '已截止', UNKNOWN: '未公告' }[c.status] }}</span></td>
+              <td class="small" style="white-space:nowrap">{{ c.skills.length }} 項</td>
+              <td><div class="row" style="gap:6px;flex-wrap:nowrap">
+                <button type="button" class="btn sm secondary comp-edit" @click="editing = c">編輯</button>
+                <button type="button" class="btn sm" :class="c.approved ? 'secondary' : ''" @click="approveComp(c)">{{ c.approved ? '停用' : '核准' }}</button>
+                <button v-if="c.reviewStatus === 'PENDING'" type="button" class="btn sm ghost comp-reject" @click="rejecting = c.id; rejectNote = ''">退回</button></div></td></tr>
+            <tr v-if="rejecting === c.id"><td colspan="4">
+              <form class="row" @submit.prevent="rejectComp(c)"><label :for="'rj' + c.id" class="sr">退回的原因</label>
+                <input :id="'rj' + c.id" v-model="rejectNote" maxlength="200" required placeholder="退回的原因（投稿的同學會看到），例：官方網址打不開" style="flex:1 1 260px" />
+                <button class="btn sm">確定退回</button><button type="button" class="btn sm white" @click="rejecting = null">先不要</button></form></td></tr>
+          </template></table></div>
       </div>
       <div class="card">
         <h3>教師資料庫 <span class="sub small">{{ teacherCount }} 位；只收系所網頁公開的專長、研究方向與指導經歷</span></h3>
@@ -104,8 +119,16 @@
         <p v-else-if="tSearched" class="sub small">找不到符合的教師。</p>
       </div>
     </div>
+    <div class="card" style="margin-top:16px" v-if="ai">
+      <h3>AI 功能總開關</h3>
+      <div id="ai-switch-row" class="switchrow">
+        <div><b>{{ !ai.hasKey ? '沒有設定金鑰' : ai.switchOn ? '開啟中' : '已關閉' }}</b>
+          <div id="ai-note" class="sub small">{{ aiNote }}</div></div>
+        <button id="ai-switch" type="button" class="switch" role="switch" :aria-checked="!!ai.switchOn" aria-label="AI 功能總開關" :disabled="aiBusy" @click="setAi(!ai.switchOn)"></button>
+      </div>
+    </div>
     <div class="card" style="margin-top:16px" v-if="ex">
-      <h3>AI 擷取 <span class="pill" :class="ex.llmEnabled ? 'purple' : ''">{{ ex.llmEnabled ? 'Claude（' + ex.model + '）' : '未設定金鑰：課綱對照改用關鍵字、結果一律待核准' }}</span>
+      <h3>AI 擷取 <span class="pill" :class="ex.llmEnabled ? 'purple' : ''">{{ ex.llmEnabled ? 'Claude（' + ex.model + '）' : ex.hasKey ? 'AI 已關閉：課綱對照改用關鍵字、結果一律待核准' : '未設定金鑰：課綱對照改用關鍵字、結果一律待核准' }}</span>
         <span class="sub small">模型只做「擷取與對照」，不評分；結果要達信心門檻或經核准才生效（D57）。已快取課綱 {{ ex.cachedSyllabi }} 門、AI 對照 {{ ex.llmMappings }} 筆</span></h3>
       <div class="grid grid-2">
         <div>
@@ -128,6 +151,7 @@
         </form>
       </div>
     </div>
+    <CompetitionForm v-if="editing" :comp="editing" :categories="compCategories" :tiers="tierNames" @close="editing = null" @saved="onCompSaved" />
     <div class="card" style="margin-top:16px" v-if="mx">
       <div class="row between"><h3 style="margin:0">AI 助理評測指標 <span class="sub small">最近 {{ mx.days }} 天；每一則回覆與每一步工具呼叫都有紀錄，可匯出操作軌跡查核</span></h3><button class="btn secondary sm" @click="loadMetrics">重新整理</button></div>
       <div class="stat-grid" style="margin-top:10px">
@@ -162,6 +186,7 @@ import { ref, computed, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { Chart, BarController, BarElement, CategoryScale, LinearScale, Tooltip, Legend } from 'chart.js'
 import { get, put, post, del } from '../api'
 import { store, labels, fmtTime } from '../store'
+import CompetitionForm from '../components/CompetitionForm.vue'
 Chart.register(BarController, BarElement, CategoryScale, LinearScale, Tooltip, Legend)
 const p = ref(null), weights = ref({}), cred = ref({}), params = ref({}), clock = ref({}), mail = ref({}), jobs = ref(''), q = ref({}), network = ref([]), logs = ref([])
 const cs = ref(null), csTab = ref('pending'), csQ = ref(''), pending = ref([]), progQ = ref('')
@@ -202,8 +227,31 @@ async function saveBands() {
     const r = await put('/admin/params', { levelBands: list }); store.notify(`已儲存，重新盤點 ${r.reprofiledStudents} 位學生`, 'success'); await load()
   } catch (e) { store.notify(e.message, 'error') }
 }
+// 競賽資料庫：手動新增與編輯（表單）、學生投稿的審核（核准＝上架、退回要寫原因）
+const editing = ref(null), rejecting = ref(null), rejectNote = ref('')
+const pendingSubs = computed(() => comps.value.filter(c => c.reviewStatus === 'PENDING').length)
+const compsSorted = computed(() => [...comps.value].sort((a, b) => (b.reviewStatus === 'PENDING') - (a.reviewStatus === 'PENDING')))
+const compCategories = computed(() => [...new Set(comps.value.map(c => c.category))])
+const tierNames = computed(() => [1, 2, 3].map(n => p.value?.levelBands.find(b => b.degreeGroup === 'BACHELOR' && b.tier === n)?.name || ['初階', '中階', '進階'][n - 1]))
+async function onCompSaved() { editing.value = null; await loadCatalog() }
+async function rejectComp(c) {
+  try { await put(`/admin/competitions/${c.id}/reject`, { note: rejectNote.value }); rejecting.value = null; store.notify(`已退回：${c.shortName}，投稿的同學會收到通知`, 'success'); await loadCatalog() }
+  catch (e) { store.notify(e.message, 'error') }
+}
+// AI 功能總開關：金鑰只在伺服器的環境變數，這裡只決定有金鑰的時候要不要用
+const ai = ref(null), aiBusy = ref(false)
+const aiNote = computed(() => !ai.value ? '' : !ai.value.hasKey
+  ? '伺服器沒有設定 Claude API 金鑰（環境變數 APP_ANTHROPIC_API_KEY），不論開關如何都不會呼叫外部模型。金鑰只放在伺服器，不會出現在這個畫面。'
+  : ai.value.switchOn ? `AI 助理、AI 擷取、成長建議的「請 AI 回答」會呼叫 Claude（${ai.value.model}）。關掉之後不用重新啟動，這三個功能馬上改走固定流程或複製貼上。`
+    : 'AI 助理改用固定流程回覆、AI 擷取改用關鍵字、成長建議只剩自己複製去貼；不會有任何資料送到外部模型。')
+async function loadAi() { ai.value = await get('/admin/ai') }
+async function setAi(on) {
+  aiBusy.value = true
+  try { ai.value = await put('/admin/ai', { on }); await loadExtract(); store.notify(on ? 'AI 功能已開啟' : 'AI 功能已關閉，全部改走固定流程', 'success') }
+  catch (e) { store.notify(e.message, 'error') } finally { aiBusy.value = false }
+}
 async function loadCatalog() { comps.value = await get('/admin/competitions'); pendingTs.value = await get('/admin/teacher-skills/pending'); teacherCount.value = (await get('/teachers')).filter(t => t.active).length }
-async function approveComp(c) { try { await put(`/admin/competitions/${c.id}/approval`, { approved: !c.approved }); await loadCatalog() } catch (e) { store.notify(e.message, 'error') } }
+async function approveComp(c) { try { await put(`/admin/competitions/${c.id}/approval`, { approved: !c.approved }); store.notify(c.approved ? `已停用：${c.shortName}` : `已上架：${c.shortName}`, 'success'); await loadCatalog() } catch (e) { store.notify(e.message, 'error') } }
 async function decideTs(t, ok) { try { await put(`/admin/teachers/${t.teacherId}/skills/${t.skillId}`, { approved: ok }); await loadCatalog() } catch (e) { store.notify(e.message, 'error') } }
 const tq = ref(''), tList = ref([]), tSearched = ref(false)
 async function searchTeachers() { if (!tq.value.trim()) return; tList.value = (await get('/teachers?q=' + encodeURIComponent(tq.value.trim()))).slice(0, 12); tSearched.value = true }
@@ -219,6 +267,6 @@ async function save() { try { await put('/admin/params', { weights: weights.valu
 async function advance(h) { try { const r = await post('/admin/clock', { hours: h }); jobs.value = JSON.stringify(r, null, 1); store.notify('時間已快轉 ' + h + ' 小時並執行排程', 'success'); await load() } catch (e) { store.notify(e.message, 'error') } }
 async function resetClock() { await post('/admin/clock/reset'); jobs.value = ''; await load() }
 async function reset() { if (!confirm('重建 schema 與 50 位示範學生？所有操作紀錄會清除。')) return; await post('/admin/reset'); store.notify('已重置', 'success'); await load() }
-onMounted(async () => { await load(); await loadCourses(); await Promise.all([loadEvidence(), loadCatalog(), loadMetrics(), loadExtract()]) })
+onMounted(async () => { await load(); await loadCourses(); await Promise.all([loadEvidence(), loadCatalog(), loadMetrics(), loadExtract(), loadAi()]) })
 onBeforeUnmount(() => { funnelChart?.destroy(); gapChart?.destroy() })
 </script>

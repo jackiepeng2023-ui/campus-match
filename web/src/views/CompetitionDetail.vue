@@ -24,6 +24,8 @@
             <div class="tile"><div class="k">指導老師</div><div class="v">{{ c.advisorRequired === true ? '需要' : c.advisorRequired === false ? '不需要' : '未註明' }}</div><div class="n">{{ c.eventDate ? '比賽 ' + md(c.eventDate) : '比賽日未公告' }}</div></div>
           </div>
           <a v-if="c.url" :href="c.url" target="_blank" rel="noopener" class="btn white block" style="margin-top:14px">官方網站與報名 <Ico name="out" :size="16" /></a>
+          <button v-if="student" id="want-toggle" type="button" class="btn block" :class="c.wanted ? 'white' : ''" style="margin-top:10px" :aria-pressed="!!c.wanted" :disabled="busy" @click="toggleWant">{{ c.wanted ? '★ 已加入想參加的比賽（按一下移除）' : '☆ 想參加這場比賽' }}</button>
+          <p v-if="student" class="sub small" style="margin-top:6px">加入之後，個人頁的「成長方向」會先列這場比賽還缺哪些技能。</p>
           <p class="sub small" style="margin-top:10px">報名在主辦單位的網站完成。日期與資格以官方公告為準{{ c.checkedAt ? `（資料查證日 ${c.checkedAt}）` : '' }}。</p>
         </div>
       </div>
@@ -90,7 +92,7 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { get, post } from '../api'
+import { get, post, put, del } from '../api'
 import { store, labels, md, leftText, grade, teamSizeText } from '../store'
 import Ico from '../components/Ico.vue'
 import OpenTeamModal from '../components/OpenTeamModal.vue'
@@ -107,6 +109,11 @@ async function load() {
   c.value = comp; teams.value = wall
 }
 async function guard(fn) { busy.value = true; try { return await fn() } catch (e) { store.notify(e.reasons?.length ? `${e.message}：${e.reasons.join('；')}` : e.message, 'error') } finally { busy.value = false } }
+const toggleWant = () => guard(async () => {
+  const r = await (c.value.wanted ? del('/me/wanted-competitions/' + id) : put('/me/wanted-competitions/' + id))
+  c.value.wanted = r.wanted
+  store.notify(r.wanted ? `已加入想參加的比賽（${r.count}／${r.limit}）` : '已從想參加的比賽移除', 'success')
+})
 const apply = (t) => guard(async () => {
   const e = await post(`/roles/${t.fit.roleId}/engagements`, { direction: 'APPLY', message: note.value.trim() })
   store.notify('申請送出了，可以先和隊長聊聊', 'success'); router.push('/messages?e=' + e.id)

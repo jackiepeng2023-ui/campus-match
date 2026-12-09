@@ -780,6 +780,162 @@ q_first, q_items = ranking(f"&competitionId={comp['id']}&q=" + urllib.parse.quot
 ok("可以用姓名搜尋", q_first["filtered"] >= 1 and q_items[0]["teacherId"] == items[0]["teacherId"])
 s, out = call("GET", "/teachers/ranking?competitionId=999999", None, A); ok("不存在的比賽回 404", s == 404, out["message"])
 
+step(15, "想參加的比賽、學生投稿比賽、管理員表單、AI 總開關（待改進事項 題 1、3、9）")
+call("POST", "/admin/reset", {}, admin, 200)                                   # 前面快轉過時鐘：回到乾淨的示範資料再測
+A, B = login(1), login(2)
+nameA = call("GET", "/me", None, A, 200)[1]["name"]
+# ---- 想參加的比賽 ----
+w = call("GET", "/me/wanted-competitions", None, A, 200)[1]
+ok("一開始沒有想參加的比賽", w["count"] == 0 and w["items"] == [] and w["limit"] == 20)
+allc = call("GET", "/competitions?status=all", None, A, 200)[1]
+ok("比賽清單每一筆都有「想參加」的標記，一開始都沒選", all(c["wanted"] is False for c in allc))
+openc = sorted([c for c in allc if c["status"] == "OPEN"], key=lambda c: (c["daysLeft"], c["name"]))
+near_c, far_c, closed_c = openc[0], openc[-1], next(c for c in allc if c["status"] == "CLOSED")
+ok("示範資料有截止日不同的比賽可以測排序", near_c["daysLeft"] < far_c["daysLeft"])
+for c in (far_c, closed_c, near_c): call("PUT", f"/me/wanted-competitions/{c['id']}", None, A, 200)
+r = call("PUT", f"/me/wanted-competitions/{near_c['id']}", None, A, 200)[1]
+ok("加入三場；同一場按兩次不會重複", r["count"] == 3 and r["wanted"] is True)
+w = call("GET", "/me/wanted-competitions", None, A, 200)[1]
+ok("自己選的照報名截止日排：近的在前，已截止的排最後", [i["id"] for i in w["items"]] == [near_c["id"], far_c["id"], closed_c["id"]],
+   "、".join(f"{i['shortName']}（{i['applyDeadline']}）" for i in w["items"]))
+ok("每一場都列出已具備、還不夠、還缺的技能", all({"strengths", "weaknesses", "gaps", "blockedBy", "wanted"} <= set(i) for i in w["items"])
+   and any("截止" in "".join(i["blockedBy"]) for i in w["items"] if i["id"] == closed_c["id"]))
+ok("比賽清單與比賽頁都標出自己選了哪些", {c["id"] for c in call("GET", "/competitions?status=all", None, A, 200)[1] if c["wanted"]} == {near_c["id"], far_c["id"], closed_c["id"]}
+   and call("GET", f"/competitions/{near_c['id']}", None, A, 200)[1]["wanted"] is True)
+rec = call("GET", "/agents/competitions?limit=50", None, A, 200)[1]["recommended"]
+ok("系統推薦的比賽也標出哪些已經選了", all("wanted" in c for c in rec) and {c["id"] for c in rec if c["wanted"]} <= {near_c["id"], far_c["id"]})
+ok("別人的清單不受影響", call("GET", "/me/wanted-competitions", None, B, 200)[1]["count"] == 0 and call("GET", f"/competitions/{near_c['id']}", None, B, 200)[1]["wanted"] is False)
+s, out = call("PUT", "/me/wanted-competitions/999999", None, A); ok("不存在的比賽不能加", s == 404, out["message"])
+call("PUT", "/admin/params", {"params": {"max_wanted_competitions": 3}}, admin, 200)
+other_c = next(c for c in openc if c["id"] not in (near_c["id"], far_c["id"]))
+s, out = call("PUT", f"/me/wanted-competitions/{other_c['id']}", None, A); ok("超過上限會擋下，並說明上限", s == 409 and code(out) == "WANTED_LIMIT", out["message"])
+call("PUT", "/admin/params", {"params": {"max_wanted_competitions": 20}}, admin, 200)
+r = call("DELETE", f"/me/wanted-competitions/{closed_c['id']}", None, A, 200)[1]
+ok("可以移除；移除兩次也不會出錯", r["count"] == 2 and r["wanted"] is False and call("DELETE", f"/me/wanted-competitions/{closed_c['id']}", None, A, 200)[1]["count"] == 2)
+s, out = call("GET", "/me/wanted-competitions", None, admin); ok("管理員沒有這個功能", s == 403, out["message"])
+call("PUT", f"/admin/competitions/{far_c['id']}/approval", {"approved": False}, admin, 200)
+ok("比賽被管理員停用後，不再出現在想參加的清單", [i["id"] for i in call("GET", "/me/wanted-competitions", None, A, 200)[1]["items"]] == [near_c["id"]])
+call("PUT", f"/admin/competitions/{far_c['id']}/approval", {"approved": True}, admin, 200)
+ok("重新上架後回到清單", [i["id"] for i in call("GET", "/me/wanted-competitions", None, A, 200)[1]["items"]] == [near_c["id"], far_c["id"]])
+
+# ---- 學生投稿比賽：核准後才上架、才能開隊 ----
+soon = (datetime.date.fromisoformat(meta["now"][:10]) + datetime.timedelta(days=60)).isoformat()
+sub_in = {"name": "全國智慧校園創意競賽", "url": "https://contest.example.org/smart-campus/", "organizer": "智慧校園推動協會", "applyDeadline": soon,
+          "teamMin": 2, "teamMax": 5, "advisorRequired": True, "description": "用資料與 AI 解決校園裡的問題。"}
+for bad_in, why in (({"name": "", "url": "https://x.example.org/a"}, "比賽名稱必填"), ({"name": "某某比賽", "url": ""}, "官方網址必填"),
+                 ({"name": "某某比賽", "url": "javascript:alert(1)"}, "不收 javascript: 開頭的網址"), ({"name": "某某比賽", "url": "ftp://x.example.org/a"}, "只收 http／https"),
+                 ({"name": "某某比賽", "url": "https://user:pw@x.example.org/"}, "網址不能夾帶帳號密碼"),
+                 ({"name": "某某比賽", "url": "https://x.example.org/a", "applyDeadline": "2020-01-01"}, "報名已經截止的不用投稿"),
+                 ({"name": "某某比賽", "url": "https://x.example.org/a", "teamMin": 5, "teamMax": 2}, "人數下限不能比上限大")):
+    s, out = call("POST", "/me/competition-submissions", bad_in, A); ok("投稿檢查：" + why, s == 400, out["message"])
+s, out = call("POST", "/me/competition-submissions", dict(sub_in, name=near_c["name"]), A); ok("清單裡已經有的比賽不能再投", s == 409 and code(out) == "DUPLICATE", out["message"])
+s, out = call("POST", "/me/competition-submissions", sub_in, admin); ok("投稿是學生的功能", s == 403)
+sub = call("POST", "/me/competition-submissions", sub_in, A, 200)[1]
+SID = sub["id"]
+ok("投稿成功：狀態是等待審核", sub["status"] == "PENDING" and sub["name"] == sub_in["name"] and sub["note"] is None)
+ok("還沒核准：學生的清單、比賽頁都看不到，投稿人自己也一樣", SID not in {c["id"] for c in call("GET", "/competitions?status=all", None, B, 200)[1]}
+   and call("GET", f"/competitions/{SID}", None, B)[0] == 404 and call("GET", f"/competitions/{SID}", None, A)[0] == 404)
+s, out = call("POST", "/cases", {"competitionId": SID, "title": "搶先開隊", "need": 1, "skills": [{"skillId": skills["簡報設計"], "required": False}], "intro": "", "hoursPerWeek": 2}, A)
+ok("核准之前不能用它開隊", s == 400, out["message"])
+ok("核准之前不能加入想參加，帶編號查隊友、查老師也查不到", call("PUT", f"/me/wanted-competitions/{SID}", None, A)[0] == 404
+   and call("POST", "/agents/teammates", {"competitionId": SID}, B)[0] == 404 and call("POST", "/agents/teachers", {"competitionId": SID}, B)[0] == 404
+   and call("GET", f"/teachers/ranking?competitionId={SID}", None, B)[0] == 404)
+s, out = call("POST", "/me/competition-submissions", dict(sub_in, name=sub_in["name"] + " "), B); ok("別人再投同一場：告知已經有人投稿", s == 409 and code(out) == "DUPLICATE_PENDING", out["message"])
+s, out = call("POST", "/me/competition-submissions", dict(sub_in, name="換個名字再投", url="https://CONTEST.example.org/smart-campus#top"), A)
+ok("同一個官方網址也算重複（不分大小寫、結尾斜線與 # 之後）", s == 409 and code(out) == "DUPLICATE_PENDING", out["message"])
+ad_note = notices(admin, "COMP_SUBMIT")
+ok("管理員收到一則審核通知，連到管理頁", len(ad_note) == 1 and ad_note[0]["link"] == "/admin" and sub_in["name"] in ad_note[0]["body"])
+row = next(c for c in call("GET", "/admin/competitions", None, admin, 200)[1] if c["id"] == SID)
+ok("管理員的清單看得到這筆投稿、投稿人與狀態", row["approved"] is False and row["source"] == "STUDENT" and row["reviewStatus"] == "PENDING" and nameA in row["submittedBy"]
+   and row["skills"] == [] and row["checkedAt"] is None, row["submittedBy"])
+s, out = call("PUT", f"/admin/competitions/{SID}/approval", {"approved": True}, admin); ok("還沒補需要的技能就按核准會擋下", s == 409 and code(out) == "INCOMPLETE", out["message"])
+s, out = call("PUT", f"/admin/competitions/{SID}/reject", {"note": " "}, admin); ok("退回要寫原因", s == 400, out["message"])
+ok("學生不能審核", call("PUT", f"/admin/competitions/{SID}/reject", {"note": "x"}, A)[0] == 403 and call("PUT", f"/admin/competitions/{SID}/approval", {"approved": True}, A)[0] == 403)
+rj = call("PUT", f"/admin/competitions/{SID}/reject", {"note": "官方網址打不開，請確認後再投"}, admin, 200)[1]
+ok("退回：記下狀態與原因，仍然沒有上架", rj["reviewStatus"] == "REJECTED" and rj["reviewNote"].startswith("官方網址打不開") and rj["approved"] is False)
+my_subs = call("GET", "/me/competition-submissions", None, A, 200)[1]
+ok("投稿人看得到沒有通過與原因", my_subs["items"][0]["status"] == "REJECTED" and my_subs["items"][0]["note"] == "官方網址打不開，請確認後再投" and my_subs["pending"] == 0)
+n = notices(A, "COMP_REVIEW")
+ok("投稿人收到通知，寫明原因，連到投稿的畫面", len(n) == 1 and "官方網址打不開" in n[0]["body"] and n[0]["link"] == "/competitions?submit=1", n[0]["title"])
+s, out = call("PUT", f"/admin/competitions/{SID}/reject", {"note": "再退一次"}, admin); ok("已經退回的不能再退一次", s == 409 and code(out) == "INVALID_STATE", out["message"])
+again = call("POST", "/me/competition-submissions", dict(sub_in, url="https://contest.example.org/smart-campus-2027"), A, 200)[1]
+ok("退回後可以改好再投：沿用同一筆，回到等待審核", again["id"] == SID and again["status"] == "PENDING" and again["note"] is None and again["url"].endswith("2027"))
+call("PUT", "/admin/params", {"params": {"max_pending_submissions": 1}}, admin, 200)
+s, out = call("POST", "/me/competition-submissions", {"name": "另一場新比賽", "url": "https://another.example.org/"}, A)
+ok("等審核的投稿有上限", s == 409 and code(out) == "SUBMISSION_LIMIT", out["message"])
+call("PUT", "/admin/params", {"params": {"max_pending_submissions": 3}}, admin, 200)
+tmp = call("POST", "/me/competition-submissions", {"name": "另一場新比賽", "url": "https://another.example.org/"}, A, 200)[1]
+ok("沒寫的欄位就是空的，不會亂補", tmp["applyDeadline"] is None and tmp["teamMin"] is None and tmp["organizer"] is None)
+s, out = call("DELETE", f"/me/competition-submissions/{tmp['id']}", None, B); ok("別人不能收回我的投稿", s == 404, out["message"])
+call("DELETE", f"/me/competition-submissions/{tmp['id']}", None, A, 200)
+ok("自己可以收回還在等審核的投稿", [i["id"] for i in call("GET", "/me/competition-submissions", None, A, 200)[1]["items"]] == [SID]
+   and tmp["id"] not in {c["id"] for c in call("GET", "/admin/competitions", None, admin, 200)[1]})
+edit = {"name": sub_in["name"], "shortName": "智慧校園賽", "organizer": sub_in["organizer"], "category": near_c["category"], "level": "NATIONAL",
+        "url": "https://contest.example.org/smart-campus-2027", "sourceUrl": "https://contest.example.org/smart-campus-2027", "description": sub_in["description"],
+        "applyDeadline": soon, "teamMin": 2, "teamMax": 5, "advisorRequired": True, "eligibleDegrees": ["BACHELOR", "MASTER"],
+        "skills": [{"skillId": skills["簡報設計"], "minLevel": 1, "importance": "CORE"}, {"skillId": skills["UI/UX 設計"], "minLevel": 2, "importance": "SUPPORT"}]}
+keep = call("PUT", f"/admin/competitions/{SID}", dict(edit, approved=False), admin, 200)[1]
+ok("管理員先存檔、不上架：仍然是等待審核，學生看不到，也沒有通知", keep["approved"] is False and keep["reviewStatus"] == "PENDING" and len(keep["skills"]) == 2
+   and call("GET", f"/competitions/{SID}", None, B)[0] == 404 and len(notices(A, "COMP_REVIEW")) == 1)
+done_ = call("PUT", f"/admin/competitions/{SID}", dict(edit, approved=True), admin, 200)[1]
+ok("補上技能並上架：狀態改成已上架，記下查證日，來源仍標示學生投稿", done_["approved"] is True and done_["reviewStatus"] == "APPROVED" and done_["source"] == "STUDENT"
+   and done_["checkedAt"] is not None and nameA in done_["submittedBy"], f"查證日 {done_['checkedAt']}")
+n = notices(A, "COMP_REVIEW")
+ok("投稿人收到上架通知，連到比賽頁", len(n) == 2 and any(x["link"] == f"/competitions/{SID}" and "通過審核" in x["body"] for x in n))
+det = call("GET", f"/competitions/{SID}", None, B, 200)[1]
+ok("上架後學生看得到，內容是管理員核對過的版本", det["shortName"] == "智慧校園賽" and det["teamMax"] == 5 and det["status"] == "OPEN" and det["wanted"] is False
+   and SID in {c["id"] for c in call("GET", "/competitions", None, B, 200)[1]})
+t_new = call("POST", "/cases", {"competitionId": SID, "title": "智慧校園一隊", "need": 2, "skills": [{"skillId": skills["簡報設計"], "required": False}], "intro": "", "hoursPerWeek": 2}, B, 200)[1]
+ok("上架後可以用它開隊，也可以加入想參加", t_new["id"] > 0 and call("PUT", f"/me/wanted-competitions/{SID}", None, A, 200)[1]["wanted"] is True)
+call("PUT", f"/admin/competitions/{SID}/approval", {"approved": False}, admin, 200)
+ok("上架後又被停用：投稿人看到已下架；一般學生看不到比賽頁，已經在這場比賽開隊的人還看得到",
+   call("GET", "/me/competition-submissions", None, A, 200)[1]["items"][0]["status"] == "OFF" and call("GET", f"/competitions/{SID}", None, A)[0] == 404
+   and call("GET", f"/competitions/{SID}", None, B)[0] == 200)
+call("PUT", f"/admin/competitions/{SID}/approval", {"approved": True}, admin, 200)
+ok("重新上架不會再通知一次", len(notices(A, "COMP_REVIEW")) == 2 and call("GET", "/me/competition-submissions", None, A, 200)[1]["items"][0]["status"] == "APPROVED")
+new_in = {"name": "校內程式設計週賽", "category": near_c["category"], "level": "CAMPUS", "url": "https://campus.example.edu/weekly", "applyDeadline": soon, "teamMin": 1, "teamMax": 3,
+          "skills": [{"skillId": skills["簡報設計"], "minLevel": 1, "importance": "CORE"}]}
+new_c = call("POST", "/admin/competitions", new_in, admin, 200)[1]
+ok("管理員手動新增的比賽直接上架，來源標示人工", new_c["approved"] is True and new_c["source"] == "MANUAL" and new_c.get("reviewStatus") is None
+   and new_c["id"] in {c["id"] for c in call("GET", "/competitions", None, A, 200)[1]})
+s, out = call("POST", "/admin/competitions", new_in, admin); ok("同名的比賽不能重複新增", s == 409 and code(out) == "DUPLICATE", out["message"])
+s, out = call("POST", "/admin/competitions", dict(new_in, name="沒有核心技能的比賽", skills=[{"skillId": skills["簡報設計"], "minLevel": 1, "importance": "SUPPORT"}]), admin)
+ok("每場比賽至少要有一項核心技能", s == 400, out["message"])
+acts = {l["action"] for l in call("GET", "/admin/event-logs?limit=5000", None, admin, 200)[1]}
+want_acts = {"SUBMITTED", "RESUBMITTED", "SUBMISSION_REJECTED", "SUBMISSION_WITHDRAWN", "ADMIN_UPDATED", "ADMIN_CREATED", "APPROVED", "DISABLED"}
+ok("投稿、收回、退回、編輯、上架、停用都有操作紀錄", want_acts <= acts, "、".join(sorted(want_acts & acts)))
+
+# ---- AI 總開關：金鑰只放環境變數，後台一個開關決定要不要用 ----
+ai = call("GET", "/admin/ai", None, admin, 200)[1]
+KEY = ai["hasKey"]
+ok("AI 總開關預設開著；回應裡只有狀態與模型名稱，沒有金鑰", ai["switchOn"] is True and ai["enabled"] == KEY and set(ai) == {"hasKey", "switchOn", "enabled", "model", "fastModel"},
+   "這個環境" + ("有" if KEY else "沒有") + "設定金鑰")
+ok("學生不能讀也不能改總開關", call("GET", "/admin/ai", None, A)[0] == 403 and call("PUT", "/admin/ai", {"on": False}, A)[0] == 403)
+s, out = call("PUT", "/admin/ai", {}, admin); ok("要明確指定開或關", s == 400, out["message"])
+off = call("PUT", "/admin/ai", {"on": False}, admin, 200)[1]
+ok("關掉之後，不論有沒有金鑰都不會呼叫模型", off["switchOn"] is False and off["enabled"] is False and off["hasKey"] == KEY)
+st = call("GET", "/me/growth-advice/status", None, A, 200)[1]
+ok("成長建議的「請 AI 回答」跟著關，畫面拿得到原因", st["available"] is False and st["reason"] == ("SWITCH_OFF" if KEY else "NO_KEY") and st["dailyLimit"] == 5
+   and [x["key"] for x in st["sections"]] == ["BASIC", "SKILLS", "AWARDS", "EXPERIENCE"])
+s, out = call("POST", "/me/growth-advice/preview", {"goal": "成為產品經理", "question": "下學期該補什麼", "sections": ["BASIC"]}, A)
+ok("關閉時不能預覽也不能送出", s == 409 and code(out) == "LLM_DISABLED"
+   and call("POST", "/me/growth-advice", {"goal": "成為產品經理", "question": "下學期該補什麼", "sections": [], "digest": "x"}, A)[0] == 409, out["message"])
+ast = call("GET", "/assistant/status", None, A, 200)[1]
+ex_st = call("GET", "/admin/extract/status", None, admin, 200)[1]
+ok("AI 助理改用固定流程，AI 擷取也停用", ast["llmEnabled"] is False and ast["mode"] == "RULE" and ast["notice"] and ex_st["llmEnabled"] is False and ex_st["switchOn"] is False and ex_st["hasKey"] == KEY,
+   ast["notice"])
+pr = call("POST", "/me/growth-prompt", {"goal": "成為產品經理", "question": "下學期該補什麼"}, A, 200)[1]
+ok("自己複製去貼的方式不受開關影響", len(pr["prompt"]) > 200 and "【成長目標】" in pr["prompt"])
+pkeys = {p["key"] for p in call("GET", "/admin/params", None, admin, 200)[1]["params"]}
+ok("總開關不在一般參數表裡；新的三個上限在", "ai_enabled" not in pkeys and {"growth_advice_daily_limit", "max_pending_submissions", "max_wanted_competitions"} <= pkeys)
+call("PUT", "/admin/params", {"params": {"ai_enabled": 1}}, admin, 200)
+ok("從一般參數的 API 改總開關無效", call("GET", "/admin/ai", None, admin, 200)[1]["switchOn"] is False)
+on = call("PUT", "/admin/ai", {"on": True}, admin, 200)[1]
+ok("重新開啟後恢復原狀", on["switchOn"] is True and on["enabled"] == KEY and call("GET", "/me/growth-advice/status", None, A, 200)[1]["available"] == KEY)
+acts = [l["action"] for l in call("GET", "/admin/event-logs?limit=200", None, admin, 200)[1]]
+ok("開與關都有操作紀錄", "AI_SWITCH_OFF" in acts and "AI_SWITCH_ON" in acts)
+ok("同意條款版本是 v2.1（選填的 AI 同意多了成長建議的告知）", call("GET", "/meta", None, None, 200)[1]["termsVersion"] == "v2.1")
+
 for w in (wsA, bad, silent): w.close()
 call("POST", "/admin/reset", {}, admin, 200)
 print(f"\n全部通過：{len(PASSED)} 項")

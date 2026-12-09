@@ -2,7 +2,7 @@
 
 ![Fomo鬆 橫幅：找到跨系夥伴，讓你的創意有人一起完成](web/src/assets/brand/banner-teammates-1024.webp)
 
-> **3.1 開發中（分支 `fomo-3.1`，2026-11-23；五頁介面 2026-12-07；示範日期與 AI 助理用語 2026-12-08；第 1、2 批（人數確認、每週時數、自動結束；報名追蹤的狀態標籤、等互評的示範隊伍）2026-12-10，在分支 `ui-five-tabs`）**
+> **3.1 開發中（分支 `fomo-3.1`，2026-11-23；五頁介面 2026-12-07；示範日期與 AI 助理用語 2026-12-08；第 1 至 3 批（人數確認、每週時數、自動結束；報名追蹤的狀態標籤、等互評的示範隊伍；想參加的比賽、學生投稿比賽、AI 總開關、成長建議請 AI 回答）2026-12-10，在分支 `ui-five-tabs`）**
 >
 > 3.1 只做比賽，主線七步：選比賽 → 開隊 → 推薦／找隊 → 申請／邀請 → 洽談 → 成隊 → 報名追蹤，並加上即時通訊與新的介面（Fomo鬆）。
 > 網頁的主選單是五格：找比賽、找隊友（找隊伍、找同學）、找老師、訊息、個人頁；另有通知中心、個人管理中心與 AI 助理浮動視窗。
@@ -18,7 +18,9 @@
 > | [`docs/3.1/待改進事項.md`](docs/3.1/待改進事項.md) | 2026-12-10 確認的決定、分成五批的內容與每一批的狀態 |
 > | [`docs/3.1/實作紀錄-第1批.md`](docs/3.1/實作紀錄-第1批.md) | 第 1 批：每隊人數確認、調整招募、每週時數累計、自動結束、多邀上限：規則、API、測試結果、還沒做的 |
 > | [`docs/3.1/實作紀錄-第2批.md`](docs/3.1/實作紀錄-第2批.md) | 第 2 批：報名追蹤的狀態標籤與指導老師勾選、等互評的示範隊伍與 Demo 步驟、推薦比賽的排序依據 |
-> | [`docs/3.1/screenshots/`](docs/3.1/screenshots) | 目前的畫面（42 張） |
+> | [`docs/3.1/實作紀錄-第3批.md`](docs/3.1/實作紀錄-第3批.md) | 第 3 批：想參加的比賽、管理員的比賽表單與學生投稿、AI 功能總開關、成長建議的「請 AI 回答」與每一次送出前的確認：規則、API、測試結果、我自己決定的事、還沒做的 |
+> | [`docs/3.1/接入AI-API.md`](docs/3.1/接入AI-API.md) | 接上 Claude API 的步驟：建立金鑰、環境變數、總開關、三個功能各送什麼資料、用量與費用、沒有金鑰怎麼測、上線前要確認的事 |
+> | [`docs/3.1/screenshots/`](docs/3.1/screenshots) | 目前的畫面（52 張；`AI` 開頭的 5 張是接本機測試替身拍的成長建議與總開關） |
 >
 > 已完成：M0（遷移工具、啟動檢查）、M1（只做比賽、開隊、隊伍牆）、M3（即時通訊）、M4 核心（提前成隊、退出與請離、報名追蹤）、新的網頁；
 > 五頁介面（找老師的完整排序、找同學與開放被邀請、個人履歷與合作偏好、標籤式互評、通知中心、個人管理中心）。
@@ -27,7 +29,8 @@
 > 和 2.0 不同、啟動前要知道的事：
 > 1. 專題、短期支援、研究協作已停用；成長儀表板與知識圖譜的畫面已移除（AI 成長建議 Prompt 搬到個人頁）。
 > 2. 正式模式（`APP_SEED_MODE=reference`）必須設 `APP_JWT_SECRET`、`APP_DEMO_CLOCK=false`、`APP_RESET_ON_START=false`，否則拒絕啟動。
-> 3. 測試改成 `backend/tools/fomo_e2e.py`（主線，209 項）、`web/tools/fomo_ui.cjs`（網頁，138 項）與 `backend/tools/notify_e2e.py`（通知開關與 Email，58 項，要先啟動收信替身 `mail_sink.py`）；2.0 的 `demo_e2e.py`、`ui_smoke.cjs` 已移除。
+> 3. 測試改成 `backend/tools/fomo_e2e.py`（主線，277 項）、`web/tools/fomo_ui.cjs`（網頁，163 項）、`backend/tools/notify_e2e.py`（通知開關與 Email，58 項，要先啟動收信替身 `mail_sink.py`）
+>    與 `web/tools/advice_ui.cjs`（成長建議的確認視窗與 AI 總開關，27 項，要先啟動 Claude API 的測試替身 `mock_anthropic.py`）；2.0 的 `demo_e2e.py`、`ui_smoke.cjs` 已移除。
 > 4. 示範模式的系統日期從基準日起算（`APP_DEMO_TODAY`，預設 `2026-12-08`），不一定是真實的今天：示範隊伍掛在真實的比賽上，這樣資料與測試才不會隨真實日期過期。
 >    登入頁會寫出系統日期。`APP_DEMO_TODAY=real` 改用真實日期；正式模式不看這個設定。
 > 5. 網頁開發時 WebSocket 也走代理；後端不在 8080 時用 `VITE_PROXY_TARGET` 指定。
@@ -49,6 +52,14 @@
 >    - 示範資料多一支已經結束、等互評的隊伍「跨系三人組」（student003、student001、student004）：用 student001 登入，從通知中心的「待處理」直接進互評頁，不用快轉時鐘。
 >      互評期是載入資料後 69 小時；過了就在管理頁按「重置資料」。
 >    - 個人頁的成長方向與 AI 助理的比賽卡片寫出推薦比賽的排序依據；排序規則沒有改。
+> 11. 2026-12-10 第 3 批（《實作紀錄：第 3 批》、《接入 AI API》）：
+>    - 想參加的比賽：找比賽與比賽頁有「想參加」按鈕；個人頁的成長方向先列自己選的（照報名截止日排），還沒選才列系統推薦（`/me/wanted-competitions`）。
+>    - 比賽怎麼加入：管理頁有新增與編輯比賽的表單；學生可以在找比賽投稿（`/me/competition-submissions`），管理員補上需要的技能、核准之後才上架、才能開隊，退回要寫原因。
+>      沒有上架的比賽，學生用編號也查不到（比賽頁、找隊友、找老師、AI 助理）。
+>    - AI 功能總開關：管理頁一個開關（`/admin/ai`），關掉後 AI 助理、AI 擷取、成長建議的「請 AI 回答」馬上停用，不用重新啟動。金鑰仍然只放環境變數 `APP_ANTHROPIC_API_KEY`。
+>    - AI 成長建議有兩種方式：原本的「自己複製去貼」照舊；新增「請 AI 回答」，平台只送階級版（沒有姓名、學號、Email、分數與成績），
+>      每一次送出前都跳出確認視窗列出要送的全文，按「同意並送出」才送；平台不保存內容與回答。沒有金鑰時只有原本的方式。真實的 Claude 模型還沒有驗證過。
+>    - 選填的 AI 同意多一句成長建議的告知，條款版本記為 v2.1（`GET /meta` 的 `termsVersion`）。
 >
 > **以下是 2.0 的說明**，提到案件類型、成長儀表板、`demo_e2e.py`、`ui_smoke.cjs` 的段落還沒改寫（排在 M7）。
 
@@ -495,7 +506,8 @@ Base URL `/api/v1`；除註冊、登入、`/meta`、`/health` 外皆需 `Authori
 | 申請／邀請 | `POST /roles/{roleId}/engagements`、`GET /me/engagements`、`POST /engagements/{id}/accept`、`/decline`、`/withdraw` |
 | 推薦 | `GET /roles/{roleId}/recommendations`、`GET /me/recommended-cases` |
 | 結案與互評 | `POST /cases/{id}/close-requests`、`POST /close-requests/{id}/votes`、`GET /cases/{id}/reviews/pending`、`POST /cases/{id}/reviews`、`GET /me/reviews` |
-| 成長 | `GET /me/growth`、`GET /me/growth/graph`、`GET /me/growth/obsidian`、`POST /me/growth-prompt` |
+| 成長 | `GET /me/growth`、`GET /me/growth/graph`、`GET /me/growth/obsidian`、`POST /me/growth-prompt`；3.1 第 3 批：`GET /me/growth-advice/status`、`POST /me/growth-advice/preview`、`POST /me/growth-advice`（請 AI 回答：先預覽、同意才送） |
+| 想參加的比賽、投稿比賽（3.1 第 3 批） | `GET /me/wanted-competitions`、`PUT`／`DELETE /me/wanted-competitions/{competitionId}`；`GET`／`POST /me/competition-submissions`、`DELETE /me/competition-submissions/{id}`；管理員 `PUT /admin/competitions/{id}/reject`；AI 功能總開關 `GET`／`PUT /admin/ai` |
 | 通知 | `GET /me/notifications`、`POST /me/notifications/read-all`、`POST /me/device-tokens`；通知開關是 `PUT /me/profile` 的 `notifyTeam`、`notifyMessage`；寄信狀態 `GET /admin/mail`（ADMIN，只有封數） |
 | 分析（ADMIN） | `GET /analytics/overview`、`/skill-gap`、`/funnel`、`/network`、`/recommendation-quality` |
 | 管理（ADMIN） | 參數與等級門檻 `GET/PUT /admin/params`；證據驗證 `GET /admin/evidence`、`PUT /admin/evidence/{credential\|award}/{id}`；證照對照表 `POST/DELETE /admin/certificates`；競賽 `GET/POST /admin/competitions`、`PUT/DELETE /admin/competitions/{id}`、`PUT …/approval`；教師 `POST /admin/teachers`、`PUT /admin/teachers/{id}`、`PUT …/active`（下架／恢復）、`PUT …/skills/{skillId}`、`GET /admin/teacher-skills/pending`；AI 擷取 `GET /admin/extract/status`、`POST /admin/extract/course-skills`、`POST /admin/extract/competition`；**AI 助理指標** `GET /admin/assistant/metrics`；科目對照、系所、時鐘、重置、稽核紀錄 |
@@ -597,6 +609,7 @@ npm run build && rm -rf ../backend/src/main/resources/static && cp -r dist ../ba
 | 閉環端到端 | `python3 backend/tools/demo_e2e.py` | 8 步閉環＋證據驗證＋門檻調整，每步斷言 |
 | AI 助理端到端 | 先啟動測試替身：`python3 backend/tools/mock_anthropic.py 8089`，後端以 `APP_ANTHROPIC_BASE_URL=http://localhost:8089 APP_ANTHROPIC_API_KEY=test-key` 啟動 → `python3 backend/tools/napai_e2e.py` | 79 項：多步驟任務、平行工具、跨回合脈絡、依錯誤修正、步數上限、拒答、429 重試、5xx 降級、輸出檢核、去識別化（檢查實際送出的請求）、同意與撤回、每日上限、人工確認、軌跡、指標、三個 Agent 單獨使用、競賽與教師管理、教師下架、刪除對話、刪除帳號 |
 | 正式模式 | `python3 backend/tools/reference_smoke.py`（啟動方式見檔頭） | 20 項：無示範資料、註冊與同意、科目表、能力盤點、證據驗證、三個 Agent、規則模式助理、時鐘與重置被擋 |
+| 成長建議的確認視窗與 AI 總開關（3.1） | 先啟動測試替身並讓後端接上它（同「AI 助理端到端」）→ `node web/tools/advice_ui.cjs http://localhost:8080 http://localhost:8089` | 27 項：送出前的確認視窗列出全文、取消與 Esc 不送、同意後送出的內容和視窗一字不差、每一次都要確認、模型失敗時退回複製、手機寬度、沒有同意的同學、管理頁的總開關 |
 | 通知開關與 Email（3.1） | 先啟動收信替身：`python3 backend/tools/mail_sink.py 8025 8026`，後端以 `APP_MAIL_HOST=localhost APP_MAIL_PORT=8025 APP_MAIL_STARTTLS=false APP_BASE_URL=http://localhost:8080` 啟動 → `python3 backend/tools/notify_e2e.py` | 58 項：兩個開關、有人加入與退出的通知、信的內容與連結、新訊息的提醒（不在線上才寄、不放內容、30 分鐘一封）、寄信主機故障時操作照常。收信替身只在本機收信，不會轉寄 |
 | 網頁 | `node web/tools/ui_smoke.cjs`（需 Playwright） | 14 個畫面：無 console／頁面／API 錯誤；畫面文字不含 undefined、NaN、寫壞的日期；截圖輸出到 `docs/screenshots/` |
 | iOS 契約 | `ios/Checks/contract.sh` | 21 項：App 的 `APIClient`＋`Models` 對實際後端（見 `ios/README.md`） |
@@ -709,7 +722,9 @@ docs/
 | AI 助理（LLM 模式，使用者已同意） | 使用者輸入的訊息（已知姓名換成代號）；本人的學制、年級、學院與系所、每週可投入時數、各技能的分類、**階級**、可信狀態與佐證類型；比賽資料；其他學生以**代號**表示，附學院與系所、補位技能的階級、互補的理由、每週可投入時數；教師的姓名、系所與公開專長（2026-12-08 起的現況） | 姓名、學號、Email；原始成績、技能分數；排序分數與分項（評價、相符度、回應率、可信度係數）；其他學生的學制與年級；隊友評語 |
 | 課綱 → 技能 | 科目名稱、公開課綱節錄 | 任何學生資料 |
 | 簡章 → 草稿 | 管理員貼上的簡章文字 | 任何學生資料 |
-| 規則模式、未同意、沒有金鑰 | **不送** | — |
+| 成長建議的「請 AI 回答」（3.1，2026-12-10；本人同意 AI 用途，而且每一次送出前在確認視窗按「同意並送出」） | 本人勾選的段落：學制年級、學院與系所；各技能的**階級**與可信狀態；得獎的層級與名次；參賽次數；本人寫的成長目標與問題（本人與隊友的姓名先換成代號，Email、手機、學號樣式的字串先遮掉） | 姓名、學號、Email、技能分數、修課成績、得獎的比賽名稱與日期、隊伍名稱、隊友的姓名與評語、聊天內容 |
+| 成長建議的「自己複製去貼」 | **不送**（使用者自己貼到自己選的服務） | — |
+| 規則模式、未同意、沒有金鑰、管理員關掉 AI 功能總開關（3.1，2026-12-10） | **不送** | — |
 
 系統記錄每次模型呼叫的 token 與耗時（`llm_calls`），不記錄內容；對話與工具結果存在本系統資料庫（`agent_messages`、`agent_steps`），使用者可刪除對話。外部服務如何保存 API 資料，依 Anthropic 的服務條款與資料政策；本系統無法控制，已列入[資料與安全自評](docs/napai/data-safety-self-assessment.md)。
 
@@ -771,6 +786,8 @@ docs/
 | 啟動 log 的端點不是 `api.anthropic.com` | 設了 `APP_ANTHROPIC_BASE_URL`（例如還指向測試替身） | 取消該變數後重啟 |
 | 回覆被標示「無法對應工具結果」 | 模型寫了工具結果沒有的分數或日期 | 以卡片上的數字為準；可按倒讚回饋，評測報告會統計 |
 | 「今天的 AI 助理訊息已達上限」 | 每人每日 60 則 | 管理後台調 `assistant_daily_limit`；或直接用競賽、找隊友頁面 |
+| 個人頁的 AI 成長建議沒有「請 AI 回答」按鈕 | 沒有設定金鑰、管理員關掉 AI 功能總開關，或本人沒有開啟「AI 助理使用外部語言模型」（畫面會寫是哪一種） | 見 [`docs/3.1/接入AI-API.md`](docs/3.1/接入AI-API.md)；沒有接上時用「自己複製去貼」 |
+| 管理員按「核准」出現「這筆比賽還沒有需要的技能」 | 學生投稿的比賽沒有技能資料 | 按「編輯」補上至少一項核心技能，打開「上架」再儲存 |
 | 確認動作後顯示「執行失敗」 | 例如受邀者已沒有時間、每人開放案件數已達上限 | 卡片會顯示原因；案件若已建立會留在草稿，可到案件頁修改 |
 | 競賽顯示「報名已截止」但官方延期了 | 資料是整理當日的狀態 | 管理後台「競賽資料庫」更新截止日 |
 | 科目填了分數卻沒有技能 | 該科目還沒有對照 | 稍候（背景擷取課綱並對照）；信心不足的在管理後台「AI 擷取」核准 |
@@ -807,6 +824,7 @@ docs/
 
 | 版本 | 日期 | 內容 |
 |---|---|---|
+| 3.1 第 3 批 | 2026-12-10 | 想參加的比賽（自己選、成長方向先列）；管理員的比賽表單；學生投稿比賽，核准後才上架、才能開隊；AI 功能總開關；AI 成長建議多一種「請 AI 回答」（只送階級版，每一次送出前本人確認，不保存內容與回答）；條款版本 v2.1；新增〈接入 AI API〉文件與 `web/tools/advice_ui.cjs`。資料庫遷移 `V3_6_0`。細節見 [`docs/3.1/實作紀錄-第3批.md`](docs/3.1/實作紀錄-第3批.md) |
 | 3.1 第 2 批 | 2026-12-10 | 報名追蹤的狀態標籤與指導老師勾選；等互評的示範隊伍；推薦比賽的排序依據寫在畫面。資料庫遷移 `V3_5_0`。細節見 [`docs/3.1/實作紀錄-第2批.md`](docs/3.1/實作紀錄-第2批.md) |
 | 3.1 第 1 批 | 2026-12-10 | 每隊人數以官方公告為準並由隊長確認；報名前可調整缺額與每週時數；每週時數累計上限；同場最先同意的隊伍成立；一隊可以多邀；五種自動結束各用符合事實的文字，只有回覆逾時計入回應率；AI 輸出上限調大。資料庫遷移 `V3_4_0`。細節見 [`docs/3.1/實作紀錄-第1批.md`](docs/3.1/實作紀錄-第1批.md) |
 | 2.0 | 2026-11-11 | NAPAI 決賽版。評估機制改為 Skill／Level（0–100、三階）／Evidence（自述｜已驗證、不疊加）；能力盤點模組；競賽、學生、教師三個媒合 Agent；AI 助理入口（Claude 工具呼叫＋規則模式備援、待確認動作、去識別化、輸出檢核、軌跡、指標）；課綱與簡章的 AI 擷取；競賽 28 筆、教師 305 位；同意條款 v2；網頁與 iOS 對應畫面；評測工具與決賽文件 |

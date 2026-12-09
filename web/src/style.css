@@ -268,6 +268,10 @@ ul.tight { margin: 4px 0 0; padding-left: 18px; font-size: 13px; color: var(--mu
 .tcard.click { position: relative; cursor: pointer; } .tcard.click:hover { background: #fffdf8; }
 .tcard .stretch::after { content: ""; position: absolute; inset: 0; border-radius: var(--radius); }           /* 整張卡片都可以點 */
 .tcard .foot .btn, .tcard .foot a, .tcard .over { position: relative; z-index: 1; }
+/* 「想參加」：找比賽的卡片與清單上的小按鈕，按了就加入個人頁成長方向的清單 */
+.wantbtn { background: none; border: 0; padding: 0; min-height: 44px; min-width: 44px; margin: -6px 0; display: inline-flex; align-items: center; color: var(--ink); cursor: pointer; border-radius: 40px; }      /* 按鈕本身高 44，看起來的大小由裡面那一層決定 */
+.wantbtn > span { background: #fff; border: 1.5px solid var(--line); border-radius: 40px; padding: 4px 12px; min-height: 32px; display: inline-flex; align-items: center; font-size: 12.5px; font-weight: 800; white-space: nowrap; }
+.wantbtn.on > span { background: var(--yellow); border-color: var(--ink); } .wantbtn:disabled { opacity: .6; cursor: default; }
 .hintbar { padding: 13px 16px; border-left: 4px solid var(--orange); background: var(--cream); border-radius: 9px; color: var(--ink); font-size: 13px; line-height: 1.7; margin-bottom: 18px; }
 .listpanel { background: #fff; border: 2px solid var(--ink); border-radius: var(--radius); box-shadow: var(--shadow); padding: 6px 14px; }
 .ltable { border-collapse: collapse; width: 100%; }

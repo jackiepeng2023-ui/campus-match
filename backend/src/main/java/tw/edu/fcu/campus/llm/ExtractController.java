@@ -20,7 +20,7 @@ public class ExtractController {
 
     @GetMapping("/status")
     public Map<String, Object> status() {
-        return Map.of("llmEnabled", claude.enabled(), "model", claude.fastModel(), "syllabusFetch", syllabus.enabled(),
+        return Map.of("llmEnabled", claude.enabled(), "hasKey", claude.hasKey(), "switchOn", claude.switchedOn(), "model", claude.fastModel(), "syllabusFetch", syllabus.enabled(),
                 "cachedSyllabi", db.count("SELECT count(*) FROM course_syllabus"), "llmMappings", db.count("SELECT count(*) FROM course_skill_map WHERE source = 'LLM'"));
     }
 

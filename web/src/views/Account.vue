@@ -102,7 +102,7 @@
           <h3 style="margin:26px 0 10px">同意與隱私</h3>
           <div class="switchrow">
             <div><b>AI 助理使用外部語言模型</b>
-              <div class="sub small">開啟後，你輸入給 AI 助理的訊息與你的技能階級會傳到外部語言模型服務（Anthropic Claude API，由境外的服務商處理）；不含姓名、學號、Email、原始成績與分數，其他同學一律用代號。關閉時 AI 助理改用固定流程回覆，不傳送任何資料。</div></div>
+              <div class="sub small">開啟後，你輸入給 AI 助理的訊息與你的技能階級會傳到外部語言模型服務（Anthropic Claude API，由境外的服務商處理）；不含姓名、學號、Email、原始成績與分數，其他同學一律用代號。關閉時 AI 助理改用固定流程回覆，不傳送任何資料。<br>個人頁「成長方向」的「請 AI 回答」也要先開啟這一項，而且每一次送出前都會再列出要送的內容，你按「同意並送出」才送；關閉時只能自己複製去貼。</div></div>
             <button type="button" class="switch" role="switch" :aria-checked="!!me.aiConsent" aria-label="AI 助理使用外部語言模型" :disabled="busy" @click="setAi(!me.aiConsent)"></button>
           </div>
           <p class="hint" style="margin-top:8px">「開放找隊友」的開關、技能、合作偏好在<router-link to="/profile?tab=edit">個人頁的「編輯履歷」</router-link>。</p>

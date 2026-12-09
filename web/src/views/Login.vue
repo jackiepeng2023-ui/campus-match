@@ -45,7 +45,7 @@
           <label style="display:flex;gap:9px;align-items:flex-start;font-weight:400"><input type="checkbox" v-model="r.consent" style="margin-top:3px" />
             <span class="small"><strong>必要</strong>｜我同意平台為了「幫我找隊友」蒐集我的修課成績、證照、作品集、得獎與技能資料。原始成績與技能分數只有我本人看得到；別人看到的是技能階級、「已驗證／自述」，以及證照、作品、得獎的名稱與日期（這一項預設公開，可以在個人頁的「編輯履歷」關掉）。<template v-if="meta?.mailEnabled">平台會把通知寄到我註冊的 Email，例如申請、邀請、成隊與報名截止提醒；「隊伍動態」與「新訊息」的通知可以在帳號設定關掉。</template>資料在畢業 3 個月後去識別化、6 個月後刪除；我可以隨時刪除帳號。（個人資料保護法第 19、20 條、第 11 條第 3 項；條款 {{ meta?.termsVersion }}）</span></label>
           <label style="display:flex;gap:9px;align-items:flex-start;font-weight:400;margin-top:12px"><input type="checkbox" v-model="r.aiConsent" style="margin-top:3px" />
-            <span class="small"><strong>選填</strong>｜我同意使用「AI 助理」：我輸入的訊息與我的技能檔（學制、系所、各技能的階級與可信狀態，<u>不含姓名、學號、Email 與原始成績</u>）會傳送到外部語言模型服務（Anthropic Claude API，由境外的服務商處理）；其他學生以代號表示。不同意仍可使用全部功能，AI 助理改用固定流程回覆、不傳送任何資料。之後可以在個人管理中心的「帳號設定」隨時撤回。</span></label>
+            <span class="small"><strong>選填</strong>｜我同意使用「AI 助理」：我輸入的訊息與我的技能檔（學制、系所、各技能的階級與可信狀態，<u>不含姓名、學號、Email 與原始成績</u>）會傳送到外部語言模型服務（Anthropic Claude API，由境外的服務商處理）；其他學生以代號表示。個人頁的成長建議「請 AI 回答」也要這一項同意，而且每一次送出前會再列出內容（學制年級系所、技能階級、得獎的層級與名次、參賽次數、你寫的目標與問題）請你確認。不同意仍可使用全部功能，AI 助理改用固定流程回覆、成長建議改成自己複製去貼，不傳送任何資料。之後可以在個人管理中心的「帳號設定」隨時撤回。</span></label>
         </div>
         <button class="btn block" :disabled="busy">建立帳號</button>
       </form>

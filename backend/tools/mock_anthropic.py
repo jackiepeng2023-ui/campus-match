@@ -20,6 +20,7 @@ Claude Messages API 的測試替身（test double）— 只供開發與自動化
   error-test → 故意用不存在的 competition_id，收到 is_error 後改用 search_competitions（驗證錯誤修正）
   loop-test → 不停呼叫工具（驗證輪數上限）；refuse-test → stop_reason=refusal；429-test → 第一次回 429；500-test → 一律回 500
   bad-number-test → 回覆裡放一個工具結果沒有的分數與日期，還用了系統內部的名詞（驗證輸出檢核，以及後端把內部用語換成白話的最後一道）
+  成長建議「請 AI 回答」（system 提示是生涯與技能發展顧問）→ 固定的四行純文字建議；empty-test → 只有 thinking 沒有文字；long-test → stop_reason=max_tokens
 劇本裡正常的回覆照後端給模型的指示寫：不寫分數（工具結果裡也沒有），只講先後順序與理由，用白話。
 結構化輸出（output_config.format）：依 schema 產生最小的合法 JSON，enum 欄位挑出現在輸入文字裡的值。
 """
@@ -118,6 +119,17 @@ def plan(body):
         or (past.get("get_competition") or {}).get("competition_id")
     picks = lambda: [p["student"] for p in (results.get("recommend_teammates") or past.get("recommend_teammates") or {}).get("suggested_team", {}).get("picks", [])]
 
+    system = body.get("system") or ""
+    if not isinstance(system, str): system = json.dumps(system, ensure_ascii=False)
+    if "生涯與技能發展顧問" in system:            # 成長建議「請 AI 回答」：只有一則使用者訊息、沒有工具；回覆照指示用純文字條列，不寫分數
+        if "refuse-test" in user: return [], "refusal"
+        if "empty-test" in user: return [think], "end_turn"
+        if "long-test" in user: return [think, {"type": "text", "text": "1. 落差：回答寫到一半"}], "max_tokens"
+        lines = ["1. 落差：" + ("依你列的技能階級，離目標還差一段實作經驗。" if "【技能階級】" in user else "你沒有附技能階級，沒辦法比較，請補上再問。"),
+                 "2. 最值得補強的 3 項技能：先補目標最需要、而你還在初階的技能；其次是只有自述、還沒驗證的技能；最後是能讓隊友分工的溝通與簡報。",
+                 "3. 建議：修一門有期末專題的實作課，並參加一場需要跨系分工的比賽" + ("；你有得獎紀錄，可以挑高一個層級的比賽。" if "【得獎紀錄】" in user and "- 無" not in user.split("【得獎紀錄】")[1].split("【")[0] else "。"),
+                 "資料不足的地方：我沒有看到你的修課內容，以上只依階級判斷。"]
+        return [think, {"type": "text", "text": "\n".join(lines)}], "end_turn"
     if "refuse-test" in user: return [], "refusal"
     if "loop-test" in user: return [think, use("get_my_skill_profile")], "tool_use"
     if "error-test" in user:

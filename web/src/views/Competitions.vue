@@ -15,7 +15,10 @@
     </div>
     <div class="listbar">
       <div class="sub small" role="status">{{ summary }}</div>
-      <ViewToggle v-model="view" page="competitions" />
+      <div class="row" style="gap:10px">
+        <button v-if="student" id="submit-open" type="button" class="btn sm white" @click="submitting = true">找不到比賽？投稿一場</button>
+        <ViewToggle v-model="view" page="competitions" />
+      </div>
     </div>
 
     <div v-if="!loaded" class="empty">載入中…</div>
@@ -26,7 +29,10 @@
       <article v-for="c in paged" :key="c.id" class="card tcard click">
         <div class="top-line">
           <span class="tag yellow">{{ c.category }}</span>
-          <span class="tag" :class="c.status === 'CLOSED' ? 'grey' : c.applyDeadline ? 'green' : ''">{{ stateText(c) }}</span>
+          <span class="row" style="gap:8px">
+            <span class="tag" :class="c.status === 'CLOSED' ? 'grey' : c.applyDeadline ? 'green' : ''">{{ stateText(c) }}</span>
+            <button v-if="student" type="button" class="wantbtn over" :class="{ on: c.wanted }" :aria-pressed="!!c.wanted" :disabled="wanting === c.id" @click="toggleWant(c)"><span>{{ c.wanted ? '★ 想參加' : '☆ 想參加' }}</span></button>
+          </span>
         </div>
         <h3><router-link :to="'/competitions/' + c.id" class="stretch">{{ c.shortName || c.name }}</router-link></h3>
         <div class="meta">
@@ -63,6 +69,7 @@
             <td data-label="需要的技能"><span v-for="s in c.skills.slice(0, 3)" :key="s.skillId" class="tag">{{ s.name }}</span></td>
             <td data-label="找人的隊伍" class="nowrap"><span v-if="mine[c.id]" class="tag peach">我的隊伍</span><template v-else-if="counts[c.id]">{{ counts[c.id] }} 隊</template><span v-else class="sub">還沒有</span></td>
             <td class="acts">
+              <button v-if="student" type="button" class="wantbtn" :class="{ on: c.wanted }" :aria-pressed="!!c.wanted" :disabled="wanting === c.id" @click="toggleWant(c)"><span>{{ c.wanted ? '★ 想參加' : '☆ 想參加' }}</span></button>
               <router-link :to="'/competitions/' + c.id" class="btn sm white">看這場比賽</router-link>
               <router-link v-if="mine[c.id]" :to="'/teams/' + mine[c.id].id" class="btn sm">到我的隊伍</router-link>
               <button v-else-if="canOpen(c)" type="button" class="btn sm" @click="opening = c.id">我要開隊</button>
@@ -74,20 +81,34 @@
     <Pager v-model="page" :total="shown.length" :size="size" />
 
     <OpenTeamModal v-if="opening" :competition-id="opening" @close="opening = null" />
+    <SubmitCompetition v-if="submitting" :categories="allCategories" @close="submitting = false" />
   </div>
 </template>
 <script setup>
 import { ref, computed, watch, onMounted } from 'vue'
-import { get } from '../api'
+import { useRoute } from 'vue-router'
+import { get, put, del } from '../api'
 import { store, md, leftText, teamSizeText } from '../store'
 import Squirrel from '../components/Squirrel.vue'
 import ViewToggle, { savedView, pageSize } from '../components/ViewToggle.vue'
 import Pager from '../components/Pager.vue'
 import OpenTeamModal from '../components/OpenTeamModal.vue'
+import SubmitCompetition from '../components/SubmitCompetition.vue'
 
 const student = store.user.role !== 'ADMIN'
 const all = ref([]), loaded = ref(false), q = ref(''), category = ref(''), status = ref('open'), counts = ref({}), mine = ref({})
 const view = ref(savedView('competitions', 'card')), page = ref(1), opening = ref(null)
+// 想參加的比賽：在這裡按，個人頁的成長方向就會先列這幾場。投稿：清單裡沒有的比賽，管理員核准後才上架
+const route = useRoute(), wanting = ref(null), submitting = ref(student && route.query.submit === '1')
+const allCategories = computed(() => [...new Set(all.value.map(c => c.category))])
+async function toggleWant(c) {
+  wanting.value = c.id
+  try {
+    const r = await (c.wanted ? del('/me/wanted-competitions/' + c.id) : put('/me/wanted-competitions/' + c.id))
+    c.wanted = r.wanted
+    store.notify(r.wanted ? `已加入想參加的比賽（${r.count}／${r.limit}），個人頁的成長方向會先列這幾場` : '已從想參加的比賽移除', 'success')
+  } catch (e) { store.notify(e.message, 'error') } finally { wanting.value = null }
+}
 const size = computed(() => pageSize(view.value))
 
 const inStatus = (c) => status.value === 'all' || (status.value === 'closed' ? c.status === 'CLOSED' : c.status !== 'CLOSED')

@@ -304,6 +304,7 @@ public class AssistantTools {
     }
 
     public Result competition(Turn t, int id) {
+        catalog.listed(id);                                                      // 沒有上架的比賽，助理也查不到
         Map<String, Object> c = competitionAgent.fitFor(t.uid, id);
         ObjectNode m = compactCompetition(c);
         m.put("description", (String) c.get("description")); m.put("eligibility", (String) c.get("eligibilityNote"));
@@ -402,7 +403,7 @@ public class AssistantTools {
 
     // ----- 待確認動作：建立競賽組隊案件並送出邀請 -----
     public Result draft(Turn t, Integer sessionId, int competitionId, List<Integer> invitees, Integer advisorTeacherId, Integer hours, String title, String description) {
-        var comp = catalog.competition(competitionId);
+        var comp = catalog.listed(competitionId);
         LocalDate today = catalog.today();
         Integer left = comp.daysLeft(today);
         if (left != null && left < 0) throw ApiException.badRequest("這個競賽的報名已經截止（" + comp.deadline() + "）");

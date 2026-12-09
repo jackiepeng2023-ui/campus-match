@@ -54,7 +54,7 @@ public class ClaudeClient {
         }
         this.extraBody = extra;
         this.http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).proxy(ProxySelector.getDefault()).build();
-        log.info("Claude API：{}（endpoint={}，model={}，fast={}，version={}）", enabled() ? "已設定金鑰" : "未設定金鑰 → AI 助理與 AI 擷取以規則模式運作", this.baseUrl, model, fastModel, version);
+        log.info("Claude API：{}（endpoint={}，model={}，fast={}，version={}）", hasKey() ? "已設定金鑰" : "未設定金鑰 → AI 助理與 AI 擷取以規則模式運作", this.baseUrl, model, fastModel, version);
     }
 
     /**
@@ -63,7 +63,17 @@ public class ClaudeClient {
      */
     public static final int MAX_REPLY = 8192, MAX_EXTRACT = 4096;
 
-    public boolean enabled() { return !apiKey.isEmpty(); }
+    /** 環境變數有沒有設金鑰 */
+    public boolean hasKey() { return !apiKey.isEmpty(); }
+
+    /** 管理員後台的 AI 總開關（system_params.ai_enabled，待改進事項 題 3）；讀不到時當成開著 */
+    public boolean switchedOn() {
+        try { Integer v = db.scalar(Integer.class, "SELECT value FROM system_params WHERE key = 'ai_enabled'"); return v == null || v != 0; }
+        catch (Exception e) { return true; }
+    }
+
+    /** 可以呼叫模型：有金鑰，而且總開關開著。任何一個不成立，呼叫端一律走固定流程 */
+    public boolean enabled() { return hasKey() && switchedOn(); }
     public String model() { return model; }
     public String fastModel() { return fastModel; }
     public ObjectMapper mapper() { return json; }
@@ -92,7 +102,7 @@ public class ClaudeClient {
      * @param schema 結構化輸出的 JSON Schema（output_config.format）；null 表示一般文字
      */
     public Reply send(String purpose, Integer userId, String useModel, String system, ArrayNode messages, ArrayNode tools, JsonNode schema, int maxTokens) {
-        if (!enabled()) throw new LlmException(0, "not_configured", "未設定 APP_ANTHROPIC_API_KEY");
+        if (!enabled()) throw new LlmException(0, "not_configured", hasKey() ? "AI 功能已由管理員關閉" : "未設定 APP_ANTHROPIC_API_KEY");
         ObjectNode body = json.createObjectNode();
         body.put("model", useModel);
         body.put("max_tokens", maxTokens);

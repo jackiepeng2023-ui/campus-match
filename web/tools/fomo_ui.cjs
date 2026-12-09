@@ -473,6 +473,109 @@ async function api(method, path, token, body) {
   await M.goto(BASE + '/#/teams?tab=people'); await M.waitForSelector('.tcard');
   ok('管理員沒有「找同學」，留在找隊伍', await M.locator('.pcard').count() === 0);
 
+  console.log('\n=== 想參加的比賽、投稿比賽、管理員的比賽表單與審核、AI 總開關');
+  await nav(A, '找比賽'); await A.waitForSelector('.vt');
+  await view(A, '框框式', '.tcard');
+  const wantName = (await A.locator('.tcard h3').first().innerText()).trim();
+  ok('每張比賽卡片都有「想參加」按鈕，一開始都沒選', await A.locator('.tcard .wantbtn').count() === await A.locator('.tcard').count() && await A.locator('.wantbtn.on').count() === 0);
+  await A.locator('.tcard .wantbtn').first().click(); await A.waitForSelector('.tcard .wantbtn.on');
+  ok('按一下就加入，按鈕變成已選，人留在找比賽', (await A.locator('.tcard .wantbtn').first().innerText()).includes('★') && await A.locator('.tcard .wantbtn').first().getAttribute('aria-pressed') === 'true'
+    && A.url().endsWith('#/competitions') && (await A.locator('.toast').innerText()).includes('個人頁的成長方向會先列這幾場'));
+  await shot(A, '找比賽-想參加', false);
+  await view(A, '表列式', '.ltable');
+  ok('表列式也有「想參加」，狀態一致', await A.locator('.ltable .wantbtn').count() === await A.locator('.ltable tbody tr').count() && await A.locator('.ltable .wantbtn.on').count() === 1);
+  await view(A, '框框式', '.tcard');
+  await nav(A, '個人頁'); await A.click('.subtabs a:has-text("成長方向")'); await A.waitForSelector('.gap-item.mine');
+  ok('成長方向先列自己選的比賽，寫明照報名截止日排', await A.locator('.gap-item.mine').count() === 1 && (await A.locator('.gap-item.mine h3').innerText()).trim() === wantName
+    && (await A.locator('#want-order').innerText()).includes('照報名截止日排') && await A.locator('.gap-item.rec').count() === 0);
+  await A.click('#rec-toggle'); await A.waitForSelector('.gap-item.rec');
+  ok('系統推薦的比賽收在按鈕後面，展開後不重複列已經選的', await A.getAttribute('#rec-toggle', 'aria-expanded') === 'true'
+    && !(await A.locator('.gap-item.rec h3').allInnerTexts()).map(t => t.trim()).includes(wantName) && (await A.locator('#gap-order').innerText()).startsWith('排序依據：'));
+  await A.locator('.gap-item.rec button.want').first().click(); await count(A, '.gap-item.mine', 2);
+  ok('在推薦清單按「想參加」，馬上移到自己選的那一區', await A.locator('.gap-item.mine').count() === 2 && !/\d+\.\d/.test(await A.locator('main').innerText()));
+  await shot(A, '個人頁-成長方向-想參加的比賽');
+  await A.locator('.gap-item.mine button.unwant').first().click(); await count(A, '.gap-item.mine', 1);
+  await A.waitForFunction(() => !document.querySelector('.gap-item.mine button.unwant').disabled);
+  await A.locator('.gap-item.mine button.unwant').first().click(); await A.waitForSelector('#want-empty');
+  ok('兩場都移除後，回到直接列系統推薦', await A.locator('.gap-item.mine').count() === 0 && await A.locator('.gap-item.rec').count() >= 2 && await A.locator('#rec-toggle').count() === 0);
+  ok('沒有接上 AI 的環境：成長建議的方式一寫明只能自己複製去貼，沒有「請 AI 回答」按鈕', (await A.locator('#ga-off').innerText()).includes('這個環境沒有接上 AI')
+    && await A.locator('#ga-ask').count() === 0 && await A.locator('#gp-gen').count() === 1);
+
+  // 投稿比賽：送出後等待審核，管理員核准才上架
+  const soon = new Date(Date.parse((await api('GET', '/meta')).now) + 60 * 864e5).toISOString().slice(0, 10);
+  await nav(A, '找比賽'); await A.waitForSelector('.tcard');
+  await A.click('#submit-open'); await A.waitForSelector('#sc-none');
+  ok('「找不到比賽？投稿一場」開出表單，寫明核准之後才上架、不要填聯絡人', (await A.locator('.modal').innerText()).includes('核准之後') && (await A.locator('.modal').innerText()).includes('不要填聯絡人'));
+  await A.fill('#sc-name', '全國智慧校園創意競賽'); await A.fill('#sc-url', 'https://contest.example.org/smart-campus'); await A.fill('#sc-org', '智慧校園推動協會');
+  await A.fill('#sc-deadline', soon); await A.fill('#sc-min', '2'); await A.fill('#sc-max', '5'); await A.selectOption('#sc-adv', 'yes');
+  await A.click('#sc-send'); await A.waitForSelector('.sub-row');
+  ok('送出後列在「我投稿的比賽」，狀態是等待審核，表單清空', (await A.locator('.sub-row').innerText()).includes('全國智慧校園創意競賽') && (await A.locator('.sub-row .tag.state').innerText()) === '等待審核'
+    && (await A.locator('#sc-quota').innerText()).includes('1／3') && await A.inputValue('#sc-name') === '');
+  await shot(A, '找比賽-投稿比賽', false);
+  await A.click('.modal .close'); await A.waitForSelector('.modal', { state: 'detached' });
+  await A.fill('.filterbar input[type=search]', '智慧校園'); await A.waitForSelector('text=沒有符合條件的比賽');
+  ok('核准之前，找比賽搜尋不到這場', await A.locator('.tcard').count() === 0);
+  await A.fill('.filterbar input[type=search]', ''); await A.waitForSelector('.tcard');
+
+  await M.goto(BASE + '/#/admin'); await M.waitForSelector('#comp-pending'); await M.waitForSelector('#ai-switch');
+  const pend = M.locator('#comp-admin tr.sub-pending');
+  ok('管理頁提示有 1 筆學生投稿等待審核，排在清單最上面，看得到投稿人', (await M.locator('#comp-pending').innerText()).includes('有 1 筆學生投稿等待審核')
+    && await pend.count() === 1 && (await M.locator('#comp-admin tr').nth(1).innerText()).includes('全國智慧校園創意競賽') && (await pend.innerText()).includes('學生投稿') && (await pend.innerText()).includes('等待審核'));
+  await pend.locator('.comp-edit').click(); await M.waitForSelector('#cf-form');
+  ok('編輯表單帶入學生填的內容，預設不上架', await M.inputValue('#cf-name') === '全國智慧校園創意競賽' && await M.inputValue('#cf-url') === 'https://contest.example.org/smart-campus'
+    && await M.inputValue('#cf-max') === '5' && await M.inputValue('#cf-adv') === 'yes' && await M.getAttribute('#cf-approved', 'aria-checked') === 'false' && (await M.locator('#cf-pending').innerText()).includes('學生投稿'));
+  await M.click('#cf-save'); await M.waitForSelector('.toast.error');
+  ok('還沒補核心技能不能儲存', (await M.locator('.toast').innerText()).includes('至少要有一項核心技能') && await M.locator('#cf-form').count() === 1);
+  await M.fill('#cf-short', '智慧校園賽'); await M.click('#cf-skill-add');
+  await M.locator('#cf-form .skills tr').first().locator('select').first().selectOption({ label: '簡報設計' });
+  await M.click('#cf-approved');
+  await shot(M, '管理頁-比賽表單', false);
+  await M.click('#cf-save'); await M.waitForSelector('#cf-form', { state: 'detached' }); await M.waitForSelector('#comp-pending', { state: 'detached' });
+  const rowDone = M.locator('#comp-admin tr:has-text("智慧校園賽")');
+  ok('補上技能、打開上架後儲存：不再列為等待審核，來源仍標示學生投稿', await M.locator('#comp-admin tr.sub-pending').count() === 0 && (await rowDone.innerText()).includes('學生投稿') && (await rowDone.innerText()).includes('1 項')
+    && (await rowDone.locator('button:has-text("停用")').count()) === 1);
+  await A.reload(); await A.waitForSelector('.tcard');
+  await A.fill('.filterbar input[type=search]', '智慧校園'); await count(A, '.tcard', 1);
+  ok('核准後學生在找比賽看得到，可以用它開隊', (await A.locator('.tcard h3').innerText()).includes('智慧校園賽') && await A.locator('.tcard button:has-text("我要開隊")').count() === 1);
+  const noteA = (await api('GET', '/me/notifications', await A.evaluate(() => localStorage.getItem('token')))).items.filter(n => n.type === 'COMP_REVIEW');
+  ok('投稿的同學收到上架通知', noteA.length === 1 && noteA[0].title === '你投稿的比賽上架了');
+  await A.click('#submit-open'); await A.waitForSelector('.sub-row');
+  ok('「我投稿的比賽」變成已上架，可以直接去看', (await A.locator('.sub-row .tag.state').innerText()) === '已上架' && await A.locator('.sub-row a:has-text("看這場比賽")').count() === 1);
+  // 再投一場，讓管理員退回
+  await A.fill('#sc-name', '某某盃創意提案賽'); await A.fill('#sc-url', 'https://unknown.example.org/contest'); await A.click('#sc-send'); await count(A, '.sub-row', 2);
+  await A.click('.modal .close'); await A.fill('.filterbar input[type=search]', '');
+  await M.reload(); await M.waitForSelector('#comp-pending');
+  await M.locator('#comp-admin tr.sub-pending .comp-reject').click(); await M.waitForSelector('#comp-admin form input');
+  await M.fill('#comp-admin form input', '官方網址打不開，請確認後再投'); await M.click('#comp-admin form button:has-text("確定退回")');
+  await M.waitForSelector('#comp-pending', { state: 'detached' });
+  ok('退回要寫原因；退回後清單標示已退回與原因', (await M.locator('#comp-admin tr:has-text("某某盃創意提案賽")').innerText()).includes('已退回') && (await M.locator('#comp-admin tr:has-text("某某盃創意提案賽")').innerText()).includes('官方網址打不開'));
+  await A.click('#submit-open'); await count(A, '.sub-row', 2);
+  const rejected = A.locator('.sub-row:has-text("某某盃創意提案賽")');
+  ok('投稿的同學看得到沒有通過的原因，可以改好再投', (await rejected.locator('.tag.state').innerText()) === '沒有通過' && (await rejected.innerText()).includes('官方網址打不開，請確認後再投')
+    && await rejected.locator('button:has-text("改好再投")').count() === 1);
+  await rejected.locator('button:has-text("改好再投")').click();
+  ok('按「改好再投」把原本填的帶回表單', await A.inputValue('#sc-name') === '某某盃創意提案賽' && await A.inputValue('#sc-url') === 'https://unknown.example.org/contest');
+  await A.click('.modal .close'); await A.waitForSelector('.modal', { state: 'detached' });
+  // 管理員手動新增
+  await M.click('#comp-add'); await M.waitForSelector('#cf-form');
+  ok('「新增比賽」是空白表單，預設上架', await M.inputValue('#cf-name') === '' && await M.getAttribute('#cf-approved', 'aria-checked') === 'true' && await M.locator('#cf-pending').count() === 0);
+  await M.fill('#cf-name', '校內程式設計週賽'); await M.fill('#cf-cat', 'AI 與資料'); await M.selectOption('#cf-level', 'CAMPUS'); await M.fill('#cf-url', 'https://campus.example.edu/weekly');
+  await M.fill('#cf-deadline', soon); await M.fill('#cf-min', '1'); await M.fill('#cf-max', '3'); await M.click('#cf-skill-add');
+  await M.locator('#cf-form .skills tr').first().locator('select').first().selectOption({ label: 'Python' });
+  await M.click('#cf-save'); await M.waitForSelector('#cf-form', { state: 'detached' });
+  await M.waitForSelector('#comp-admin tr:has-text("校內程式設計週賽")');
+  ok('管理員手動新增的比賽出現在清單，來源是人工、已上架', (await M.locator('#comp-admin tr:has-text("校內程式設計週賽")').innerText()).includes('人工')
+    && await M.locator('#comp-admin tr:has-text("校內程式設計週賽") button:has-text("停用")').count() === 1);
+  // AI 功能總開關（這個環境沒有金鑰）
+  ok('AI 功能總開關：沒有金鑰時寫明不會呼叫外部模型，畫面上沒有金鑰', (await M.locator('#ai-switch-row').innerText()).includes('沒有設定金鑰')
+    && (await M.locator('#ai-note').innerText()).includes('APP_ANTHROPIC_API_KEY') && await M.getAttribute('#ai-switch', 'aria-checked') === 'true');
+  await M.click('#ai-switch'); await M.waitForFunction(() => document.querySelector('#ai-switch').getAttribute('aria-checked') === 'false');
+  await M.waitForFunction(() => !document.querySelector('#ai-switch').disabled);
+  await M.click('#ai-switch'); await M.waitForFunction(() => document.querySelector('#ai-switch').getAttribute('aria-checked') === 'true');
+  await M.waitForSelector('.toast:has-text("AI 功能已開啟")');
+  ok('總開關可以關掉再打開，不用重新啟動', await M.getAttribute('#ai-switch', 'aria-checked') === 'true');
+  await shot(M, '管理頁-競賽資料庫與AI總開關', false);
+
   console.log('\n=== 手機版');
   const P = await open(account(inviteeId), { width: 390, height: 844 }, true);
   await P.waitForSelector('.tcard');

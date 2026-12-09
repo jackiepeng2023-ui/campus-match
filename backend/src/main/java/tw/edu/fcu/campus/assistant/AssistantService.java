@@ -73,7 +73,7 @@ public class AssistantService {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("llmEnabled", enabled); m.put("aiConsent", consent); m.put("mode", enabled && consent ? "LLM" : "RULE");
         m.put("model", enabled ? claude.model() : null);
-        m.put("notice", !enabled ? NO_MODEL : !consent ? NO_CONSENT : null);
+        m.put("notice", !enabled ? (claude.hasKey() ? AI_OFF : NO_MODEL) : !consent ? NO_CONSENT : null);
         m.put("dailyLimit", profile.param("assistant_daily_limit", 60)); m.put("usedToday", usedToday(uid));
         m.put("maxSteps", profile.param("assistant_max_steps", 8));
         m.put("tools", List.of(Map.of("name", "get_my_skill_profile", "agent", "整理技能"), Map.of("name", "recommend_competitions", "agent", "找比賽"),
@@ -85,6 +85,7 @@ public class AssistantService {
 
     // 給學生看的說明：不出現「規則模式」「API 金鑰」這類系統用語
     static final String NO_MODEL = "目前沒有接上 AI 模型，改用固定流程回覆；能做的事一樣。";
+    static final String AI_OFF = "管理員把 AI 功能關掉了，改用固定流程回覆；能做的事一樣。";
     static final String NO_CONSENT = "你還沒同意「AI 助理」的用途，所以用固定流程回覆，不會把任何資料送到外部的 AI 服務。";
     static final String MODEL_DOWN = "AI 模型暫時連不上，這一則改用固定流程回覆。";
 
@@ -181,7 +182,7 @@ public class AssistantService {
             var s = db.required("SELECT aliases::text aliases, state::text state FROM agent_sessions WHERE id = :id", "找不到對話", "id", sid);
             turn = new Turn(uid, sid, json.readValue((String) s.get("aliases"), new TypeReference<LinkedHashMap<String, Integer>>() {}), parseMap((String) s.get("state")));
             boolean enabled = claude.enabled(), consent = users.hasAiConsent(uid);
-            if (!enabled) notice = NO_MODEL;
+            if (!enabled) notice = claude.hasKey() ? AI_OFF : NO_MODEL;
             else if (!consent) notice = NO_CONSENT;
             String[] res = null;
             if (enabled && consent) {

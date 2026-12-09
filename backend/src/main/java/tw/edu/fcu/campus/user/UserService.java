@@ -40,7 +40,8 @@ public class UserService {
     private static final java.util.regex.Pattern EMAIL = java.util.regex.Pattern.compile("[^@\\s]+@[^@\\s.]+(\\.[^@\\s.]+)+");
 
     /** 同意條款版本：v2 起加入「AI 助理」用途（技能檔以去識別化形式送至外部語言模型，D56） */
-    public static final String TERMS_VERSION = "v2";
+    /** v2.1（2026-12-10）：選填的 AI 同意多一句成長建議「請 AI 回答」的告知；其餘和 v2 相同。v3 仍是草案（規格書 D79） */
+    public static final String TERMS_VERSION = "v2.1";
 
     /** 目前學年度（民國）：8 月起算新學年 */
     public int currentAcademicYear() {
@@ -116,6 +117,11 @@ public class UserService {
     public boolean hasAiConsent(int uid) {
         var c = db.one("SELECT purpose FROM consents WHERE user_id = :u AND purpose IN ('AI_ASSISTANT','AI_ASSISTANT_REVOKED') ORDER BY agreed_at DESC, id DESC LIMIT 1", "u", uid);
         return c != null && "AI_ASSISTANT".equals(c.get("purpose"));
+    }
+
+    /** 其他用途的同意紀錄（誰、哪個用途、哪一版條款、什麼時候）；例如成長建議每一次送出前的確認 */
+    public void recordConsent(int uid, String purpose) {
+        db.exec("INSERT INTO consents (user_id, purpose, terms_version, agreed_at) VALUES (:u, :p, :v, :t)", "u", uid, "p", purpose, "v", TERMS_VERSION, "t", Db.ts(clock.instant()));
     }
 
     public Map<String, Object> setAiConsent(int uid, boolean agree) {
@@ -399,6 +405,8 @@ public class UserService {
         db.exec("DELETE FROM user_availability WHERE user_id = :u", "u", uid);
         db.exec("DELETE FROM notifications WHERE user_id = :u", "u", uid);
         db.exec("DELETE FROM recommendations WHERE user_id = :u", "u", uid);
+        db.exec("DELETE FROM wanted_competitions WHERE user_id = :u", "u", uid);
+        db.exec("UPDATE competitions SET submitted_by = NULL WHERE submitted_by = :u", "u", uid);   // 投稿的比賽留著，不再連到本人
         db.exec("UPDATE reviews SET comment = NULL WHERE reviewee_id = :u OR reviewer_id = :u", "u", uid);
         db.exec("UPDATE engagements SET status = 'WITHDRAWN', decided_at = :t WHERE user_id = :u AND status = 'PENDING'", "t", Db.ts(clock.instant()), "u", uid);
         db.exec("UPDATE users SET purged_at = coalesce(purged_at, :t), password_hash = 'PURGED' WHERE id = :u", "t", Db.ts(clock.instant()), "u", uid);

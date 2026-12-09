@@ -149,6 +149,17 @@ public class CompetitionAgent {
         return out;
     }
 
+    /** 指定的幾場比賽對我的評估（「想參加的比賽」）：技能只讀一次；沒有上架的比賽略過 */
+    public List<Map<String, Object>> fitForAll(int uid, Collection<Integer> competitionIds) {
+        if (competitionIds.isEmpty()) return List.of();
+        Me me = me(uid);
+        LocalDate today = catalog.today();
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (Comp c : catalog.competitions(true))
+            if (competitionIds.contains(c.id())) out.add(item(c, evaluate(c, me.degree(), me.skills(), me.credibility(), today)));
+        return out;
+    }
+
     /** 單一競賽對我的評估（競賽詳情頁、AI 助理的 get_competition 工具） */
     public Map<String, Object> fitFor(int uid, int competitionId) {
         Me me = me(uid);

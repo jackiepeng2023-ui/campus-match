@@ -100,4 +100,19 @@ s,r=call("POST","/admin/clock",{"hours":1},admin); ok("正式模式不能快轉�
 s,r=call("POST","/admin/reset",{},admin); ok("正式模式不能重置資料", s in (400,403,404), str(s))
 ex=call("GET","/admin/extract/status",None,admin,200)[1]
 ok("AI 擷取狀態", ex is not None, json.dumps(ex, ensure_ascii=False)[:160])
+# ---- 3.1 第 3 批：想參加的比賽、學生投稿與審核、AI 總開關，正式模式（沒有示範資料、沒有金鑰）也走得通 ----
+ok("同意條款版本是 v2.1（AI 同意多了成長建議的告知）", meta["termsVersion"]=="v2.1")
+w=call("PUT",f'/me/wanted-competitions/{comp["id"]}',None,TA,200)[1]
+wl=call("GET","/me/wanted-competitions",None,TA,200)[1]
+ok("3.1 想參加的比賽：加入後列在自己的清單", w["wanted"] and wl["count"]==1 and wl["items"][0]["id"]==comp["id"] and "gaps" in wl["items"][0])
+sub=call("POST","/me/competition-submissions",{"name":"冒煙測試盃","url":"https://contest.campus.test/smoke","teamMin":2,"teamMax":4},TB,200)[1]
+ok("3.1 投稿比賽：等待審核，學生的清單看不到", sub["status"]=="PENDING" and sub["id"] not in [c["id"] for c in call("GET","/competitions?status=all",None,TA,200)[1]])
+s,r=call("PUT",f'/admin/competitions/{sub["id"]}/approval',{"approved":True},admin); ok("3.1 沒補技能不能核准", s==409 and r["code"]=="INCOMPLETE", r["message"])
+done=call("PUT",f'/admin/competitions/{sub["id"]}',{"name":"冒煙測試盃","url":"https://contest.campus.test/smoke","sourceUrl":"https://contest.campus.test/smoke","teamMin":2,"teamMax":4,"approved":True,
+                                                   "skills":[{"skillId":meA["skills"][0]["skillId"],"minLevel":1,"importance":"CORE"}]},admin,200)[1]
+ok("3.1 管理員補技能並上架後，學生看得到，投稿人收到通知", done["approved"] and done["reviewStatus"]=="APPROVED" and sub["id"] in [c["id"] for c in call("GET","/competitions?status=all",None,TA,200)[1]]
+   and any(n["type"]=="COMP_REVIEW" for n in call("GET","/me/notifications",None,TB,200)[1]["items"]))
+ai=call("GET","/admin/ai",None,admin,200)[1]; gs=call("GET","/me/growth-advice/status",None,TA,200)[1]
+ok("AI 總開關預設開著；沒有金鑰時成長建議只能自己複製去貼", ai["switchOn"] and not ai["hasKey"] and not ai["enabled"] and gs["available"] is False and gs["reason"]=="NO_KEY"
+   and call("POST","/me/growth-prompt",{"goal":"成為工程師","question":"該補什麼"},TA)[0]==200)
 print(f"\n正式模式冒煙測試通過（{N[0]} 項）")
