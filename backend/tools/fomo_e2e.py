@@ -144,10 +144,43 @@ ok("隊伍牆不回傳分數", '"score"' not in json.dumps(wall))
 only_fit = call("GET", "/cases/wall?fit=true", None, A, 200)[1]
 ok("「適合我」只留通過的", {x["id"] for x in only_fit} == {x["id"] for x in fits})
 mine = call("GET", "/conversations", None, A, 200)[1]
-ok("示範帳號有一筆等待回覆的邀請，洽談對話 2 則未讀", len(mine) == 1 and mine[0]["kind"] == "TALK" and mine[0]["unread"] == 2
-   and mine[0]["engagement"]["direction"] == "INVITE" and mine[0]["engagement"]["role"] == "RESPONDER" and mine[0]["engagement"]["status"] == "PENDING",
-   f"對方：{mine[0]['peer']['name']}（{mine[0]['team']['title']}）")
-seed_invite = mine[0]
+talks = [c for c in mine if c["kind"] == "TALK"]
+ok("示範帳號有一筆等待回覆的邀請，洽談對話 2 則未讀", len(talks) == 1 and talks[0]["unread"] == 2
+   and talks[0]["engagement"]["direction"] == "INVITE" and talks[0]["engagement"]["role"] == "RESPONDER" and talks[0]["engagement"]["status"] == "PENDING",
+   f"對方：{talks[0]['peer']['name']}（{talks[0]['team']['title']}）")
+seed_invite = talks[0]
+
+step("0b", "示範資料：一支已經結束、等互評的隊伍（待改進事項 題 2）")
+# Demo 互評不必快轉時鐘：示範帳號是這支隊伍的隊員，隊長已經先送出回饋，另一位隊友還沒送
+resume_tags = lambda uid, tok: {t["code"]: t["count"] for t in call("GET", f"/users/{uid}/resume", None, tok, 200)[1]["tags"]}
+my_cases = lambda: call("GET", "/cases?member=true", None, A, 200)[1]
+done = [c for c in my_cases() if c["status"] == "CLOSED" and c["pendingReviews"]]
+ok("示範帳號有一支已經結束的隊伍，兩位隊友都等她給回饋", len(done) == 1 and done[0]["pendingReviews"] == 2, done[0]["title"] if done else "")
+RV = done[0]["id"]
+grp = [c for c in mine if c["kind"] == "TEAM"]
+ok("這支隊伍的群組是唯讀的，沒有未讀訊息", len(grp) == 1 and grp[0]["team"]["id"] == RV and grp[0]["readOnly"] and grp[0]["unread"] == 0)
+note = notices(A, "REVIEW")
+ok("有一則請她給隊友回饋的通知，連到互評頁", len(note) == 1 and note[0]["link"] == f"/cases/{RV}/review", note[0]["body"] if note else "")
+ok("結束的隊伍不佔每週時數，也不擋她再參加同一場比賽", meA["committedHours"] == 0)
+pend = call("GET", f"/cases/{RV}/reviews/pending", None, A, 200)[1]
+sys_now = datetime.datetime.strptime(meta["now"][:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=datetime.timezone.utc)
+left = min((datetime.datetime.fromisoformat(i["dueAt"]) - sys_now).total_seconds() / 3600 for i in pend["items"])
+ok("互評還在期限內（結束後 72 小時）", len(pend["items"]) == 2 and all(i["submittedAt"] is None and not i["missed"] for i in pend["items"]) and 60 < left <= 72, f"還有 {left:.0f} 小時")
+cap = next(i for i in pend["items"] if i["isOwner"]); mate = next(i for i in pend["items"] if not i["isOwner"])
+viewer = login(2)
+ok("送出之前，別人看她的履歷還沒有合作標籤", resume_tags(meA["id"], viewer) == {})
+call("POST", f"/cases/{RV}/reviews", [{"revieweeId": mate["revieweeId"], "tags": ["PROACTIVE", "PROBLEM_SOLVING"], "matchScore": 4}], A, 200)
+ok("先評還沒送出回饋的那位隊友：對方還沒送，兩邊都不公開", resume_tags(meA["id"], viewer) == {} and resume_tags(mate["revieweeId"], viewer) == {})
+call("POST", f"/cases/{RV}/reviews", [{"revieweeId": cap["revieweeId"], "tags": ["RELIABLE", "TEAMWORK"], "matchScore": 5, "comment": "分工排得很清楚。"}], A, 200)
+got = resume_tags(meA["id"], viewer)
+ok("隊長已經先送出：她一送出，這一對同時公開，履歷多出隊長給的三個標籤", got == {"HELPFUL": 1, "COMMUNICATIVE": 1, "RELIABLE": 1}, "、".join(f"{k}×{v}" for k, v in got.items()))
+trust = {s["name"]: s["trust"] for s in call("GET", "/me", None, A, 200)[1]["skills"]}
+before_trust = {s["name"]: s["trust"] for s in meA["skills"]}
+ok("公開後，她在這支隊伍負責的技能多了已驗證的結案證據", trust["商業企劃"] == "VERIFIED" and trust["簡報設計"] == "VERIFIED" and before_trust["商業企劃"] != "VERIFIED",
+   f"商業企劃：{before_trust['商業企劃']} → {trust['商業企劃']}")
+ok("兩位都評完了，這支隊伍不再列為待處理", next(c for c in my_cases() if c["id"] == RV)["pendingReviews"] == 0)
+got_back = call("GET", "/me/reviews", None, A, 200)[1]["cases"]
+ok("隊長的留言只有她自己看得到", "簡報" in json.dumps(got_back, ensure_ascii=False) and "簡報把商業模式" not in json.dumps(call("GET", f"/users/{meA['id']}/resume", None, viewer, 200)[1], ensure_ascii=False))
 
 step(1, "選比賽、開隊")
 comps = call("GET", "/competitions?status=open", None, A, 200)[1]
@@ -426,17 +459,27 @@ T3 = solo["id"]
 s, out = call("POST", f"/cases/{T3}/form", {}, G); ok("人數不到比賽的每隊下限不能成隊", s == 409 and code(out) == "TEAM_TOO_SMALL", out["message"])
 s, out = call("POST", f"/cases/{T3}/registration", {}, G); ok("人數不到下限也不能標記已報名", s == 409 and code(out) == "TEAM_TOO_SMALL")
 s, out = call("POST", f"/cases/{T}/registration", {}, B); ok("只有隊長可以標記已報名", s == 403, out["message"])
+# 題 4：指導老師那一列由隊長自己勾「已找到」；只記有沒有找到，不記是哪位老師；標記報名後鎖定，沒勾也能報名
+s, out = call("PUT", f"/cases/{T}/advisor", {"found": True}, B); ok("只有隊長可以勾「已找到指導老師」", s == 403, out["message"])
+team = call("PUT", f"/cases/{T}/advisor", {"found": True}, A, 200)[1]
+ok("隊長勾了之後記下時間，隊伍群組留一則說明", team["advisorFoundAt"] and team["competitionAdvisorRequired"] is True and "已找到指導老師" in messages(A, GA)[-1]["body"], messages(A, GA)[-1]["body"])
+team = call("PUT", f"/cases/{T}/advisor", {"found": False}, A, 200)[1]
+ok("可以取消勾選", team["advisorFoundAt"] is None and "取消" in messages(A, GA)[-1]["body"], messages(A, GA)[-1]["body"])
 app_h = call("POST", f"/roles/{ROLE}/engagements", {"direction": "APPLY"}, H, 200)[1]
 team = call("POST", f"/cases/{T}/registration", {}, A, 200)[1]
 ok("標記已報名：名單鎖定，還在等回覆的申請一併結束", team["status"] == "IN_PROGRESS" and team["rosterLocked"] and team["registeredAt"] and conv_of(H, app_h["id"])["engagement"]["status"] == "TEAM_CLOSED",
    messages(A, GA)[-1]["body"])
 ok("隊友收到已報名的通知", len(notices(B, "REGISTERED")) == 1)
+ok("沒有勾指導老師也可以標記已報名", team["advisorFoundAt"] is None and team["registeredAt"])
+s, out = call("PUT", f"/cases/{T}/advisor", {"found": True}, A)
+ok("標記已報名後，指導老師這一列鎖定", s == 409 and code(out) == "ROSTER_LOCKED", out["message"])
 s1, o1 = call("POST", f"/cases/{T}/leave", {}, B); s2, o2 = call("DELETE", f"/cases/{T}/members/{meB['id']}", None, A); s3, o3 = call("POST", f"/cases/{T}/cancel", {}, A)
 ok("名單鎖定後不能退出、請離、解散", s1 == 409 and code(o1) == "ROSTER_LOCKED" and s2 == 409 and s3 == 409, o1["message"])
 team = call("DELETE", f"/cases/{T}/registration", None, A, 200)[1]
 ok("按錯可以取消標記，名單解鎖", team["status"] == "FORMED" and not team["rosterLocked"] and team["registeredAt"] is None)
+call("PUT", f"/cases/{T}/advisor", {"found": True}, A, 200)
 team = call("POST", f"/cases/{T}/registration", {}, A, 200)[1]
-ok("再標記一次", team["status"] == "IN_PROGRESS" and team["rosterLocked"])
+ok("再標記一次；先前勾的「已找到指導老師」留著", team["status"] == "IN_PROGRESS" and team["rosterLocked"] and team["advisorFoundAt"])
 
 step(10, "兩個請求同時進來")
 def together(*jobs):
@@ -620,6 +663,12 @@ ok("隊長解散隊伍：等回覆的申請記成「隊伍已停止招募」，�
 ok("系統造成的自動結束都不算拒絕、也不算未回應：S 隊長（時數排滿 2 筆、名額已滿 1 筆、隊伍停止招募 1 筆）與乙隊隊長（對方加入別隊 1 筆）的回應紀錄沒有變",
    resp_of(S) == before_s and resp_of(V2) == before_v2, f"S 已回應 {before_s[0]}、未回應 {before_s[1]}；乙隊隊長已回應 {before_v2[0]}、未回應 {before_v2[1]}")
 ok("自己按接受的那一筆照常算已回應", resp_of(W) == (before_w[0] + 1, before_w[1]))
+# 題 4：比賽註明不需要指導老師的隊伍，沒有這一格可以勾
+c_noadv = next(c for c in comps if c.get("advisorRequired") is False and c["id"] not in (c_film["id"], c_kw["id"], c_e["id"], c_nodata["id"]))
+NA = call("POST", "/cases", dict(base, competitionId=c_noadv["id"], title="不需要老師的隊", sizeMin=c_noadv["teamMin"] or 2, sizeMax=c_noadv["teamMax"] or 5), S, 200)[1]
+s, out = call("PUT", f"/cases/{NA['id']}/advisor", {"found": True}, S)
+ok("比賽註明不需要指導老師：不能勾「已找到」", s == 400 and "不需要指導老師" in out["message"] and NA["competitionAdvisorRequired"] is False, out["message"])
+call("POST", f"/cases/{NA['id']}/cancel", {}, S, 200)
 # 公告更正後的上限剛好等於現有人數：沒有名額了，直接成隊
 Z1 = call("POST", f"/cases/{Z1['id']}/size-confirm", {"sizeMin": 2, "sizeMax": 2}, V1, 200)[1]
 ok("隊長把每隊人數更正成 2 人，隊上剛好 2 人：缺額收掉，隊伍直接成隊", Z1["status"] == "FORMED" and Z1["need"] == 0 and Z1["sizeMax"] == 2 and len(Z1["members"]) == 2)

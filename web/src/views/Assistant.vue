@@ -65,6 +65,7 @@
                 <span class="sub small">{{ Object.entries(c.byTier).map(([k, v]) => k + ' ' + v).join('、') }}｜{{ Object.entries(c.byTrust).map(([k, v]) => k + ' ' + v).join('、') }}</span></h4>
                 <div class="row"><span v-for="s in c.top" :key="s.name" class="chip">{{ s.name }} <span class="lv">{{ s.tier }}</span> <span class="pill" :class="trustColor(s.trust)">{{ s.trustLabel }}</span></span><router-link to="/profile" class="small">看全部技能與佐證 →</router-link></div></div>
               <div v-else-if="c.type === 'competitions'" class="acard"><h4><span class="pill blue">找比賽</span>推薦的比賽 <span class="sub small">還能報名 {{ c.totalEligible }} 場，越前面越適合你</span></h4>
+                <p class="sub small order-note" style="margin:0 0 8px">排序依據：和你的技能越相符的排越前面；一樣相符的，報名截止日近的在前；再一樣就照名稱。</p>
                 <CompetitionCard v-for="x in c.recommended" :key="x.id" :c="x"><div class="suggest" style="margin-top:6px" v-if="i === lastCardIndex(m, 'competitions') && !busy"><button @click="send('幫我找「' + (x.shortName || x.name) + '」的隊友')">找這場比賽的隊友</button><button @click="send('「' + (x.shortName || x.name) + '」誰可以指導？')">找指導老師</button></div></CompetitionCard>
                 <div v-if="!c.recommended.length" class="sub small">目前沒有你符合資格、和你的技能相關、而且還能報名的比賽。</div>
                 <div v-if="c.skipped && (c.skipped.closed || c.skipped.ineligible || c.skipped.unrelated)" class="sub small" style="margin-top:8px">沒列出來的：報名已截止 {{ c.skipped.closed }} 場、學制不符 {{ c.skipped.ineligible }} 場、和你的技能沒有重疊 {{ c.skipped.unrelated }} 場。</div></div>

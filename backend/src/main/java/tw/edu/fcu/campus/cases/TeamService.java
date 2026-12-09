@@ -267,6 +267,7 @@ public class TeamService {
     private Map<String, Object> locked(int caseId) {
         return db.required("""
                 SELECT c.id, c.owner_id, c.status, c.title, c.apply_deadline, c.registered_at, c.roster_locked, c.competition_id, c.size_confirmed_at,
+                       c.advisor_found_at, cp.advisor_required,
                        coalesce(c.size_min, cp.team_min) team_min, coalesce(c.size_max, cp.team_max) team_max, cp.team_min comp_min, cp.team_max comp_max,
                        coalesce(nullif(cp.short_name, ''), cp.name) comp_name
                 FROM cases c LEFT JOIN competitions cp ON cp.id = c.competition_id WHERE c.id = :id FOR NO KEY UPDATE OF c""", "找不到隊伍", "id", caseId);
@@ -483,6 +484,30 @@ public class TeamService {
         events.publishEvent(new RegistrationMarked(caseId, uid, true, title));
         notifyOthers(caseId, uid, "REGISTERED", "隊伍已報名", "「" + title + "」隊長已標記完成報名，名單鎖定");
         notify.log(uid, "case", caseId, "REGISTERED", "{\"members\":" + members + "}");
+        return cases.detail(caseId, uid, false);
+    }
+
+    public record AdvisorIn(Boolean found) {}
+
+    /**
+     * 隊長在報名追蹤勾「已找到指導老師」，或取消勾選（待改進事項 題 4）。
+     * 只記有沒有找到與勾選的時間，不記是哪位老師：系統不存老師的聯絡方式，也不代為聯絡，找老師是隊伍自己的事。
+     * 標記已報名後鎖定；沒有勾也可以報名（要不要指導老師，以官方公告為準）。
+     */
+    @Transactional
+    public Map<String, Object> setAdvisorFound(int caseId, int uid, AdvisorIn in) {
+        var c = locked(caseId);
+        if (Db.i(c.get("owner_id")) != uid) throw ApiException.forbidden("只有隊長可以勾選指導老師");
+        if (in == null || in.found() == null) throw ApiException.badRequest("請給 found：true 是已找到，false 是取消勾選");
+        if (c.get("registered_at") != null || Boolean.TRUE.equals(c.get("roster_locked"))) throw ApiException.conflict("ROSTER_LOCKED", "已經標記報名，指導老師這一列已鎖定");
+        if (!Set.of("OPEN", "FORMED").contains((String) c.get("status"))) throw ApiException.conflict("INVALID_STATE", "隊伍已經結束，不能再改");
+        if (Boolean.FALSE.equals(c.get("advisor_required"))) throw ApiException.badRequest("這場比賽不需要指導老師");
+        boolean was = c.get("advisor_found_at") != null;
+        if (was == in.found()) return cases.detail(caseId, uid, false);
+        db.exec("UPDATE cases SET advisor_found_at = :t WHERE id = :c", "t", in.found() ? Db.ts(clock.instant()) : null, "c", caseId);
+        notify.log(uid, "case", caseId, in.found() ? "ADVISOR_FOUND" : "ADVISOR_UNSET", null);
+        events.publishEvent(new RecruitAdjusted(caseId, (String) c.get("title"), uid,
+                in.found() ? "隊長勾選了：已找到指導老師。" : "隊長取消了「已找到指導老師」的勾選。", (String) c.get("status")));
         return cases.detail(caseId, uid, false);
     }
 

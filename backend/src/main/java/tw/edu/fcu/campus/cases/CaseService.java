@@ -260,7 +260,8 @@ public class CaseService {
                        coalesce(c.size_min, cp.team_min) "sizeMin", coalesce(c.size_max, cp.team_max) "sizeMax",
                        c.size_confirmed_at "sizeConfirmedAt", c.size_by_captain "sizeByCaptain",
                        c.registered_at "registeredAt", c.roster_locked "rosterLocked",
-                       c.advisor_teacher_id "advisorTeacherId", t.name "advisorName", t.title "advisorTitle", td.name "advisorDepartment"
+                       c.advisor_teacher_id "advisorTeacherId", t.name "advisorName", t.title "advisorTitle", td.name "advisorDepartment",
+                       c.advisor_found_at "advisorFoundAt"
                 FROM cases c JOIN users u ON u.id = c.owner_id JOIN departments d ON d.id = u.department_id JOIN colleges col ON col.id = d.college_id
                 LEFT JOIN competitions cp ON cp.id = c.competition_id LEFT JOIN teachers t ON t.id = c.advisor_teacher_id LEFT JOIN departments td ON td.id = t.department_id
                 WHERE c.id = :id""", "找不到隊伍", "id", caseId);

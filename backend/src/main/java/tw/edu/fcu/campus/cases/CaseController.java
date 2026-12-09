@@ -57,6 +57,7 @@ public class CaseController {
     @PutMapping("/cases/{id}/recruit") public Map<String, Object> adjust(@PathVariable int id, @RequestBody TeamService.AdjustIn in) { return teams.adjust(id, Current.id(), in); }
     @PostMapping("/cases/{id}/leave") public Map<String, Object> leave(@PathVariable int id) { return teams.leave(id, Current.id()); }
     @DeleteMapping("/cases/{id}/members/{userId}") public Map<String, Object> remove(@PathVariable int id, @PathVariable int userId) { return teams.remove(id, Current.id(), userId); }
+    @PutMapping("/cases/{id}/advisor") public Map<String, Object> advisor(@PathVariable int id, @RequestBody TeamService.AdvisorIn in) { return teams.setAdvisorFound(id, Current.id(), in); }
     @PostMapping("/cases/{id}/registration") public Map<String, Object> register(@PathVariable int id) { return teams.markRegistered(id, Current.id()); }
     @DeleteMapping("/cases/{id}/registration") public Map<String, Object> unregister(@PathVariable int id) { return teams.unmarkRegistered(id, Current.id()); }
     @GetMapping("/cases/{id}/engagements") public List<Map<String, Object>> engagements(@PathVariable int id) {

@@ -188,6 +188,7 @@
       <section class="panel">
         <h2>想參加的比賽，還缺哪些技能</h2>
         <p class="sub small">拿比賽需要的技能和你的技能階級比對，由固定規則計算，不經過 AI。列出還能報名、和你的技能最相關的幾場。</p>
+        <p id="gap-order" class="sub small">排序依據：和你的技能越相符的排越前面；一樣相符的，報名截止日近的在前；再一樣就照名稱。學制不符、報名已截止、和你的技能沒有重疊的比賽不列。</p>
         <div v-if="!gaps" class="empty">整理中…</div>
         <div v-else-if="!gaps.length" class="empty"><b>目前沒有可以比對的比賽</b>先到「編輯履歷」做技能自評，或到「找比賽」看看。</div>
         <div v-for="c in gaps || []" :key="c.id" class="gap-item">

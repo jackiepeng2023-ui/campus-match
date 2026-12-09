@@ -29,7 +29,7 @@ public final class TeamEvents {
     /** 成員退出，或被隊長請離（removed）。reopened：隊伍因此回到招募中 */
     public record MemberLeft(int caseId, int userId, boolean removed, boolean reopened, String title) {}
 
-    /** 隊長調整招募（還缺幾人、每週時數、人數規定）。note 是寫進隊伍群組的一句話；status 是調整後的隊伍狀態 */
+    /** 隊長調整招募（還缺幾人、每週時數、人數規定），或勾選指導老師。note 是寫進隊伍群組的一句話；status 是調整後的隊伍狀態 */
     public record RecruitAdjusted(int caseId, String title, Integer actorId, String note, String status) {}
 
     /** 隊長標記已報名（marked = true，名單鎖定），或取消標記 */

@@ -153,6 +153,74 @@ END $$ LANGUAGE plpgsql;
 SELECT demo_invite('Imagine 提案組', 'student001@example.edu', '看到你會商業企劃和簡報。我們的原型做好了，想請你幫忙把商業模式講清楚，有興趣聊聊嗎？', 3);
 DROP FUNCTION demo_invite(TEXT, TEXT, TEXT, INT);
 
+-- 一支「已經結束、等互評」的示範隊伍（待改進事項 題 2）：Demo 互評時不必快轉時鐘。
+-- 掛在最近一場已經比完的比賽上。結束時間寫成 3 小時前，所以 72 小時的互評期還沒到；真實的流程是比賽日隔天由排程結束隊伍。
+-- 三個人三個系：隊長 student003（資工）、示範帳號 student001（企管）、student004（統計）。隊長已經先送出他的回饋：
+-- 示範帳號送出之後，她和隊長這一對就同時公開，履歷多出標籤；另一位隊友還沒送，示範「雙方都送出才公開」。
+DO $$
+DECLARE
+  v_comp competitions%ROWTYPE; v_case INT; v_plan INT; v_data INT; v_conv INT; v_msg BIGINT;
+  v_owner INT; v_demo INT; v_mate INT; v_hours INT; v_review INT;
+  v_closed TIMESTAMPTZ := now() - interval '3 hours'; v_opened TIMESTAMPTZ; v_due TIMESTAMPTZ; v_title TEXT := '跨系三人組';
+BEGIN
+  SELECT * INTO v_comp FROM competitions
+   WHERE approved AND event_date IS NOT NULL AND event_date < current_date AND apply_deadline IS NOT NULL
+     AND coalesce(team_min, 1) <= 3 AND coalesce(team_max, 99) >= 3
+   ORDER BY event_date DESC, id LIMIT 1;
+  SELECT id INTO v_owner FROM users WHERE email = 'student003@example.edu';
+  SELECT id INTO v_demo FROM users WHERE email = 'student001@example.edu';
+  SELECT id INTO v_mate FROM users WHERE email = 'student004@example.edu';
+  IF v_comp.id IS NULL OR v_owner IS NULL OR v_demo IS NULL OR v_mate IS NULL THEN RETURN; END IF;
+  SELECT value INTO v_hours FROM system_params WHERE key = 'default_role_hours';
+  SELECT value INTO v_review FROM system_params WHERE key = 'review_hours';
+  v_due := v_closed + make_interval(hours => coalesce(v_review, 72));
+  v_opened := ((v_comp.apply_deadline - 20) + time '10:00') AT TIME ZONE 'Asia/Taipei';
+
+  INSERT INTO cases (owner_id, title, type, description, team_size, apply_deadline, start_date, end_date, status, close_result, created_at, closed_at,
+                     competition_id, registered_at, registered_by, roster_locked, size_confirmed_at)
+  VALUES (v_owner, v_title, 'COMPETITION', '企管、資工、統計三個系一起參賽：企劃與簡報、程式、資料分析各一位。', 3,
+          (v_comp.apply_deadline + time '23:59') AT TIME ZONE 'Asia/Taipei', v_comp.apply_deadline - 20, v_comp.event_date, 'CLOSED', 'COMPLETED', v_opened, v_closed,
+          v_comp.id, ((v_comp.apply_deadline - 2) + time '21:00') AT TIME ZONE 'Asia/Taipei', v_owner, TRUE, v_opened)
+  RETURNING id INTO v_case;
+  INSERT INTO close_requests (case_id, result, auto, status, requested_at, due_at, decided_at) VALUES (v_case, 'COMPLETED', TRUE, 'PASSED', v_closed, v_closed, v_closed);
+
+  -- 兩個缺口各一人；結束的隊伍不計入「同一場比賽一人一隊」，也不佔每週時數
+  INSERT INTO case_roles (case_id, role_name, headcount, filled_count, hours_per_week) VALUES (v_case, '企劃與簡報', 1, 1, coalesce(v_hours, 4)) RETURNING id INTO v_plan;
+  INSERT INTO case_roles (case_id, role_name, headcount, filled_count, hours_per_week) VALUES (v_case, '資料分析', 1, 1, coalesce(v_hours, 4)) RETURNING id INTO v_data;
+  INSERT INTO case_role_skills (case_role_id, skill_id, min_level, is_required) SELECT v_plan, id, 2, name = '商業企劃' FROM skills WHERE name IN ('商業企劃', '簡報設計');
+  INSERT INTO case_role_skills (case_role_id, skill_id, min_level, is_required) SELECT v_data, id, 2, name = '資料分析' FROM skills WHERE name IN ('資料分析', '資料視覺化');
+  INSERT INTO case_members (case_id, user_id, is_owner, joined_at, competition_id, active) VALUES (v_case, v_owner, TRUE, v_opened, v_comp.id, FALSE);
+  INSERT INTO case_members (case_id, user_id, case_role_id, joined_at, competition_id, active) VALUES
+    (v_case, v_demo, v_plan, v_opened + interval '2 days', v_comp.id, FALSE),
+    (v_case, v_mate, v_data, v_opened + interval '3 days', v_comp.id, FALSE);
+
+  -- 隊伍群組：比賽結束後唯讀。三個人都讀過了，不產生未讀數
+  INSERT INTO conversations (kind, case_id, created_at, read_only) VALUES ('TEAM', v_case, v_opened, TRUE) RETURNING id INTO v_conv;
+  INSERT INTO conversation_members (conversation_id, user_id, joined_at)
+    SELECT v_conv, m.user_id, m.joined_at FROM case_members m WHERE m.case_id = v_case;
+  INSERT INTO messages (conversation_id, kind, body, created_at) VALUES (v_conv, 'SYSTEM', '隊伍群組已建立', v_opened);
+  INSERT INTO messages (conversation_id, sender_id, kind, body, created_at) VALUES
+    (v_conv, v_owner, 'TEXT', '報名表我送出了。決賽的簡報請筱涵主講，可以嗎？', v_closed - interval '9 days'),
+    (v_conv, v_demo, 'TEXT', '可以，我把商業模式那一段再順一次。', v_closed - interval '9 days' + interval '20 minutes'),
+    (v_conv, v_mate, 'TEXT', '分析的圖我今晚更新，數字會再對一次。', v_closed - interval '8 days'),
+    (v_conv, v_owner, 'TEXT', '比完了，大家辛苦！評審說我們的分工很清楚。', v_closed - interval '1 day');
+  INSERT INTO messages (conversation_id, kind, body, created_at) VALUES (v_conv, 'SYSTEM', '比賽結束了，這個群組改成唯讀。辛苦了！', v_closed) RETURNING id INTO v_msg;
+  UPDATE conversations SET last_message_id = v_msg, last_message_at = v_closed WHERE id = v_conv;
+  UPDATE conversation_members SET last_read_message_id = v_msg WHERE conversation_id = v_conv;
+
+  -- 互評：每一對成員各一列，期限是結束後 72 小時。隊長的兩則已經送出、還沒公開；其他四則還沒填
+  INSERT INTO reviews (case_id, reviewer_id, reviewee_id, due_at)
+    SELECT v_case, a.user_id, b.user_id, v_due FROM case_members a JOIN case_members b ON b.case_id = a.case_id AND b.user_id <> a.user_id WHERE a.case_id = v_case;
+  UPDATE reviews SET tags = 'HELPFUL,COMMUNICATIVE,RELIABLE', match_score = 5, comment = '簡報把商業模式講得很清楚，評審的問題都接得住。', submitted_at = v_closed + interval '40 minutes'
+   WHERE case_id = v_case AND reviewer_id = v_owner AND reviewee_id = v_demo;
+  UPDATE reviews SET tags = 'PROACTIVE,PROBLEM_SOLVING', match_score = 4, submitted_at = v_closed + interval '45 minutes'
+   WHERE case_id = v_case AND reviewer_id = v_owner AND reviewee_id = v_mate;
+
+  INSERT INTO notifications (user_id, type, title, body, link, created_at)
+    SELECT m.user_id, 'REVIEW', '比賽結束了，給隊友一點回饋', '「' || v_title || '」已經結束，請在 72 小時內評價隊友；雙方都送出後才會同時公開', '/cases/' || v_case || '/review', v_closed
+    FROM case_members m WHERE m.case_id = v_case;
+END $$;
+
 -- 每週時數（待改進事項 題 6-b）：加入或開隊會佔用履歷上的每週時數，剩下的不夠就不能再加入。
 -- 示範帳號原本每週 4 小時，開一支隊伍（預設每週 4 小時）就排滿，上面那筆等待回覆的邀請會跟著自動結束，示範不出「8 小時可以參加兩隊」。
 -- 這裡調成 8 小時：開一隊之後還能再加入一隊，第三隊才會被擋下來。

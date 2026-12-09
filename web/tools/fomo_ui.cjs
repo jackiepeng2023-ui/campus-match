@@ -88,7 +88,7 @@ async function api(method, path, token, body) {
   const tabs = await A.locator('.mainnav a').allInnerTexts();
   ok('主選單五格：找比賽、找隊友、找老師、訊息、個人頁', tabs.map(t => t.replace(/\s*\d+$/, '').trim()).join('、') === '找比賽、找隊友、找老師、訊息、個人頁', tabs.join(' | ').replace(/\n/g, ''));
   ok('登入後先到「找比賽」', A.url().endsWith('#/competitions') && await A.locator('h1').innerText() === '找比賽');
-  ok('訊息分頁有未讀紅點，鈴鐺有未讀數', (await A.locator('.mainnav a:has-text("訊息") .badge').innerText()) === '2' && (await A.locator('a.round.bell .badge').innerText()) === '1');
+  ok('訊息分頁有未讀紅點，鈴鐺有未讀數', (await A.locator('.mainnav a:has-text("訊息") .badge').innerText()) === '2' && (await A.locator('a.round.bell .badge').innerText()) === '2');      // 鈴鐺 2 則：一筆邀請、一則請她給隊友回饋
   const open0 = (await api('GET', '/competitions?status=open', await A.evaluate(() => localStorage.getItem('token')))).length;
   ok('找比賽預設列出還能報名的比賽，每列 3 張卡片', await A.locator('.tcard').count() === Math.min(open0, 12) && await columns(A, '.tiles3') === 3, `${open0} 場`);
   ok('找比賽的標題旁有松鼠', await pics(A, '.head.art img') === 1);
@@ -123,6 +123,25 @@ async function api(method, path, token, body) {
   await A.click('aside button:has-text("＋ 我要開隊")'); await A.waitForSelector('.modal #tname');
   ok('比賽頁的「＋ 我要開隊」開同一個彈窗，比賽已經帶好', await A.locator('#tcomp option:checked').innerText().then(t => t.includes('FITI')));
   await A.keyboard.press('Escape'); await A.waitForSelector('.modal', { state: 'detached' });
+
+  // 示範資料預放一支已經結束的隊伍：Demo 互評不必快轉時鐘（待改進事項 題 2）。隊長已經先送出回饋，她一送出，兩邊就同時公開
+  console.log('\n=== 等互評的示範隊伍（不用快轉時鐘）');
+  await A.click('a.round.bell'); await A.waitForSelector('.hub-main .nitem');
+  await A.click('.hub-side button:has-text("待處理")'); await A.waitForSelector('.nitem a:has-text("給回饋")');
+  ok('通知中心的「待處理」列出一支已經結束、等她給回饋的隊伍', (await A.locator('.nitem:has(a:has-text("給回饋")) h3').first().innerText()).includes('跨系三人組'));
+  await A.click('.nitem a:has-text("給回饋")'); await A.waitForSelector('.choices');
+  ok('互評頁列出兩位隊友，每位六個標籤加一題相符度', await A.locator('section.panel h2').count() === 2 && await A.locator('.choices label').count() === 12
+    && await A.locator('.stars button').count() === 10 && (await A.locator('section.panel h2').allInnerTexts()).filter(t => t.includes('隊長')).length === 1);
+  const capPanel = A.locator('section.panel:has(h2:has-text("隊長"))'), matePanel = A.locator('section.panel:not(:has(h2:has-text("隊長")))');
+  await capPanel.locator('.choices label:has-text("準時可靠")').click(); await capPanel.locator('.choices label:has-text("團隊合作")').click(); await capPanel.locator('.stars button >> nth=4').click();
+  await matePanel.locator('.choices label:has-text("積極主動")').click(); await matePanel.locator('.stars button >> nth=3').click();
+  await A.click('button:has-text("送出回饋")'); await A.waitForURL('**/#/teams/*');
+  await A.waitForSelector('text=隊伍成員');
+  ok('送出後回到隊伍頁：隊伍已經結束，沒有還沒給的回饋', (await A.locator('main').innerText()).includes('比賽結束了') && await A.locator('a:has-text("給隊友回饋")').count() === 0);
+  await A.goto(BASE + '/#/profile'); await A.waitForSelector('.cv-sheet .peer-tag');
+  ok('隊長已經先送出回饋：她一送出就同時公開，履歷多了隊長給的三個合作標籤', (await A.locator('.cv-sheet .peer-tag').allInnerTexts()).join('、') === '熱心助人 ×1、善於溝通 ×1、準時可靠 ×1',
+    (await A.locator('.cv-sheet .peer-tag').allInnerTexts()).join('、'));
+  ok('履歷的參賽紀錄多了這支隊伍', (await A.locator('.cv-section:has-text("參賽紀錄")').innerText()).includes('跨系三人組'));
 
   console.log('\n=== 訊息中心、找隊友（找隊伍）');
   await nav(A, '訊息'); await A.waitForSelector('.im-head');
@@ -250,6 +269,13 @@ async function api(method, path, token, body) {
   await B.waitForSelector('.im-msg:not(.mine) .bubble:has-text("歡迎加入")', { timeout: 3000 });
   ok('新成員只看到加入之後的訊息', await B.locator('.im-sys:has-text("隊伍群組開好了")').count() === 0 && await B.locator(`.im-sys:has-text("加入了隊伍")`).count() === 1);
   await shot(A, '隊伍群組-報名追蹤', false);
+  // 報名追蹤的三列改成狀態標籤；指導老師那一列隊長可以自己勾（待改進事項 題 4）
+  const tagOf = (page, row) => page.locator(`#row-${row} .tag.state`).innerText();
+  ok('報名追蹤三列都有狀態標籤：人數完成、指導老師待辦、官方報名待辦', await tagOf(A, 'size') === '完成' && await tagOf(A, 'advisor') === '待辦' && await tagOf(A, 'registered') === '待辦');
+  await A.check('#advisor-found'); await A.waitForSelector('#row-advisor .tag.state:has-text("完成")');
+  await B.waitForSelector('#row-advisor .tag.state:has-text("完成")', { timeout: 3000 });
+  ok('隊長勾「已找到指導老師」：這一列變成完成，隊友的畫面即時更新，隊友沒有這一格', (await A.locator('#row-advisor').innerText()).includes('已找到指導老師')
+    && await A.locator('#row-advisor.ok').count() === 1 && await B.locator('#advisor-found').count() === 0 && await A.locator('.im-sys:has-text("已找到指導老師")').count() === 1);
   ok('報名追蹤寫出每隊人數是隊長對照官方公告確認過的，隊長可以更正', (await A.locator('.track').innerText()).includes('對照官方公告確認') && (await A.locator('#size-confirm-btn').innerText()) === '更正每隊人數');
   await A.click('#size-confirm-btn'); await A.waitForSelector('#size-form');
   ok('按「更正每隊人數」出現上下限兩格，帶著目前的 2 和 5', await A.inputValue('#sz-min') === '2' && await A.inputValue('#sz-max') === '5');
@@ -260,6 +286,8 @@ async function api(method, path, token, body) {
   await A.waitForSelector('.track .big:has-text("已報名")');
   await B.waitForSelector('.track .big:has-text("已報名")', { timeout: 3000 });
   ok('隊長標記已報名，隊友的畫面即時更新、名單鎖定', await A.locator('.im-sys:has-text("名單鎖定")').count() === 1);
+  ok('已報名後三列都是完成，指導老師那一列鎖定不能再改', await tagOf(A, 'size') === '完成' && await tagOf(A, 'advisor') === '完成' && await tagOf(A, 'registered') === '完成'
+    && await A.locator('#advisor-found').count() === 0);
   ok('已報名後，報名追蹤出現歡呼的松鼠', await pics(A, '.track .sticker') === 1 && await pics(B, '.track .sticker') === 1);
   await shot(A, '隊伍群組-已報名', false);
   await B.click('a:has-text("成員與邀請")'); await B.waitForSelector('text=隊伍成員');
@@ -375,6 +403,7 @@ async function api(method, path, token, body) {
   await A.waitForFunction(() => !document.querySelector('.toast'));
   await A.click('#sw-records'); await A.waitForFunction(() => document.querySelector('#sw-records').getAttribute('aria-checked') === 'true');     // 改回預設
   await A.click('.subtabs a:has-text("成長方向")'); await A.waitForSelector('.gap-item');
+  ok('成長方向寫出推薦比賽的排序依據', (await A.locator('#gap-order').innerText()).startsWith('排序依據：') && (await A.locator('#gap-order').innerText()).includes('報名截止日近的在前'));
   ok('成長方向列出想參加的比賽還缺哪些技能，不顯示分數', await A.locator('.gap-item').count() >= 2 && !/\d+\.\d/.test(await A.locator('main').innerText()));
   ok('兩格都填之前不能產生 Prompt', await A.locator('button:has-text("產生 Prompt")').isDisabled());
   await A.fill('#gp-goal', '畢業後做產品企劃'); await A.fill('#gp-q', '下學期該補什麼能力、適合參加哪種比賽？');
@@ -411,6 +440,7 @@ async function api(method, path, token, body) {
   const reply = A.locator('.ai-pop .card:has(.answer)').last();
   const answer = await reply.locator('.answer').innerText();
   ok('回覆分成五段', ['【我的技能】', '【推薦的比賽】', '【互補的隊友】', '【指導老師】', '【要你確認的動作】'].every(h => answer.includes(h)), answer.split('\n')[1].slice(0, 40));
+  ok('AI 助理的比賽卡片寫出排序依據', await reply.locator('.order-note').count() === 1 && (await reply.locator('.order-note').innerText()).startsWith('排序依據：'));
   ok('五張卡片：技能、比賽、隊友、老師、開隊草稿', await reply.locator('.acard').count() === 5 && (await reply.locator('.acard h4 .pill').allInnerTexts()).slice(0, 4).join('、') === '整理技能、找比賽、找隊友、找老師');
   const whole = await reply.innerText();
   ok('回覆與卡片沒有分數（小數）與系統內部用語', !JARGON.test(whole) && !DECIMAL.test(whole) && !/tokens|\bms\b|白名單|執行軌跡|輸出檢核/.test(whole) && await reply.locator('.fit').count() === 0,
@@ -505,8 +535,9 @@ async function api(method, path, token, body) {
   await A.click('.choices label:has-text("積極主動")'); await A.click('.stars button >> nth=4');
   await A.click('button:has-text("送出回饋")'); await A.waitForURL('**/#/teams/' + teamId);
   await A.goto(BASE + '/#/profile'); await A.waitForSelector('.cv-sheet .peer-tag');
-  ok('雙方都送出後，收到的標籤出現在履歷的合作互評', (await A.locator('.cv-sheet .peer-tag').allInnerTexts()).join('、') === '善於溝通 ×1、準時可靠 ×1、團隊合作 ×1'
-    && (await A.locator('.cv-section:has-text("參賽紀錄")').innerText()).includes('創業一號'));
+  // 前面示範隊伍的隊長給過三個標籤（熱心助人、善於溝通、準時可靠），這裡隊友再給三個，累計在一起
+  ok('雙方都送出後，收到的標籤累計在履歷的合作互評', (await A.locator('.cv-sheet .peer-tag').allInnerTexts()).join('、') === '善於溝通 ×2、準時可靠 ×2、熱心助人 ×1、團隊合作 ×1'
+    && (await A.locator('.cv-section:has-text("參賽紀錄")').innerText()).includes('創業一號'), (await A.locator('.cv-sheet .peer-tag').allInnerTexts()).join('、'));
 
   await browser.close();
   await api('POST', '/admin/reset', admin, {});

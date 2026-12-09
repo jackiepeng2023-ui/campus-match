@@ -9,15 +9,20 @@
           <div class="sub small">報名截止 {{ mdw(team.competitionDeadline) }}</div>
         </div>
       </div>
+      <!-- 每一列是系統判斷的狀態，用標籤寫出來（完成／待辦／不需要／未註明）；只有指導老師那一列隊長可以自己勾（待改進事項 題 4） -->
       <ul class="checks">
-        <li :class="sizeOk && confirmed ? 'ok' : 'todo'"><span class="mark">{{ sizeOk && confirmed ? '✓' : '' }}</span>
+        <li id="row-size" :class="rowSize.cls"><span class="mark">{{ rowSize.mark }}</span>
           <span>隊伍 {{ team.members.length }} 人，{{ sizeRule }}
-            <span class="sub small">{{ confirmed ? `（隊長 ${md(String(team.sizeConfirmedAt).slice(0, 10))} 對照官方公告確認）` : '（每隊人數還沒對照官方公告確認）' }}</span></span></li>
-        <li :class="team.competitionAdvisorRequired === false ? 'ok' : ''"><span class="mark">{{ team.competitionAdvisorRequired === false ? '✓' : '' }}</span>
-          <span>{{ team.competitionAdvisorRequired === true ? '這場需要指導老師，記得先找好' : team.competitionAdvisorRequired === false ? '這場不需要指導老師' : '指導老師：簡章沒有註明，請看官方公告' }}
-            <router-link v-if="team.competitionAdvisorRequired !== false && team.competitionId" :to="'/teachers?competition=' + team.competitionId" class="strong">去找老師</router-link></span></li>
-        <li :class="team.registeredAt ? 'ok' : 'todo'"><span class="mark">{{ team.registeredAt ? '✓' : '' }}</span>
-          <span>{{ team.registeredAt ? `官方報名已完成（隊長在 ${md(String(team.registeredAt).slice(0, 10))} 標記）` : '官方報名還沒完成' }}</span></li>
+            <span class="sub small">{{ confirmed ? `（隊長 ${md(String(team.sizeConfirmedAt).slice(0, 10))} 對照官方公告確認）` : '（每隊人數還沒對照官方公告確認）' }}</span></span>
+          <span class="tag state" :class="rowSize.tag">{{ rowSize.label }}</span></li>
+        <li id="row-advisor" :class="rowAdvisor.cls"><span class="mark">{{ rowAdvisor.mark }}</span>
+          <span>{{ rowAdvisor.text }}
+            <router-link v-if="!team.advisorFoundAt && team.competitionAdvisorRequired !== false && team.competitionId" :to="'/teachers?competition=' + team.competitionId" class="strong">去找老師</router-link>
+            <label v-if="canTickAdvisor" class="tick"><input id="advisor-found" type="checkbox" :checked="!!team.advisorFoundAt" :disabled="busy" @change="setAdvisor($event.target.checked)" />已找到指導老師</label></span>
+          <span class="tag state" :class="rowAdvisor.tag">{{ rowAdvisor.label }}</span></li>
+        <li id="row-registered" :class="rowReg.cls"><span class="mark">{{ rowReg.mark }}</span>
+          <span>{{ team.registeredAt ? `官方報名已完成（隊長在 ${md(String(team.registeredAt).slice(0, 10))} 標記）` : '官方報名還沒完成' }}</span>
+          <span class="tag state" :class="rowReg.tag">{{ rowReg.label }}</span></li>
       </ul>
       <div class="acts">
         <a v-if="team.competitionUrl" :href="team.competitionUrl" target="_blank" rel="noopener" class="btn sm white">到官方網站報名 <Ico name="out" :size="15" /></a>
@@ -49,7 +54,7 @@
 // 報名追蹤：隊伍頁與隊伍群組共用。報名本身在主辦單位網站完成，這裡只記錄隊長說「報好了」。
 // 手機上的隊伍群組先收成一行，留位置給訊息；隊伍頁（plain）一律展開。
 import { ref, computed } from 'vue'
-import { post, del } from '../api'
+import { post, put, del } from '../api'
 import { store, md, mdw, leftText, teamSizeText } from '../store'
 import Ico from './Ico.vue'
 import ConfirmButton from './ConfirmButton.vue'
@@ -71,6 +76,19 @@ const sizeRule = computed(() => {
   const text = teamSizeText(min.value, max.value), rule = '這場每隊' + (/^\d/.test(text) ? ' ' : '') + text
   return confirmed.value ? `${rule}，可以報名` : rule          // 還沒確認人數時不寫「可以報名」：要先對照官方公告
 })
+// 三列的狀態：完成（綠色實心圓加勾）、待辦、不需要、未註明。指導老師那一列由隊長自己勾「已找到」，標記報名後鎖定，沒勾也能報名
+const DONE = { cls: 'ok', mark: '✓', tag: 'green', label: '完成' }, TODO = { cls: 'todo', mark: '', tag: 'yellow', label: '待辦' }
+const rowSize = computed(() => sizeOk.value && confirmed.value ? DONE : TODO)
+const rowReg = computed(() => props.team.registeredAt ? DONE : TODO)
+const rowAdvisor = computed(() => {
+  const need = props.team.competitionAdvisorRequired
+  if (props.team.advisorFoundAt) return { ...DONE, text: `已找到指導老師（隊長 ${md(String(props.team.advisorFoundAt).slice(0, 10))} 勾選）` }
+  if (need === false) return { cls: 'na', mark: '–', tag: 'grey', label: '不需要', text: '這場不需要指導老師' }
+  if (need === true) return { ...TODO, text: '這場需要指導老師，記得先找好' }
+  return { cls: 'na', mark: '?', tag: 'grey', label: '未註明', text: '指導老師：簡章沒有註明，請看官方公告' }
+})
+const canTickAdvisor = computed(() => props.team.isOwner && canConfirm.value && props.team.competitionAdvisorRequired !== false)
+const setAdvisor = (found) => run(() => put(`/cases/${props.team.id}/advisor`, { found }), found ? '已勾選：找到指導老師' : '已取消勾選')
 function startSize() { sz.value = { min: min.value ?? null, max: max.value ?? null }; sizing.value = true }
 const confirmSize = async () => { await run(() => post(`/cases/${props.team.id}/size-confirm`, { sizeMin: sz.value.min, sizeMax: sz.value.max }), '每隊人數已確認'); sizing.value = false }
 async function run(fn, done) {
@@ -83,4 +101,9 @@ const unmark = () => run(() => del(`/cases/${props.team.id}/registration`), '已
 <style scoped>
 .size-form { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; margin-top: 12px; padding: 12px 14px; border: 2px solid var(--line-strong); border-radius: 14px; background: var(--paper); }
 .size-form input { width: 84px; min-height: 44px; }
+.checks li { align-items: center; }
+.checks .state { margin-left: 4px; flex: 0 0 auto; }
+.checks .na .mark { border-color: var(--line-strong); color: var(--muted); }
+.tick { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; margin-left: 8px; padding: 0 12px; border: 1.5px solid var(--ink); border-radius: 999px; background: #fff; font-weight: 700; cursor: pointer; }
+.tick input { width: 18px; height: 18px; min-height: 0; padding: 0; accent-color: var(--green); }
 </style>
