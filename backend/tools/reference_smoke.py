@@ -115,4 +115,14 @@ ok("3.1 管理員補技能並上架後，學生看得到，投稿人收到通知
 ai=call("GET","/admin/ai",None,admin,200)[1]; gs=call("GET","/me/growth-advice/status",None,TA,200)[1]
 ok("AI 總開關預設開著；沒有金鑰時成長建議只能自己複製去貼", ai["switchOn"] and not ai["hasKey"] and not ai["enabled"] and gs["available"] is False and gs["reason"]=="NO_KEY"
    and call("POST","/me/growth-prompt",{"goal":"成為工程師","question":"該補什麼"},TA)[0]==200)
+# ---- 3.1 第 4 批：比賽抓取在正式模式的預設值（全部關閉；沒有設定聯絡方式就不對外連線）----
+cr=call("GET","/admin/crawl",None,admin,200)[1]
+ok("比賽抓取預設全部關閉：總開關關、兩個內建來源都關、沒有自動抓取、沒有候選", cr["enabled"] is False and len(cr["sources"])==2 and all(s["builtin"] for s in cr["sources"])
+   and not any(s["enabled"] or s["autoFetch"] for s in cr["sources"]) and cr["newCandidates"]==0)
+s,r=call("GET","/admin/crawl",None,TA); ok("學生不能用比賽抓取", s==403, str(s))
+call("PUT","/admin/crawl/switch",{"on":True},admin,200)
+s,r=call("POST","/admin/crawl/paste",{"url":"https://contest.campus.test/smoke-page"},admin)
+ok("沒有設定聯絡方式（APP_CRAWL_CONTACT）：打開總開關也不會對外連線", cr["hasContact"] is False and s==409 and r["code"]=="NO_CONTACT", r["message"])
+call("PUT","/admin/crawl/switch",{"on":False},admin,200)
+ok("總開關關回去", call("GET","/admin/crawl",None,admin,200)[1]["enabled"] is False)
 print(f"\n正式模式冒煙測試通過（{N[0]} 項）")

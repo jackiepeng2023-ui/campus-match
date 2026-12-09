@@ -175,7 +175,8 @@ public class DbInit implements InitializingBean {
     private static final String[][] STAMPS = {
             {"users", "created_at"}, {"user_skills", "updated_at"}, {"skill_level_history", "changed_at"}, {"user_credentials", "created_at"},
             {"consents", "agreed_at"}, {"competitions", "created_at"}, {"cases", "created_at"}, {"engagements", "created_at"}, {"case_members", "joined_at"},
-            {"conversations", "created_at"}, {"conversations", "last_message_at"}, {"conversation_members", "joined_at"}, {"messages", "created_at"}};
+            {"conversations", "created_at"}, {"conversations", "last_message_at"}, {"conversation_members", "joined_at"}, {"messages", "created_at"},
+            {"crawl_sources", "created_at"}, {"crawl_sources", "updated_at"}};
 
     private static String read(String path) throws Exception {
         return new String(new ClassPathResource(path).getInputStream().readAllBytes(), StandardCharsets.UTF_8);

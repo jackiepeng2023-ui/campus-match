@@ -2,6 +2,10 @@
   <Modal :title="comp.id ? '編輯比賽' : '新增比賽'" wide @close="$emit('close')">
     <p v-if="pendingSubmission" id="cf-pending" class="small urgent" style="margin-top:0">學生投稿{{ comp.submittedBy ? '（' + comp.submittedBy + '）' : '' }}：請對照官方公告核對每一欄、補上需要的技能，再勾「上架」儲存；投稿的同學會收到通知。</p>
     <p v-else class="sub small" style="margin-top:0">每一欄以主辦單位的官方公告為準。只記比賽的公開資訊與官方連結，不記聯絡人的姓名、電話或 Email。</p>
+    <div v-if="hint || excerpt" id="cf-prefill" class="hintbar">
+      {{ hint }}
+      <details v-if="excerpt" style="margin-top:6px"><summary>這一頁讀到的文字（對照用，不會儲存；Email 與電話已經遮掉）</summary><pre id="cf-excerpt" class="prompt" style="max-height:220px;margin-top:6px">{{ excerpt }}</pre></details>
+    </div>
     <form id="cf-form" class="formgrid" @submit.prevent="save">
       <div class="field full"><label for="cf-name">比賽名稱（必填）</label><input id="cf-name" v-model="f.name" maxlength="160" required /></div>
       <div class="field"><label for="cf-short">簡稱</label><input id="cf-short" v-model="f.shortName" maxlength="60" placeholder="清單上顯示的名稱，可留空" /></div>
@@ -12,6 +16,8 @@
         <select id="cf-level" v-model="f.level"><option value="CAMPUS">校內</option><option value="NATIONAL">全國</option><option value="INTERNATIONAL">國際</option></select></div>
       <div class="field"><label for="cf-url">官方網站與報名網址</label><input id="cf-url" v-model="f.url" type="url" maxlength="500" placeholder="https://…" /></div>
       <div class="field"><label for="cf-source">資料來源網址（查證用）</label><input id="cf-source" v-model="f.sourceUrl" type="url" maxlength="500" placeholder="https://…" /></div>
+      <div class="field full"><label for="cf-attr">資料來源標示</label><input id="cf-attr" v-model="f.attribution" maxlength="200" placeholder="例：資料來源：教育部全球資訊網（政府資料開放授權條款－第 1 版）" />
+        <div class="hint">有填的話會顯示在比賽頁。從採開放授權的網站取得的資料要註明出處；自己從官方公告整理的可以留空。</div></div>
       <div class="field full"><label for="cf-desc">簡介</label><textarea id="cf-desc" v-model="f.description" maxlength="600" rows="3"></textarea></div>
       <div class="field"><label for="cf-deadline">報名截止日</label><input id="cf-deadline" v-model="f.applyDeadline" type="date" /></div>
       <div class="field"><label for="cf-event">比賽日</label><input id="cf-event" v-model="f.eventDate" type="date" /></div>
@@ -50,18 +56,19 @@ import { reactive, ref, computed } from 'vue'
 import { post, put } from '../api'
 import { store } from '../store'
 import Modal from './Modal.vue'
-const props = defineProps({ comp: { type: Object, required: true }, categories: { type: Array, default: () => [] }, tiers: { type: Array, default: () => ['初階', '中階', '進階'] } })
+const props = defineProps({ comp: { type: Object, required: true }, categories: { type: Array, default: () => [] }, tiers: { type: Array, default: () => ['初階', '中階', '進階'] },
+  hint: { type: String, default: '' }, excerpt: { type: String, default: '' } })       // 比賽抓取帶進來的：提醒要對照官方頁面、那一頁讀到的文字（D110）
 const emit = defineEmits(['close', 'saved'])
 const DEGREES = [{ key: 'BACHELOR', label: '學士' }, { key: 'MASTER', label: '碩士' }, { key: 'PHD', label: '博士' }]
 const c = props.comp
 const pendingSubmission = c.reviewStatus === 'PENDING'
 const f = reactive({
   name: c.name || '', shortName: c.shortName && c.shortName !== c.name ? c.shortName : '', organizer: c.organizer || '', category: c.category || '', level: c.level || 'NATIONAL',
-  url: c.url || '', sourceUrl: c.sourceUrl || '', description: c.description || '', applyDeadline: c.applyDeadline || '', eventDate: c.eventDate || '',
+  url: c.url || '', sourceUrl: c.sourceUrl || '', attribution: c.attribution || '', description: c.description || '', applyDeadline: c.applyDeadline || '', eventDate: c.eventDate || '',
   teamMin: c.teamMin ?? null, teamMax: c.teamMax ?? null, advisor: c.advisorRequired === true ? 'yes' : c.advisorRequired === false ? 'no' : '',
   degrees: c.eligibleDegrees ? [...c.eligibleDegrees] : ['BACHELOR', 'MASTER', 'PHD'], eligibilityNote: c.eligibilityNote || '', scheduleNote: c.scheduleNote || '', prize: c.prize || '',
   skills: (c.skills || []).map(s => ({ skillId: s.skillId, minLevel: s.minLevel, importance: s.importance })),
-  approved: c.id ? (pendingSubmission ? false : !!c.approved) : true,          // 等審核的投稿預設不上架，核對完自己打開
+  approved: c.id ? (pendingSubmission ? false : !!c.approved) : !c.draft,      // 等審核的投稿、從網頁帶進來的草稿預設不上架，核對完自己打開
 })
 const busy = ref(false)
 const groups = computed(() => { const g = {}; for (const s of store.meta?.skills || []) (g[s.category] ||= []).push(s); return g })
@@ -71,12 +78,12 @@ async function save() {
   if (!skills.some(s => s.importance === 'CORE')) return store.notify('至少要有一項核心技能', 'error')
   busy.value = true
   try {
-    const body = { name: f.name, shortName: f.shortName, organizer: f.organizer, category: f.category, level: f.level, url: f.url, sourceUrl: f.sourceUrl, description: f.description,
+    const body = { name: f.name, shortName: f.shortName, organizer: f.organizer, category: f.category, level: f.level, url: f.url, sourceUrl: f.sourceUrl, attribution: f.attribution, description: f.description,
       applyDeadline: f.applyDeadline || null, eventDate: f.eventDate || null, teamMin: num(f.teamMin), teamMax: num(f.teamMax),
       advisorRequired: f.advisor === 'yes' ? true : f.advisor === 'no' ? false : null, eligibleDegrees: f.degrees, eligibilityNote: f.eligibilityNote, scheduleNote: f.scheduleNote, prize: f.prize,
       approved: f.approved, skills }
     const r = c.id ? await put('/admin/competitions/' + c.id, body) : await post('/admin/competitions', body)
-    store.notify(c.id ? `已儲存：${r.shortName || r.name}${f.approved ? '（上架中）' : '（未上架）'}` : `已新增：${r.shortName || r.name}`, 'success')
+    store.notify(c.id ? `已儲存：${r.shortName || r.name}${f.approved ? '（上架中）' : '（未上架）'}` : `已新增：${r.shortName || r.name}${f.approved ? '' : '（草稿，還沒上架）'}`, 'success')
     emit('saved', r)
   } catch (e) { store.notify(e.message, 'error') } finally { busy.value = false }
 }

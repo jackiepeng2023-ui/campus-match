@@ -2,7 +2,7 @@
 
 ![Fomo鬆 橫幅：找到跨系夥伴，讓你的創意有人一起完成](web/src/assets/brand/banner-teammates-1024.webp)
 
-> **3.1 開發中（分支 `fomo-3.1`，2026-11-23；五頁介面 2026-12-07；示範日期與 AI 助理用語 2026-12-08；第 1 至 3 批（人數確認、每週時數、自動結束；報名追蹤的狀態標籤、等互評的示範隊伍；想參加的比賽、學生投稿比賽、AI 總開關、成長建議請 AI 回答）2026-12-10，在分支 `ui-five-tabs`）**
+> **3.1 開發中（分支 `fomo-3.1`，2026-11-23；五頁介面 2026-12-07；示範日期與 AI 助理用語 2026-12-08；第 1 至 4 批（人數確認、每週時數、自動結束；報名追蹤的狀態標籤、等互評的示範隊伍；想參加的比賽、學生投稿比賽、AI 總開關、成長建議請 AI 回答；比賽來源與比賽抓取）2026-12-10，在分支 `ui-five-tabs`）**
 >
 > 3.1 只做比賽，主線七步：選比賽 → 開隊 → 推薦／找隊 → 申請／邀請 → 洽談 → 成隊 → 報名追蹤，並加上即時通訊與新的介面（Fomo鬆）。
 > 網頁的主選單是五格：找比賽、找隊友（找隊伍、找同學）、找老師、訊息、個人頁；另有通知中心、個人管理中心與 AI 助理浮動視窗。
@@ -19,8 +19,9 @@
 > | [`docs/3.1/實作紀錄-第1批.md`](docs/3.1/實作紀錄-第1批.md) | 第 1 批：每隊人數確認、調整招募、每週時數累計、自動結束、多邀上限：規則、API、測試結果、還沒做的 |
 > | [`docs/3.1/實作紀錄-第2批.md`](docs/3.1/實作紀錄-第2批.md) | 第 2 批：報名追蹤的狀態標籤與指導老師勾選、等互評的示範隊伍與 Demo 步驟、推薦比賽的排序依據 |
 > | [`docs/3.1/實作紀錄-第3批.md`](docs/3.1/實作紀錄-第3批.md) | 第 3 批：想參加的比賽、管理員的比賽表單與學生投稿、AI 功能總開關、成長建議的「請 AI 回答」與每一次送出前的確認：規則、API、測試結果、我自己決定的事、還沒做的 |
+> | [`docs/3.1/實作紀錄-第4批.md`](docs/3.1/實作紀錄-第4批.md) | 第 4 批：比賽來源（三層按鈕、授權依據與兩顆按鈕、候選清單、轉成草稿、貼網址）、抓取時守的規矩、測試結果、怎麼試、我自己決定的事、還沒做的 |
 > | [`docs/3.1/接入AI-API.md`](docs/3.1/接入AI-API.md) | 接上 Claude API 的步驟：建立金鑰、環境變數、總開關、三個功能各送什麼資料、用量與費用、沒有金鑰怎麼測、上線前要確認的事 |
-> | [`docs/3.1/screenshots/`](docs/3.1/screenshots) | 目前的畫面（52 張；`AI` 開頭的 5 張是接本機測試替身拍的成長建議與總開關） |
+> | [`docs/3.1/screenshots/`](docs/3.1/screenshots) | 目前的畫面（62 張；`AI` 開頭的 5 張是接本機測試替身拍的成長建議與總開關，`C` 開頭的 10 張是接本機假來源站拍的比賽來源） |
 >
 > 已完成：M0（遷移工具、啟動檢查）、M1（只做比賽、開隊、隊伍牆）、M3（即時通訊）、M4 核心（提前成隊、退出與請離、報名追蹤）、新的網頁；
 > 五頁介面（找老師的完整排序、找同學與開放被邀請、個人履歷與合作偏好、標籤式互評、通知中心、個人管理中心）。
@@ -29,8 +30,9 @@
 > 和 2.0 不同、啟動前要知道的事：
 > 1. 專題、短期支援、研究協作已停用；成長儀表板與知識圖譜的畫面已移除（AI 成長建議 Prompt 搬到個人頁）。
 > 2. 正式模式（`APP_SEED_MODE=reference`）必須設 `APP_JWT_SECRET`、`APP_DEMO_CLOCK=false`、`APP_RESET_ON_START=false`，否則拒絕啟動。
-> 3. 測試改成 `backend/tools/fomo_e2e.py`（主線，277 項）、`web/tools/fomo_ui.cjs`（網頁，163 項）、`backend/tools/notify_e2e.py`（通知開關與 Email，58 項，要先啟動收信替身 `mail_sink.py`）
->    與 `web/tools/advice_ui.cjs`（成長建議的確認視窗與 AI 總開關，27 項，要先啟動 Claude API 的測試替身 `mock_anthropic.py`）；2.0 的 `demo_e2e.py`、`ui_smoke.cjs` 已移除。
+> 3. 測試改成 `backend/tools/fomo_e2e.py`（主線，277 項）、`web/tools/fomo_ui.cjs`（網頁，164 項）、`backend/tools/notify_e2e.py`（通知開關與 Email，58 項，要先啟動收信替身 `mail_sink.py`）
+>    與 `web/tools/advice_ui.cjs`（成長建議的確認視窗與 AI 總開關，27 項，要先啟動 Claude API 的測試替身 `mock_anthropic.py`）；
+>    比賽抓取是 `backend/tools/crawl_e2e.py`（124 項）與 `web/tools/crawl_ui.cjs`（38 項），要先啟動假來源站 `mock_sources.py`；2.0 的 `demo_e2e.py`、`ui_smoke.cjs` 已移除。
 > 4. 示範模式的系統日期從基準日起算（`APP_DEMO_TODAY`，預設 `2026-12-08`），不一定是真實的今天：示範隊伍掛在真實的比賽上，這樣資料與測試才不會隨真實日期過期。
 >    登入頁會寫出系統日期。`APP_DEMO_TODAY=real` 改用真實日期；正式模式不看這個設定。
 > 5. 網頁開發時 WebSocket 也走代理；後端不在 8080 時用 `VITE_PROXY_TARGET` 指定。
@@ -60,6 +62,16 @@
 >    - AI 成長建議有兩種方式：原本的「自己複製去貼」照舊；新增「請 AI 回答」，平台只送階級版（沒有姓名、學號、Email、分數與成績），
 >      每一次送出前都跳出確認視窗列出要送的全文，按「同意並送出」才送；平台不保存內容與回答。沒有金鑰時只有原本的方式。真實的 Claude 模型還沒有驗證過。
 >    - 選填的 AI 同意多一句成長建議的告知，條款版本記為 v2.1（`GET /meta` 的 `termsVersion`）。
+> 12. 2026-12-10 第 4 批（《實作紀錄：第 4 批》）：
+>    - 管理頁多了「比賽來源」：系統到公開網頁找比賽公告。三層按鈕（總開關、各來源的開關、立即抓取）都預設關閉。
+>      抓到的只先存標題、連結、公告日（候選清單）；按「轉成草稿」才讀那一頁；草稿核准之後才出現在「找比賽」。「貼網址」只讀貼的那一頁。
+>    - 內建兩個來源，都預設關閉：教育部全球資訊網即時新聞（RSS）、逢甲大學校園活動列表（要先問學校、填了授權依據才能啟用）。
+>      其他學校與彙整平台可以「新增來源」，啟用要填授權依據；彙整平台沒取得對方同意前只能貼網址。
+>      「確認已取得平台同意」按過才能啟用，啟用後才能「開啟自動抓取」（每 24 小時一次，只進候選清單）。
+>    - 沒有設定 `APP_CRAWL_CONTACT`（寫進 User-Agent 的聯絡方式）時，系統不會對外讀取任何網站；預設的示範環境就是這樣（§11.2）。
+>    - 抓取時遵守對方的 robots.txt、放慢速度、被拒絕就停、不登入、不連內部位址；公告上的 Email、電話與聯絡人姓名遮掉，不存頁面全文。
+>    - 比賽多一欄「資料來源標示」，有填就顯示在比賽頁（`attribution`）。
+>    - 開發環境連不到外面的網站：這一批的測試都接本機的假來源站，教育部與逢甲的真實網站還沒有實測。
 >
 > **以下是 2.0 的說明**，提到案件類型、成長儀表板、`demo_e2e.py`、`ui_smoke.cjs` 的段落還沒改寫（排在 M7）。
 
@@ -508,6 +520,7 @@ Base URL `/api/v1`；除註冊、登入、`/meta`、`/health` 外皆需 `Authori
 | 結案與互評 | `POST /cases/{id}/close-requests`、`POST /close-requests/{id}/votes`、`GET /cases/{id}/reviews/pending`、`POST /cases/{id}/reviews`、`GET /me/reviews` |
 | 成長 | `GET /me/growth`、`GET /me/growth/graph`、`GET /me/growth/obsidian`、`POST /me/growth-prompt`；3.1 第 3 批：`GET /me/growth-advice/status`、`POST /me/growth-advice/preview`、`POST /me/growth-advice`（請 AI 回答：先預覽、同意才送） |
 | 想參加的比賽、投稿比賽（3.1 第 3 批） | `GET /me/wanted-competitions`、`PUT`／`DELETE /me/wanted-competitions/{competitionId}`；`GET`／`POST /me/competition-submissions`、`DELETE /me/competition-submissions/{id}`；管理員 `PUT /admin/competitions/{id}/reject`；AI 功能總開關 `GET`／`PUT /admin/ai` |
+| 比賽來源（3.1 第 4 批，ADMIN） | `GET /admin/crawl`、`PUT /admin/crawl/switch`；來源 `POST /admin/crawl/sources`、`PUT`／`DELETE /admin/crawl/sources/{id}`、`POST …/{id}/consent`、`PUT …/{id}/enabled`、`PUT …/{id}/auto`、`POST …/{id}/fetch`；候選 `GET /admin/crawl/candidates`、`POST /admin/crawl/candidates/{id}/draft`、`PUT /admin/crawl/candidates/{id}`；貼網址 `POST /admin/crawl/paste` |
 | 通知 | `GET /me/notifications`、`POST /me/notifications/read-all`、`POST /me/device-tokens`；通知開關是 `PUT /me/profile` 的 `notifyTeam`、`notifyMessage`；寄信狀態 `GET /admin/mail`（ADMIN，只有封數） |
 | 分析（ADMIN） | `GET /analytics/overview`、`/skill-gap`、`/funnel`、`/network`、`/recommendation-quality` |
 | 管理（ADMIN） | 參數與等級門檻 `GET/PUT /admin/params`；證據驗證 `GET /admin/evidence`、`PUT /admin/evidence/{credential\|award}/{id}`；證照對照表 `POST/DELETE /admin/certificates`；競賽 `GET/POST /admin/competitions`、`PUT/DELETE /admin/competitions/{id}`、`PUT …/approval`；教師 `POST /admin/teachers`、`PUT /admin/teachers/{id}`、`PUT …/active`（下架／恢復）、`PUT …/skills/{skillId}`、`GET /admin/teacher-skills/pending`；AI 擷取 `GET /admin/extract/status`、`POST /admin/extract/course-skills`、`POST /admin/extract/competition`；**AI 助理指標** `GET /admin/assistant/metrics`；科目對照、系所、時鐘、重置、稽核紀錄 |
@@ -560,6 +573,11 @@ Claude Sonnet 5.5 在 API 上的思考強度預設是 high；AI 助理做的是�
 | `APP_MAIL_STARTTLS`／`APP_MAIL_SSL` | `true`／`false` | 587 埠用 STARTTLS（對方不支援就不寄，不會退回明文）；465 埠把 `APP_MAIL_SSL` 設成 `true` |
 | `APP_MAIL_MESSAGE_GAP` | `30` | 新訊息提醒信的間隔（分鐘）：同一個人的同一個對話，這段時間內只寄一封；`0` = 每則都寄 |
 | `APP_BASE_URL` | 空 | 網站的網址（例如 `https://fomo.example.edu`），通知信裡的連結用；留空時信裡只寫要到哪一頁看 |
+| `APP_CRAWL_CONTACT` | 空 | 比賽抓取寫進 User-Agent 的聯絡方式（承辦單位的 Email 或網址）。**留空時系統不會對外讀取任何網站**，管理頁的總開關也打不開 |
+| `APP_CRAWL_USER_AGENT` | `CampusMatchBot/3.1 (student project; competition list)` | 比賽抓取對外自稱的名稱；robots.txt 裡指名 `CampusMatchBot` 的規則會優先套用 |
+| `APP_CRAWL_GAP_MS`／`APP_CRAWL_GOV_GAP_MS` | `1000`／`3000` | 同一個網站兩次請求至少間隔幾毫秒；後者用在 `gov.tw`、`edu.tw` |
+| `APP_CRAWL_TIMEOUT`／`APP_CRAWL_MAX_BYTES` | `15`／`1048576` | 每次請求的逾時秒數；單一頁面最多讀幾個位元組 |
+| `APP_CRAWL_ALLOW_HOSTS` | 空 | 只給測試用：允許連到的內部位址（`host:port`，逗號分隔），例如本機的假來源站。**正式環境一定要留空** |
 
 設定只讀 `APP_ANTHROPIC_*` 這組名稱：主機上其他用途的 `ANTHROPIC_*` 變數不會被當成本系統的設定。啟動時 log 會印出實際使用的端點與模型（不印金鑰）。
 
@@ -610,10 +628,13 @@ npm run build && rm -rf ../backend/src/main/resources/static && cp -r dist ../ba
 | AI 助理端到端 | 先啟動測試替身：`python3 backend/tools/mock_anthropic.py 8089`，後端以 `APP_ANTHROPIC_BASE_URL=http://localhost:8089 APP_ANTHROPIC_API_KEY=test-key` 啟動 → `python3 backend/tools/napai_e2e.py` | 79 項：多步驟任務、平行工具、跨回合脈絡、依錯誤修正、步數上限、拒答、429 重試、5xx 降級、輸出檢核、去識別化（檢查實際送出的請求）、同意與撤回、每日上限、人工確認、軌跡、指標、三個 Agent 單獨使用、競賽與教師管理、教師下架、刪除對話、刪除帳號 |
 | 正式模式 | `python3 backend/tools/reference_smoke.py`（啟動方式見檔頭） | 20 項：無示範資料、註冊與同意、科目表、能力盤點、證據驗證、三個 Agent、規則模式助理、時鐘與重置被擋 |
 | 成長建議的確認視窗與 AI 總開關（3.1） | 先啟動測試替身並讓後端接上它（同「AI 助理端到端」）→ `node web/tools/advice_ui.cjs http://localhost:8080 http://localhost:8089` | 27 項：送出前的確認視窗列出全文、取消與 Esc 不送、同意後送出的內容和視窗一字不差、每一次都要確認、模型失敗時退回複製、手機寬度、沒有同意的同學、管理頁的總開關 |
+| 比賽抓取（3.1） | 先啟動假來源站與測試替身：`python3 backend/tools/mock_sources.py 8090 8091 8092 8093`、`python3 backend/tools/mock_anthropic.py 8089`，後端以 `APP_CRAWL_CONTACT=crawl-test@campus.test APP_CRAWL_ALLOW_HOSTS=localhost:8090,localhost:8091,localhost:8092,localhost:8093 APP_CRAWL_GAP_MS=300 APP_CRAWL_TIMEOUT=3 APP_CRAWL_MAX_BYTES=262144` 加上「AI 助理端到端」的兩個變數啟動 → `python3 backend/tools/crawl_e2e.py http://localhost:8080`、`node web/tools/crawl_ui.cjs http://localhost:8080` | API 124 項、畫面 38 項：三層按鈕、授權依據與兩顆按鈕、候選清單、轉成草稿、AI 關閉時的人工表單、貼網址；robots.txt、表明身分、間隔、被拒絕就停、內部位址、大小與格式、轉址、連續失敗自動停用、自動抓取。全部連本機的假來源站，不連真實網站 |
 | 通知開關與 Email（3.1） | 先啟動收信替身：`python3 backend/tools/mail_sink.py 8025 8026`，後端以 `APP_MAIL_HOST=localhost APP_MAIL_PORT=8025 APP_MAIL_STARTTLS=false APP_BASE_URL=http://localhost:8080` 啟動 → `python3 backend/tools/notify_e2e.py` | 58 項：兩個開關、有人加入與退出的通知、信的內容與連結、新訊息的提醒（不在線上才寄、不放內容、30 分鐘一封）、寄信主機故障時操作照常。收信替身只在本機收信，不會轉寄 |
 | 網頁 | `node web/tools/ui_smoke.cjs`（需 Playwright） | 14 個畫面：無 console／頁面／API 錯誤；畫面文字不含 undefined、NaN、寫壞的日期；截圖輸出到 `docs/screenshots/` |
 | iOS 契約 | `ios/Checks/contract.sh` | 21 項：App 的 `APIClient`＋`Models` 對實際後端（見 `ios/README.md`） |
 | iOS 型別 | `ios/Checks/typecheck.sh` | 17 個檔案，對介面樁 |
+
+`mock_sources.py` 是假的比賽來源站（仿教育部 RSS 的格式與學校單位網站的活動列表，另有被拒絕、太大、太慢、轉址到內部位址等頁面）。用它驗證的是「系統照規則讀」，**不是真實網站讀不讀得到**。
 
 `mock_anthropic.py` 是**測試替身**：它檢查請求是否符合 API 規定（標頭、必要欄位、不得出現的參數、訊息順序），並依劇本回覆工具呼叫。用它驗證的是通訊流程與治理機制，**不是模型的規劃品質**。
 
@@ -683,6 +704,7 @@ backend/
     agent/      三個媒合 Agent：CompetitionAgent、StudentAgent、TeacherAgent、CatalogService（競賽與教師資料）、AgentController
     profile/    能力盤點模組：SkillProfileService（證據 → Skill Profile、等級門檻、驗證、歷史）
     llm/        ClaudeClient（Messages API）、SyllabusClient（公開課綱）、ExtractService（課綱 → 技能、簡章 → 草稿）
+    crawl/      比賽來源（3.1）：SafeFetcher（對外連線的唯一出口：位址檢查、robots.txt、限速、大小與逾時）、Robots、FeedParser、HtmlTool、CrawlService、CrawlController
     user/ cases/ ranking/ review/ growth/ admin/ notify/   帳號與檔案、案件與狀態機、排序引擎、結案與互評、成長與分析、管理與排程、通知
     common/ config/   Db 封裝、例外處理、JWT、DbInit（啟動模式）、DemoClock
   src/main/resources/
@@ -695,6 +717,7 @@ backend/
   tools/
     demo_e2e.py、napai_e2e.py、reference_smoke.py     端到端測試
     mock_anthropic.py                                  Claude API 測試替身
+    mock_sources.py、crawl_e2e.py                      比賽來源的假來源站與端到端測試（3.1）
     agent_eval.py、eval/cases.json、eval/out/          AI 助理評測與結果
     export_validation.py                               場域驗證紀錄匯出（指標、回饋、操作軌跡）
     generate_seed.py、history.py                       Demo 種子（固定亂數種子）
@@ -722,6 +745,7 @@ docs/
 | AI 助理（LLM 模式，使用者已同意） | 使用者輸入的訊息（已知姓名換成代號）；本人的學制、年級、學院與系所、每週可投入時數、各技能的分類、**階級**、可信狀態與佐證類型；比賽資料；其他學生以**代號**表示，附學院與系所、補位技能的階級、互補的理由、每週可投入時數；教師的姓名、系所與公開專長（2026-12-08 起的現況） | 姓名、學號、Email；原始成績、技能分數；排序分數與分項（評價、相符度、回應率、可信度係數）；其他學生的學制與年級；隊友評語 |
 | 課綱 → 技能 | 科目名稱、公開課綱節錄 | 任何學生資料 |
 | 簡章 → 草稿 | 管理員貼上的簡章文字 | 任何學生資料 |
+| 比賽來源的「轉成草稿」與「貼網址」（3.1，2026-12-10；管理員按下去才送，AI 功能總開關開著才送） | 那一頁網頁的文字，最多 8,000 字，先去掉選單與腳本，遮掉 Email、電話與「聯絡人：某某」的姓名 | 任何學生資料；候選清單的其他項目 |
 | 成長建議的「請 AI 回答」（3.1，2026-12-10；本人同意 AI 用途，而且每一次送出前在確認視窗按「同意並送出」） | 本人勾選的段落：學制年級、學院與系所；各技能的**階級**與可信狀態；得獎的層級與名次；參賽次數；本人寫的成長目標與問題（本人與隊友的姓名先換成代號，Email、手機、學號樣式的字串先遮掉） | 姓名、學號、Email、技能分數、修課成績、得獎的比賽名稱與日期、隊伍名稱、隊友的姓名與評語、聊天內容 |
 | 成長建議的「自己複製去貼」 | **不送**（使用者自己貼到自己選的服務） | — |
 | 規則模式、未同意、沒有金鑰、管理員關掉 AI 功能總開關（3.1，2026-12-10） | **不送** | — |
@@ -773,6 +797,8 @@ docs/
 | 12 | 課綱擷取依賴逢甲課程檢索系統的公開頁面 | 對方改版或限制存取時失效 | 失效時退回科目名稱對照；可用 `APP_SYLLABUS_FETCH=false` 關閉 |
 | 13 | 註冊的信箱沒有驗證（3.1） | 填錯或填了別人的信箱，通知信會寄到別人那裡 | 上線前做信箱驗證或改用學校的單一登入；在那之前只在展示環境開 Email 通知 |
 | 14 | Email 通知只對本機的收信替身測過（3.1） | 真的寄信主機（STARTTLS、登入、寄件人限制、退信）沒有實跑 | 上線前用學校或實際要用的寄信服務寄一輪；寄信失敗不重寄，管理頁看得到失敗封數 |
+| 15 | 比賽抓取只對本機的假來源站測過（3.1） | 教育部 RSS 與逢甲列表頁在真實網站上讀不讀得到、對方的 robots.txt 准不准，都還不知道；用程式動態載入的列表與 PDF 附件讀不到 | 設定 `APP_CRAWL_CONTACT` 後在管理頁實際按一次；失敗時來源會用紅字寫原因。步驟在 [`docs/3.1/實作紀錄-第4批.md`](docs/3.1/實作紀錄-第4批.md) 第 9.2 節 |
+| 16 | 比賽來源的授權依據是管理員自己填的（3.1） | 系統無法驗證對方是否真的同意、使用條款是否允許；系統只能照 robots.txt | 逢甲的列表先問學校；彙整平台先取得對方同意；上線前請學校或法務確認 |
 
 ---
 
@@ -787,6 +813,10 @@ docs/
 | 回覆被標示「無法對應工具結果」 | 模型寫了工具結果沒有的分數或日期 | 以卡片上的數字為準；可按倒讚回饋，評測報告會統計 |
 | 「今天的 AI 助理訊息已達上限」 | 每人每日 60 則 | 管理後台調 `assistant_daily_limit`；或直接用競賽、找隊友頁面 |
 | 個人頁的 AI 成長建議沒有「請 AI 回答」按鈕 | 沒有設定金鑰、管理員關掉 AI 功能總開關，或本人沒有開啟「AI 助理使用外部語言模型」（畫面會寫是哪一種） | 見 [`docs/3.1/接入AI-API.md`](docs/3.1/接入AI-API.md)；沒有接上時用「自己複製去貼」 |
+| 管理頁的「比賽來源」寫「還不能使用」，總開關按不動 | 伺服器沒有設定 `APP_CRAWL_CONTACT` | 設定寫進 User-Agent 的聯絡方式（Email 或網址）後重新啟動（§11.2） |
+| 來源的開關按不動 | 還沒填授權依據與說明；依據是「已取得對方同意」的來源還沒按「確認已取得平台同意」 | 按「編輯」補上，原因會寫在來源下面 |
+| 「立即抓取」之後來源變成已關閉，出現紅字 | 對方拒絕讀取（401、403、429）、robots.txt 排除，或連續失敗 3 次 | 看紅字的原因；確定可以讀再重新啟用。被 robots.txt 排除的來源不要重開 |
+| 「立即抓取」成功但是 0 筆 | 標題沒有符合關鍵字，或列表是用程式動態載入的 | 調整關鍵字或「連結要含的文字」；動態載入的列表改用「貼網址」 |
 | 管理員按「核准」出現「這筆比賽還沒有需要的技能」 | 學生投稿的比賽沒有技能資料 | 按「編輯」補上至少一項核心技能，打開「上架」再儲存 |
 | 確認動作後顯示「執行失敗」 | 例如受邀者已沒有時間、每人開放案件數已達上限 | 卡片會顯示原因；案件若已建立會留在草稿，可到案件頁修改 |
 | 競賽顯示「報名已截止」但官方延期了 | 資料是整理當日的狀態 | 管理後台「競賽資料庫」更新截止日 |
@@ -824,6 +854,7 @@ docs/
 
 | 版本 | 日期 | 內容 |
 |---|---|---|
+| 3.1 第 4 批 | 2026-12-10 | 比賽來源：三層按鈕（總開關、各來源的開關、立即抓取）、候選清單、轉成草稿、貼網址；內建教育部 RSS 與逢甲校園活動兩個來源（預設關閉）；新增來源要填授權依據，彙整平台要先取得對方同意，「確認已取得平台同意」與「開啟自動抓取」兩顆按鈕；遵守 robots.txt、限速、不連內部位址；比賽多一欄資料來源標示。資料庫遷移 `V3_7_0`。細節見 [`docs/3.1/實作紀錄-第4批.md`](docs/3.1/實作紀錄-第4批.md) |
 | 3.1 第 3 批 | 2026-12-10 | 想參加的比賽（自己選、成長方向先列）；管理員的比賽表單；學生投稿比賽，核准後才上架、才能開隊；AI 功能總開關；AI 成長建議多一種「請 AI 回答」（只送階級版，每一次送出前本人確認，不保存內容與回答）；條款版本 v2.1；新增〈接入 AI API〉文件與 `web/tools/advice_ui.cjs`。資料庫遷移 `V3_6_0`。細節見 [`docs/3.1/實作紀錄-第3批.md`](docs/3.1/實作紀錄-第3批.md) |
 | 3.1 第 2 批 | 2026-12-10 | 報名追蹤的狀態標籤與指導老師勾選；等互評的示範隊伍；推薦比賽的排序依據寫在畫面。資料庫遷移 `V3_5_0`。細節見 [`docs/3.1/實作紀錄-第2批.md`](docs/3.1/實作紀錄-第2批.md) |
 | 3.1 第 1 批 | 2026-12-10 | 每隊人數以官方公告為準並由隊長確認；報名前可調整缺額與每週時數；每週時數累計上限；同場最先同意的隊伍成立；一隊可以多邀；五種自動結束各用符合事實的文字，只有回覆逾時計入回應率；AI 輸出上限調大。資料庫遷移 `V3_4_0`。細節見 [`docs/3.1/實作紀錄-第1批.md`](docs/3.1/實作紀錄-第1批.md) |

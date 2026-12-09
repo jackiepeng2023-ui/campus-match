@@ -574,6 +574,11 @@ async function api(method, path, token, body) {
   await M.click('#ai-switch'); await M.waitForFunction(() => document.querySelector('#ai-switch').getAttribute('aria-checked') === 'true');
   await M.waitForSelector('.toast:has-text("AI 功能已開啟")');
   ok('總開關可以關掉再打開，不用重新啟動', await M.getAttribute('#ai-switch', 'aria-checked') === 'true');
+  // 比賽來源（這個環境沒有設定對外抓取的聯絡方式；完整的操作在 crawl_ui.cjs，接本機的假來源站）
+  ok('比賽來源：預設全部關閉；沒有設定聯絡方式時寫明不會對外連線，總開關、立即抓取、貼網址都不能按', (await M.locator('#crawl-switch-row').innerText()).includes('還不能使用')
+    && (await M.locator('#crawl-note').innerText()).includes('APP_CRAWL_CONTACT') && await M.locator('#crawl-switch').isDisabled() && await M.getAttribute('#crawl-switch', 'aria-checked') === 'false'
+    && await M.locator('#crawl-panel .src').count() === 2 && await M.locator('#crawl-panel .crawl-fetch:not([disabled])').count() === 0 && await M.locator('#crawl-paste').isDisabled()
+    && (await M.locator('#crawl-panel .src .state').allInnerTexts()).every(t => t === '已關閉') && (await M.locator('#cand-empty').innerText()).includes('目前沒有待處理的候選'));
   await shot(M, '管理頁-競賽資料庫與AI總開關', false);
 
   console.log('\n=== 手機版');

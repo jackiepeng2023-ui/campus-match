@@ -71,7 +71,7 @@ public class CatalogService {
     public record Comp(int id, String name, String shortName, String organizer, String category, String level, String url, String description,
                        Set<String> degrees, String eligibilityNote, Integer teamMin, Integer teamMax, Boolean advisorRequired,
                        LocalDate deadline, LocalDate eventDate, String scheduleNote, String prize, String source, String sourceUrl, LocalDate checkedAt,
-                       boolean approved, List<Need> needs) {
+                       boolean approved, List<Need> needs, String attribution) {
         public String display() { return shortName == null || shortName.isBlank() ? name : shortName; }
         public Integer daysLeft(LocalDate today) { return deadline == null ? null : (int) ChronoUnit.DAYS.between(today, deadline); }
         public boolean team() { return teamMax == null || teamMax > 1; }
@@ -79,14 +79,14 @@ public class CatalogService {
 
     private static final String COMP_SQL = """
             SELECT id, name, short_name, organizer, category, level, url, description, eligible_degrees, eligibility_note, team_min, team_max, advisor_required,
-                   apply_deadline, event_date, schedule_note, prize, source, source_url, checked_at, approved FROM competitions""";
+                   apply_deadline, event_date, schedule_note, prize, source, source_url, checked_at, approved, attribution FROM competitions""";
 
     private Comp comp(Map<String, Object> r, List<Need> needs) {
         return new Comp(Db.i(r.get("id")), (String) r.get("name"), (String) r.get("short_name"), (String) r.get("organizer"), (String) r.get("category"), (String) r.get("level"),
                 (String) r.get("url"), (String) r.get("description"), new LinkedHashSet<>(Arrays.asList(String.valueOf(r.get("eligible_degrees")).split(","))),
                 (String) r.get("eligibility_note"), intOrNull(r.get("team_min")), intOrNull(r.get("team_max")), (Boolean) r.get("advisor_required"),
                 date(r.get("apply_deadline")), date(r.get("event_date")), (String) r.get("schedule_note"), (String) r.get("prize"), (String) r.get("source"),
-                (String) r.get("source_url"), date(r.get("checked_at")), Boolean.TRUE.equals(r.get("approved")), needs);
+                (String) r.get("source_url"), date(r.get("checked_at")), Boolean.TRUE.equals(r.get("approved")), needs, (String) r.get("attribution"));
     }
 
     /** 全部競賽（一次把需求技能帶齊，避免逐筆查詢） */
@@ -122,6 +122,7 @@ public class CatalogService {
         Integer left = c.daysLeft(today);
         m.put("daysLeft", left); m.put("status", left == null ? "UNKNOWN" : left < 0 ? "CLOSED" : "OPEN");
         m.put("source", c.source()); m.put("sourceUrl", c.sourceUrl()); m.put("checkedAt", c.checkedAt()); m.put("approved", c.approved());
+        m.put("attribution", c.attribution());                                  // 資料來源標示（開放授權的來源要註明出處）
         m.put("skills", c.needs().stream().map(n -> { Map<String, Object> x = new LinkedHashMap<>();
             x.put("skillId", n.skillId()); x.put("name", n.name()); x.put("minLevel", n.minTier()); x.put("tier", AgentModels.tier(n.minTier())); x.put("importance", n.importance()); return x; }).toList());
         return m;
@@ -130,7 +131,8 @@ public class CatalogService {
     public record SkillReq(Integer skillId, Integer minLevel, String importance, Double confidence) {}
     public record CompIn(String name, String shortName, String organizer, String category, String level, String url, String description,
                          List<String> eligibleDegrees, String eligibilityNote, Integer teamMin, Integer teamMax, Boolean advisorRequired,
-                         String applyDeadline, String eventDate, String scheduleNote, String prize, String sourceUrl, Boolean approved, List<SkillReq> skills) {}
+                         String applyDeadline, String eventDate, String scheduleNote, String prize, String sourceUrl, Boolean approved, List<SkillReq> skills,
+                         String attribution) {}
 
     @Transactional
     public Map<String, Object> saveCompetition(Integer id, CompIn in, String source) {
@@ -144,21 +146,21 @@ public class CatalogService {
         var p = Db.params("n", in.name().trim(), "sn", blank(in.shortName()), "o", blank(in.organizer()), "c", in.category() == null || in.category().isBlank() ? "跨域" : in.category().trim(),
                 "l", level, "u", blank(in.url()), "d", cut(in.description(), 600), "deg", String.join(",", deg), "en", cut(in.eligibilityNote(), 300),
                 "tmin", in.teamMin(), "tmax", in.teamMax(), "adv", in.advisorRequired(), "dl", parse(in.applyDeadline()), "ev", parse(in.eventDate()),
-                "sch", cut(in.scheduleNote(), 200), "pr", cut2(in.prize(), 300), "su", blank(in.sourceUrl()), "ap", in.approved() == null || in.approved(), "today", today());
+                "sch", cut(in.scheduleNote(), 200), "pr", cut2(in.prize(), 300), "su", blank(in.sourceUrl()), "ap", in.approved() == null || in.approved(), "att", cut2(in.attribution(), 200), "today", today());
         int cid;
         if (id == null) {
             if (db.count("SELECT count(*) FROM competitions WHERE name = :n", "n", in.name().trim()) > 0) throw ApiException.conflict("DUPLICATE", "已有同名競賽");
             p.addValue("src", source);
             cid = db.jdbc.queryForObject("""
                     INSERT INTO competitions (name, short_name, organizer, category, level, url, description, eligible_degrees, eligibility_note, team_min, team_max,
-                        advisor_required, apply_deadline, event_date, schedule_note, prize, source, source_url, checked_at, approved)
-                    VALUES (:n, :sn, :o, :c, :l, :u, :d, :deg, :en, :tmin, :tmax, :adv, :dl, :ev, :sch, :pr, :src, :su, :today, :ap) RETURNING id""", p, Integer.class);
+                        advisor_required, apply_deadline, event_date, schedule_note, prize, source, source_url, checked_at, approved, attribution)
+                    VALUES (:n, :sn, :o, :c, :l, :u, :d, :deg, :en, :tmin, :tmax, :adv, :dl, :ev, :sch, :pr, :src, :su, :today, :ap, :att) RETURNING id""", p, Integer.class);
         } else {
             cid = id; p.addValue("id", id);
             int n = db.jdbc.update("""
                     UPDATE competitions SET name = :n, short_name = :sn, organizer = :o, category = :c, level = :l, url = :u, description = :d, eligible_degrees = :deg,
                         eligibility_note = :en, team_min = :tmin, team_max = :tmax, advisor_required = :adv, apply_deadline = :dl, event_date = :ev, schedule_note = :sch,
-                        prize = :pr, source_url = :su, checked_at = :today, approved = :ap WHERE id = :id""", p);
+                        prize = :pr, source_url = :su, checked_at = :today, approved = :ap, attribution = :att WHERE id = :id""", p);
             if (n == 0) throw ApiException.notFound("找不到競賽");
             db.exec("DELETE FROM competition_skills WHERE competition_id = :c", "c", cid);
         }

@@ -20,7 +20,7 @@
       </div>
       <div class="stack">
         <div class="card">
-          <h3>Demo 時鐘 <span class="sub small">快轉後立即執行排程：提醒、逾時、結案確認、自動結案、互評公開、畢業生命週期</span></h3>
+          <h3>Demo 時鐘 <span class="sub small">快轉後立即執行排程：提醒、逾時、結案確認、自動結案、互評公開、畢業生命週期、比賽自動抓取（總開關開著才會）</span></h3>
           <div class="row"><span class="pill blue">系統時間 {{ fmtTime(clock.now) }}（偏移 +{{ clock.offsetHours }}h）</span><span v-if="clock.demoDate" class="pill">示範基準日 {{ clock.demoDate }}</span></div>
           <div class="row" style="margin-top:10px"><button class="btn secondary sm" @click="advance(24)">+24 小時</button><button class="btn secondary sm" @click="advance(49)">+49 小時</button><button class="btn secondary sm" @click="advance(73)">+73 小時</button><button class="btn secondary sm" @click="advance(24*8)">+8 天</button><button class="btn ghost sm" @click="resetClock">歸零</button></div>
           <pre v-if="jobs" class="prompt" style="max-height:140px;margin-top:10px">{{ jobs }}</pre>
@@ -90,6 +90,7 @@
             <tr :class="{ 'sub-pending': c.reviewStatus === 'PENDING' }"><td><a :href="c.sourceUrl" target="_blank" rel="noopener">{{ c.shortName }}</a>
                 <span v-if="c.reviewStatus === 'PENDING'" class="pill orange" style="margin-left:6px">等待審核</span><span v-else-if="c.reviewStatus === 'REJECTED'" class="pill red" style="margin-left:6px">已退回</span>
                 <div class="sub small">{{ c.category }} · {{ c.checkedAt ? '查證 ' + c.checkedAt : '還沒查證' }} · {{ { SEED: '內建', MANUAL: '人工', LLM: 'AI 擷取', STUDENT: '學生投稿' }[c.source] }}<template v-if="c.submittedBy"> · {{ c.submittedBy }}</template></div>
+                <div v-if="c.attribution" class="sub small comp-attr">{{ c.attribution }}</div>
                 <div v-if="c.reviewStatus === 'REJECTED' && c.reviewNote" class="sub small">退回原因：{{ c.reviewNote }}</div></td>
               <td class="small">{{ c.applyDeadline || '—' }} <span class="pill" :class="c.status === 'OPEN' ? 'green' : c.status === 'CLOSED' ? '' : 'orange'">{{ { OPEN: '可報名', CLOSED: '已截止', UNKNOWN: '未公告' }[c.status] }}</span></td>
               <td class="small" style="white-space:nowrap">{{ c.skills.length }} 項</td>
@@ -119,6 +120,7 @@
         <p v-else-if="tSearched" class="sub small">找不到符合的教師。</p>
       </div>
     </div>
+    <CrawlPanel ref="crawlPanel" :categories="compCategories" :tiers="tierNames" @changed="loadCatalog" @edit="openDraft" />
     <div class="card" style="margin-top:16px" v-if="ai">
       <h3>AI 功能總開關</h3>
       <div id="ai-switch-row" class="switchrow">
@@ -151,7 +153,8 @@
         </form>
       </div>
     </div>
-    <CompetitionForm v-if="editing" :comp="editing" :categories="compCategories" :tiers="tierNames" @close="editing = null" @saved="onCompSaved" />
+    <CompetitionForm v-if="editing" :comp="editing" :categories="compCategories" :tiers="tierNames" :hint="draftInfo?.hint" :excerpt="draftInfo?.excerpt"
+      @close="editing = null; draftInfo = null" @saved="onCompSaved" />
     <div class="card" style="margin-top:16px" v-if="mx">
       <div class="row between"><h3 style="margin:0">AI 助理評測指標 <span class="sub small">最近 {{ mx.days }} 天；每一則回覆與每一步工具呼叫都有紀錄，可匯出操作軌跡查核</span></h3><button class="btn secondary sm" @click="loadMetrics">重新整理</button></div>
       <div class="stat-grid" style="margin-top:10px">
@@ -187,6 +190,7 @@ import { Chart, BarController, BarElement, CategoryScale, LinearScale, Tooltip, 
 import { get, put, post, del } from '../api'
 import { store, labels, fmtTime } from '../store'
 import CompetitionForm from '../components/CompetitionForm.vue'
+import CrawlPanel from '../components/CrawlPanel.vue'
 Chart.register(BarController, BarElement, CategoryScale, LinearScale, Tooltip, Legend)
 const p = ref(null), weights = ref({}), cred = ref({}), params = ref({}), clock = ref({}), mail = ref({}), jobs = ref(''), q = ref({}), network = ref([]), logs = ref([])
 const cs = ref(null), csTab = ref('pending'), csQ = ref(''), pending = ref([]), progQ = ref('')
@@ -233,7 +237,10 @@ const pendingSubs = computed(() => comps.value.filter(c => c.reviewStatus === 'P
 const compsSorted = computed(() => [...comps.value].sort((a, b) => (b.reviewStatus === 'PENDING') - (a.reviewStatus === 'PENDING')))
 const compCategories = computed(() => [...new Set(comps.value.map(c => c.category))])
 const tierNames = computed(() => [1, 2, 3].map(n => p.value?.levelBands.find(b => b.degreeGroup === 'BACHELOR' && b.tier === n)?.name || ['初階', '中階', '進階'][n - 1]))
-async function onCompSaved() { editing.value = null; await loadCatalog() }
+async function onCompSaved() { editing.value = null; draftInfo.value = null; await loadCatalog() }
+// 比賽來源面板：AI 把一頁整理成草稿之後，直接打開它讓管理員核對，旁邊附上那一頁讀到的文字（D110）
+const crawlPanel = ref(null), draftInfo = ref(null)
+async function openDraft(c, info) { await loadCatalog(); draftInfo.value = info || null; editing.value = comps.value.find(x => x.id === c.id) || c }
 async function rejectComp(c) {
   try { await put(`/admin/competitions/${c.id}/reject`, { note: rejectNote.value }); rejecting.value = null; store.notify(`已退回：${c.shortName}，投稿的同學會收到通知`, 'success'); await loadCatalog() }
   catch (e) { store.notify(e.message, 'error') }
@@ -242,12 +249,12 @@ async function rejectComp(c) {
 const ai = ref(null), aiBusy = ref(false)
 const aiNote = computed(() => !ai.value ? '' : !ai.value.hasKey
   ? '伺服器沒有設定 Claude API 金鑰（環境變數 APP_ANTHROPIC_API_KEY），不論開關如何都不會呼叫外部模型。金鑰只放在伺服器，不會出現在這個畫面。'
-  : ai.value.switchOn ? `AI 助理、AI 擷取、成長建議的「請 AI 回答」會呼叫 Claude（${ai.value.model}）。關掉之後不用重新啟動，這三個功能馬上改走固定流程或複製貼上。`
-    : 'AI 助理改用固定流程回覆、AI 擷取改用關鍵字、成長建議只剩自己複製去貼；不會有任何資料送到外部模型。')
+  : ai.value.switchOn ? `AI 助理、AI 擷取（包括比賽來源的「轉成草稿」與「貼網址」）、成長建議的「請 AI 回答」會呼叫 Claude（${ai.value.model}）。關掉之後不用重新啟動，這三個功能馬上改走固定流程或複製貼上。`
+    : 'AI 助理改用固定流程回覆、AI 擷取改用關鍵字（比賽來源的「轉成草稿」改成帶進人工表單）、成長建議只剩自己複製去貼；不會有任何資料送到外部模型。')
 async function loadAi() { ai.value = await get('/admin/ai') }
 async function setAi(on) {
   aiBusy.value = true
-  try { ai.value = await put('/admin/ai', { on }); await loadExtract(); store.notify(on ? 'AI 功能已開啟' : 'AI 功能已關閉，全部改走固定流程', 'success') }
+  try { ai.value = await put('/admin/ai', { on }); await loadExtract(); crawlPanel.value?.load(); store.notify(on ? 'AI 功能已開啟' : 'AI 功能已關閉，全部改走固定流程', 'success') }
   catch (e) { store.notify(e.message, 'error') } finally { aiBusy.value = false }
 }
 async function loadCatalog() { comps.value = await get('/admin/competitions'); pendingTs.value = await get('/admin/teacher-skills/pending'); teacherCount.value = (await get('/teachers')).filter(t => t.active).length }

@@ -45,7 +45,7 @@ public class AdminController {
         m.put("weights", db.list("SELECT key, value, label FROM ranking_weights ORDER BY CASE key WHEN 'S' THEN 1 WHEN 'T' THEN 2 WHEN 'R' THEN 3 WHEN 'P' THEN 4 ELSE 5 END"));
         m.put("credibility", db.list("SELECT match_level \"matchLevel\", coefficient FROM credibility_coefficients ORDER BY match_level DESC"));
         m.put("awardMatrix", db.list("SELECT rank, level, score FROM award_matrix ORDER BY CASE rank WHEN 'FIRST' THEN 1 WHEN 'TOP3' THEN 2 WHEN 'HONORABLE' THEN 3 ELSE 4 END, CASE level WHEN 'CAMPUS' THEN 1 WHEN 'NATIONAL' THEN 2 ELSE 3 END"));
-        m.put("params", db.list("SELECT key, value, label FROM system_params WHERE key <> 'ai_enabled' ORDER BY key"));     // AI 總開關有自己的按鈕與紀錄（/admin/ai）
+        m.put("params", db.list("SELECT key, value, label FROM system_params WHERE key NOT IN ('ai_enabled', 'crawl_enabled') ORDER BY key"));     // 兩個總開關各有自己的按鈕與紀錄（/admin/ai、/admin/crawl/switch）
         m.put("levelBands", db.list("SELECT degree_group \"degreeGroup\", tier, name, min_score \"minScore\" FROM level_bands ORDER BY degree_group, tier"));
         return m;
     }
@@ -64,7 +64,7 @@ public class AdminController {
         if (in.credibility() != null) for (var e : in.credibility().entrySet()) db.exec("UPDATE credibility_coefficients SET coefficient = :v WHERE match_level = :k", "v", e.getValue(), "k", Integer.parseInt(e.getKey()));
         boolean reprofile = false;
         if (in.params() != null) for (var e : in.params().entrySet()) {
-            if ("ai_enabled".equals(e.getKey())) continue;
+            if ("ai_enabled".equals(e.getKey()) || "crawl_enabled".equals(e.getKey())) continue;
             db.exec("UPDATE system_params SET value = :v WHERE key = :k", "v", e.getValue(), "k", e.getKey());
             reprofile |= PROFILE_PARAMS.contains(e.getKey());
         }

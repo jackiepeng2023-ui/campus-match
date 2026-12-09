@@ -28,7 +28,7 @@ class MatchingAgentsTest {
 
     private static Comp comp(Set<String> degrees, LocalDate deadline, Integer teamMax, Boolean advisor, List<Need> needs) {
         return new Comp(1, "全國資料創新應用競賽", "資料創新賽", "主辦單位", "AI 與資料", "NATIONAL", null, "", degrees, "限大專校院在學學生", 2, teamMax, advisor,
-                deadline, deadline == null ? null : deadline.plusDays(40), "", null, "SEED", "https://example.edu/contest", TODAY, true, needs);
+                deadline, deadline == null ? null : deadline.plusDays(40), "", null, "SEED", "https://example.edu/contest", TODAY, true, needs, null);
     }
 
     // ---------- 競賽 Agent ----------

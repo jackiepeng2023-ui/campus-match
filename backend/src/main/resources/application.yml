@@ -46,6 +46,14 @@ app:
     starttls: ${APP_MAIL_STARTTLS:true}           # 587 埠用 STARTTLS（對方不支援就不寄，不會退回明文）
     ssl: ${APP_MAIL_SSL:false}                    # 465 埠請設 true
     message-gap-minutes: ${APP_MAIL_MESSAGE_GAP:30}   # 新訊息提醒信：同一個人的同一個對話，這段時間內只寄一封；0 = 每則都寄
+  crawl:                                          # 比賽抓取（D108 至 D111）：管理頁的總開關預設關；這裡是對外連線的規矩
+    contact: ${APP_CRAWL_CONTACT:}                # 寫進 User-Agent 的聯絡方式（Email 或網址）；沒有設定就不對外抓取
+    user-agent: ${APP_CRAWL_USER_AGENT:CampusMatchBot/3.1 (student project; competition list)}
+    allow-hosts: ${APP_CRAWL_ALLOW_HOSTS:}        # 只給測試用：允許連到的內部位址（host:port，逗號分隔），例如本機的假來源站。正式環境留空
+    max-bytes: ${APP_CRAWL_MAX_BYTES:1048576}     # 單一頁面最多讀幾個位元組
+    timeout-seconds: ${APP_CRAWL_TIMEOUT:15}
+    gap-ms: ${APP_CRAWL_GAP_MS:1000}              # 同一個網站兩次請求至少間隔多久
+    gov-gap-ms: ${APP_CRAWL_GOV_GAP_MS:3000}      # 政府與學校網站（gov.tw、edu.tw）間隔拉長
   syllabus-fetch: ${APP_SYLLABUS_FETCH:true}      # 是否向逢甲課程檢索系統擷取公開課綱（關閉時只用科目名稱對照技能）
 apns:
   key-path: ${APNS_KEY_PATH:}

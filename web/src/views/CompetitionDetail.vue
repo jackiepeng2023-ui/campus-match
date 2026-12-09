@@ -27,6 +27,7 @@
           <button v-if="student" id="want-toggle" type="button" class="btn block" :class="c.wanted ? 'white' : ''" style="margin-top:10px" :aria-pressed="!!c.wanted" :disabled="busy" @click="toggleWant">{{ c.wanted ? '★ 已加入想參加的比賽（按一下移除）' : '☆ 想參加這場比賽' }}</button>
           <p v-if="student" class="sub small" style="margin-top:6px">加入之後，個人頁的「成長方向」會先列這場比賽還缺哪些技能。</p>
           <p class="sub small" style="margin-top:10px">報名在主辦單位的網站完成。日期與資格以官方公告為準{{ c.checkedAt ? `（資料查證日 ${c.checkedAt}）` : '' }}。</p>
+          <p v-if="c.attribution" id="comp-attribution" class="sub small" style="margin-top:4px;overflow-wrap:anywhere"><template v-for="(part, i) in attribution" :key="i"><a v-if="part.url" :href="part.url" target="_blank" rel="noopener">{{ part.text }}</a><template v-else>{{ part.text }}</template></template></p>
         </div>
       </div>
     </section>
@@ -102,6 +103,17 @@ const student = store.user.role !== 'ADMIN'
 const c = ref(null), teams = ref([]), busy = ref(false), applying = ref(null), note = ref(''), opening = ref(false)
 
 const have = computed(() => new Set((c.value?.strengths || []).map(s => s.skillId)))
+// 資料來源標示裡的網址（例如授權條款的網址）做成可以點的連結，其餘照原文顯示
+const attribution = computed(() => {
+  const s = c.value?.attribution || '', parts = []
+  let last = 0
+  for (const m of s.matchAll(/https?:\/\/[^\s，。；、）)]+/g)) {
+    if (m.index > last) parts.push({ text: s.slice(last, m.index) })
+    parts.push({ text: m[0], url: m[0] }); last = m.index + m[0].length
+  }
+  if (last < s.length) parts.push({ text: s.slice(last) })
+  return parts
+})
 const myTeam = computed(() => (c.value?.myCases || []).find(x => ['OPEN', 'FORMED', 'IN_PROGRESS'].includes(x.status)) || null)
 const canOpen = computed(() => student && c.value && c.value.status !== 'CLOSED' && !!c.value.applyDeadline && c.value.teamMax !== 1)
 async function load() {

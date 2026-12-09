@@ -215,6 +215,21 @@ def from_schema(schema, source):
     return source.strip().split("\n")[0][:40] if t == "string" else None
 
 
+def competition_fields(source):
+    """競賽簡章的草稿：像真的模型一樣，只取文字裡寫出來的欄位；沒有寫的給空字串或 null"""
+    lines = [l.strip() for l in source.split("\n") if l.strip() and not l.strip().endswith("：")]      # 第一行「簡章：」是標籤，不是內容
+    text = "\n".join(lines)
+    name = lines[0][:160] if lines else ""
+    org = re.search(r"主辦單位[:：]\s*([^。\n，,]+)", text)
+    deadline = re.search(r"(?:報名|收件)[^\n。]{0,12}?(\d{4}-\d{2}-\d{2})", text)
+    team = re.search(r"每隊\s*(\d+)\s*至\s*(\d+)\s*人", text)
+    prize = re.search(r"(首獎[^。\n]+)", text)
+    desc = next((l for l in lines[1:] if len(l) >= 20 and name not in l), "")
+    return {"name": name, "short_name": "", "organizer": org.group(1).strip() if org else "", "description": desc[:200], "eligibility_note": "", "schedule_note": "",
+            "prize": prize.group(1) if prize else "", "apply_deadline": deadline.group(1) if deadline else None, "event_date": None,
+            "team_min": int(team.group(1)) if team else None, "team_max": int(team.group(2)) if team else None, "advisor_required": True if "指導老師" in text else None}
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
 
@@ -248,7 +263,9 @@ class Handler(BaseHTTPRequestHandler):
         if fmt:
             if fmt.get("type") != "json_schema" or "schema" not in fmt: return self.send(*err(400, "invalid_request_error", "output_config.format: expected json_schema with schema"))
             source = re.split(r"\n\n(?:Skill 資料庫|可用技能)", last_user)[0]        # 只看課綱／簡章本文，不看後面附的技能清單
-            content, stop = [{"type": "text", "text": json.dumps(from_schema(fmt["schema"], source), ensure_ascii=False)}], "end_turn"
+            answer = from_schema(fmt["schema"], source)
+            if "apply_deadline" in fmt["schema"].get("properties", {}): answer.update(competition_fields(source))      # 競賽簡章 → 草稿
+            content, stop = [{"type": "text", "text": json.dumps(answer, ensure_ascii=False)}], "end_turn"
         else:
             content, stop = plan(body)
         size = len(json.dumps(body, ensure_ascii=False))

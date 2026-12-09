@@ -135,7 +135,7 @@ const mockRequests = async () => (await fetch(MOCK + '/__requests')).json();
   ok('帳號設定的同意文字寫到成長建議', (await C.locator('.switchrow:has(.switch[aria-label="AI 助理使用外部語言模型"])').innerText()).includes('每一次送出前都會再列出要送的內容'));
   const M = await open('admin@example.edu');
   await M.goto(BASE + '/#/admin'); await M.waitForSelector('#ai-switch');
-  ok('管理頁的 AI 功能總開關：有金鑰、開啟中，寫明哪三個功能會用到；畫面上沒有金鑰', (await M.locator('#ai-switch-row').innerText()).includes('開啟中') && (await M.locator('#ai-note').innerText()).includes('AI 助理、AI 擷取、成長建議')
+  ok('管理頁的 AI 功能總開關：有金鑰、開啟中，寫明哪三個功能會用到；畫面上沒有金鑰', (await M.locator('#ai-switch-row').innerText()).includes('開啟中') && (await M.locator('#ai-note').innerText()).includes('AI 助理、AI 擷取（包括比賽來源的「轉成草稿」與「貼網址」）、成長建議')
     && await M.getAttribute('#ai-switch', 'aria-checked') === 'true' && !(await M.locator('body').innerText()).includes('test-key'));
   await M.click('#ai-switch'); await M.waitForSelector('.toast:has-text("AI 功能已關閉")');
   ok('關掉之後，說明三個功能各自改成什麼', (await M.locator('#ai-switch-row').innerText()).includes('已關閉') && (await M.locator('#ai-note').innerText()).includes('不會有任何資料送到外部模型')
