@@ -613,22 +613,26 @@ struct HubButton: View {
 
 // MARK: - 表格（table、.tablewrap）
 
-/// .tablewrap（overflow-x: auto）：表格放在這裡面，內容拿得到外框的寬度；表格比外框寬的時候可以左右捲
+/// .tablewrap（overflow-x: auto）。裡面的表格（CSSTable）縮到最窄還放得下外框時，照外框的寬度排；放不下就維持最窄的寬度，左右可以捲。
+/// 兩種排法各寫一份，讓 ViewThatFits 依「縮到最窄有多寬」挑：不用先量外框的寬度再存起來
+/// （原本是量了存在 @State 裡再傳給表格，換頁的過程中外框的寬度會變幾次，有時候表格停在中間那一次的寬度上）。
+/// content 的參數：現在是不是可以左右捲的那一種。表格以外、要和外框一樣寬的東西接 wrapWidth()
 struct TableWrap<Content: View>: View {
-    @ViewBuilder let content: (CGFloat) -> Content
-    @State private var width: CGFloat = 0
+    @ViewBuilder let content: (Bool) -> Content
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) { content(width) }
-            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background { GeometryReader { g in Color.clear.preference(key: TableWidthKey.self, value: g.size.width) } }
-            .onPreferenceChange(TableWidthKey.self) { width = $0 }
+        ViewThatFits(in: .horizontal) {
+            content(false)
+            ScrollView(.horizontal, showsIndicators: false) { content(true) }.scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
-/// 表格外框有多寬（泛型的型別裡不能放 static 的變數，所以寫在外面）
-private struct TableWidthKey: PreferenceKey {
-    static let defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+extension View {
+    /// 放在 TableWrap 裡、不是表格的東西：寬度和外框一樣（會跟著一起左右捲，但不會被表格撐寬，也不影響放不放得下的判斷）
+    @ViewBuilder func wrapWidth(_ scrolls: Bool) -> some View {
+        if scrolls { containerRelativeFrame(.horizontal, alignment: .leading) }
+        else { frame(minWidth: 0, idealWidth: 0, maxWidth: .infinity, alignment: .leading) }
+    }
 }
 /// 表格某一欄在表頭上寫的寬度：沒寫（auto）、width、min-width
 enum TableColumn { case auto, fixed(CGFloat), atLeast(CGFloat) }
@@ -658,15 +662,15 @@ extension View {
 /// （CSS Tables Level 3 的 sizing guess；用網頁在手機寬度量到的欄寬對過。）
 struct CSSTable: Layout {
     let columns: [TableColumn]
-    /// 外框的寬度
-    let available: CGFloat
 
     struct Row { var cells: [Int]; var span: Bool; var height: CGFloat = 0; var heights: [CGFloat] = [] }
     struct Plan { var widths: [CGFloat] = []; var rows: [Row] = []; var size: CGSize = .zero }
-    struct Cache { var plan: Plan? }
-    func makeCache(subviews: Subviews) -> Cache { Cache(plan: nil) }
+    /// 每一種給的寬度各排一次留著（−1 是沒有給寬度）
+    struct Cache { var plans: [CGFloat: Plan] = [:] }
+    func makeCache(subviews: Subviews) -> Cache { Cache() }
 
-    private func plan(_ subviews: Subviews) -> Plan {
+    /// available：外面給的寬度（表格的 width: 100%）。nil 是沒有限制——放在可以左右捲的框裡，或 ViewThatFits 在問「最窄多寬」：每一欄縮到最窄
+    private func plan(_ subviews: Subviews, available: CGFloat?) -> Plan {
         let n = max(1, columns.count)
         var rows: [Row] = [], cur: [Int] = []
         for i in subviews.indices {
@@ -688,9 +692,9 @@ struct CSSTable: Layout {
                 hi[c] = max(hi[c], least, subviews[i].sizeThatFits(.unspecified).width)
             }
         }
-        let w = CSSTable.widths(columns, lo: lo, hi: hi, available: available)
+        let w = CSSTable.widths(columns, lo: lo, hi: hi, available: max(available ?? 0, 1))
         let total = w.reduce(0, +)
-        DevShots.tableNote(available: available, lo: lo, hi: hi, widths: w)
+        DevShots.tableNote(available: available ?? -1, lo: lo, hi: hi, widths: w)
         var y: CGFloat = 0
         for k in rows.indices {
             if rows[k].span {
@@ -727,13 +731,20 @@ struct CSSTable: Layout {
         for c in pool { w[c] = g3[c] + (available - s3) * (base > 0 ? g3[c] / base : 1 / CGFloat(pool.count)) }
         return w
     }
+    private func plan(width: CGFloat?, _ subviews: Subviews, _ cache: inout Cache) -> Plan {
+        let key = width.map { ($0 * 8).rounded() / 8 } ?? -1
+        if let p = cache.plans[key] { return p }
+        let p = plan(subviews, available: width)
+        if cache.plans.count > 8 { cache.plans.removeAll() }
+        cache.plans[key] = p
+        return p
+    }
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
-        if cache.plan == nil { cache.plan = plan(subviews) }
-        return cache.plan?.size ?? .zero
+        plan(width: proposal.width, subviews, &cache).size
     }
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
-        if cache.plan == nil { cache.plan = plan(subviews) }
-        guard let p = cache.plan else { return }
+        // 放的時候寬度已經定了（bounds）：用排出來剛好這麼寬的那一份；沒有就照這個寬度再排一次
+        let p = cache.plans.values.first { abs($0.size.width - bounds.width) < 0.5 } ?? plan(width: bounds.width, subviews, &cache)
         var y = bounds.minY
         for row in p.rows {
             if row.span {

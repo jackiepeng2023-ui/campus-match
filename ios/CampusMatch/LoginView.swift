@@ -106,7 +106,7 @@ struct LoginView: View {
                     FlowLayout(spacing: 8) {
                         ForEach(demos, id: \.account) { d in FilterPill(text: L(d.label), on: false, fontSize: 13, padding: EdgeInsets(v: 6, h: 13)) { account = d.account } }
                     }
-                    Hint(demoNote).mt(8)
+                    Hint(demoNote).mt(8).mb(10)                                                          // 最後這一段是 <p>：下面還有 p 的 margin-bottom 10
                 }
                 .mt(18)
             }
@@ -217,7 +217,7 @@ struct RegisterFields: View {
             .padding(.horizontal, 14).padding(.top, 14).padding(.bottom, 14 + 5)                         // 下面多 5：每一列是 <label>，label 的 margin-bottom 是 5（兩列之間和 12 合併，最後一列的留在框裡）
             .block().background(Fomo.bg).clipShape(RoundedRectangle(cornerRadius: 14)).padding(.vertical, 14)
             if I18n.isEn {                                       // 英文是參考用的翻譯，以中文版為準：可以在同一個位置切回中文原文來看（D116）
-                FlowLayout(spacing: 4) {
+                FlowLayout(spacing: 4, lineSpacing: 0) {                                             // 同一段字：換到下一行不另外加間距
                     Hint(L("這兩段同意內容的英文是參考用的翻譯，以繁體中文版為準。"))
                     Button(zhTerms ? "Show the English translation" : "查看中文原文") { zhTerms.toggle() }.buttonStyle(LinkButtonStyle(size: 12))      // 兩種寫法都固定，不經過字典
                 }

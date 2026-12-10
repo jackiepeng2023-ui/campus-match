@@ -144,8 +144,8 @@ struct ProfileEditView: View {
             .mt(2).mb(4)
             if me.skills.isEmpty { Text(L("還沒有技能。先做一項技能自評。")).css(15, color: Fomo.muted).block(.center).padding(.vertical, 30) }
             else {
-                TableWrap { w in                                                                           // 階級、可信狀態兩欄在表頭上寫了寬度（80、100）；手機上放不下，技能那一欄會被擠到一個字寬，和網頁相同
-                    CSSTable(columns: [.auto, .fixed(80), .fixed(100), .auto, .auto], available: w) {
+                TableWrap { _ in                                                                           // 階級、可信狀態兩欄在表頭上寫了寬度（80、100）；手機上放不下，技能那一欄會被擠到一個字寬，和網頁相同
+                    CSSTable(columns: [.auto, .fixed(80), .fixed(100), .auto, .auto]) {
                         Th(L("技能")); Th(L("階級")); Th(L("可信狀態")); Th(L("佐證（只有你看得到明細）")); Th("")
                         TableRule(strong: true)
                         ForEach(me.skills) { s in
@@ -202,8 +202,8 @@ struct ProfileEditView: View {
             title(L("證照與作品集"), note: L("選填")).mb(6)
             SubSmall(L("自己填的先標「自述」；附上證明連結，管理員審核後變成「已驗證」。")).mb(10)
             if !me.records.isEmpty {
-                TableWrap { w in
-                    CSSTable(columns: [.auto, .auto, .auto, .auto], available: w) {
+                TableWrap { _ in
+                    CSSTable(columns: [.auto, .auto, .auto, .auto]) {
                         ForEach(me.records) { c in
                             VStack(alignment: .leading, spacing: 0) {                                     // 標籤後面接名稱（同一行，放不下換行）；下面是對應技能・發證單位・日期
                                 FlowLayout(spacing: 0, lineSpacing: 0) { pill(c.kind).padding(.trailing, 4); InlineText(S(c.title)) }
@@ -252,8 +252,8 @@ struct ProfileEditView: View {
             title(L("得獎紀錄"), note: L("選填")).mb(6)
             SubSmall(F("同一場比賽不重複計算；每筆對應 1–{0} 個技能，附證明連結可以送審。", max)).mb(10)
             if !me.awards.isEmpty {
-                TableWrap { w in
-                    CSSTable(columns: [.auto, .auto, .auto, .auto], available: w) {
+                TableWrap { _ in
+                    CSSTable(columns: [.auto, .auto, .auto, .auto]) {
                         ForEach(me.awards) { a in
                             VStack(alignment: .leading, spacing: 0) {
                                 FlowLayout(spacing: 0, lineSpacing: 0) { InlineText(a.competition) }
@@ -338,8 +338,8 @@ struct ProfileEditView: View {
             if picker { CoursePickerView(me: me) { changed() }.mt(10) }
             if me.grades.isEmpty { SubSmall(L("還沒有填成績。")).mt(10).mb(10) }
             else {
-                TableWrap { w in
-                    CSSTable(columns: [.auto, .auto, .auto, .auto, .auto], available: w) {
+                TableWrap { _ in
+                    CSSTable(columns: [.auto, .auto, .auto, .auto, .auto]) {
                         Th(L("科目")); Th(L("學期")); Th(L("分數")); Th(L("對應技能")); Th("")
                         TableRule(strong: true)
                         ForEach(me.grades) { g in

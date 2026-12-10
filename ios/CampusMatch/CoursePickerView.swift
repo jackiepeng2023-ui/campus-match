@@ -39,7 +39,7 @@ struct CoursePickerView: View {
     }
 
     var body: some View {
-        TableWrap { w in                                                                                  // .picker 整塊是 overflow-x: auto：表格比外框寬，連上面的選單一起左右捲
+        TableWrap { scrolls in                                                                                  // .picker 整塊是 overflow-x: auto：表格比外框寬，連上面的選單一起左右捲
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
             FlowLayout(spacing: 8) {                                                                      // .row：系所、學制、入學學年度、四個類別
@@ -62,10 +62,10 @@ struct CoursePickerView: View {
                 SubSmall(L(tab == "SEARCH" ? "輸入關鍵字後按搜尋" : "此年度沒有這類科目（校共同必修與通識自 115 學年度起為全校共用清單；之前年度列在各系科目表內）")).mt(12).mb(10)
             }
             }
-            .frame(width: w > 0 ? w : nil, alignment: .leading)
+            .wrapWidth(scrolls)
             if !courses.isEmpty {
                 // 表頭寫的寬度：年級／學期 84（不換行）、學分 48、對應技能至少 120、學期 96、分數 84；手機上全部擠到最窄還是比外框寬
-                CSSTable(columns: [.fixed(84), .auto, .fixed(48), .atLeast(120), .fixed(96), .fixed(84)], available: w) {
+                CSSTable(columns: [.fixed(84), .auto, .fixed(48), .atLeast(120), .fixed(96), .fixed(84)]) {
                     Th(L("年級／學期"), nowrap: true); Th(L("科目")); Th(L("學分")); Th(L("對應技能")); Th(L("學期")); Th(L("分數"))
                     TableRule(strong: true)
                     ForEach(courses) { c in
@@ -78,7 +78,7 @@ struct CoursePickerView: View {
                     SubSmall(summary)
                     Button(F("儲存 {0} 筆分數", changed.count)) { Task { await save() } }.buttonStyle(.fomo(.primary, small: true)).disabled(changed.isEmpty || saving)
                 }
-                .frame(width: w > 0 ? w : nil, alignment: .leading)
+                .wrapWidth(scrolls)
                 .mt(10)
             }
         }

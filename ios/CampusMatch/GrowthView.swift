@@ -194,6 +194,7 @@ struct GrowthPromptView: View {
                 SubSmall(L("這段回答沒有保存，離開這一頁就不見了；需要的話先複製起來。AI 不會更動你的任何資料。")).mt(8)
             }
             .box(fill: Fomo.paper, border: Fomo.line, width: Fomo.thin, radius: 15, padding: EdgeInsets(v: 14, h: 16))
+            .mt(8)                                                                                        // .answer-box 自己的 margin-top 8，加上 .way 每一塊之間的 8
         }
     }
 

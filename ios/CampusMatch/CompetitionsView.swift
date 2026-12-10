@@ -397,7 +397,7 @@ struct CompetitionDetailView: View {
                         FlowLayout(spacing: 10) {
                             Button(L("送出申請")) { Task { await apply(t) } }.buttonStyle(.fomo(.primary, small: true)).disabled(busy)
                             Button(L("先不要")) { applying = nil }.buttonStyle(.fomo(.white, small: true))
-                            Hint(L("送出後會開一個和隊長的對話，可以先聊再決定。"))
+                            Hint(L("送出後會開一個和隊長的對話，可以先聊再決定。")).mt(4)                             // .hint 的 margin-top 4（在橫排裡照樣算）
                         }
                         .mt(8)
                     }
