@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """畫面快照工具的示範資料。
 
-對一台 Demo 模式的後端把主線走一遍（開隊、申請、邀請、洽談、成隊、報名追蹤），
+對一台 Demo 模式的後端把主線走一遍（開隊、申請、邀請、洽談、成隊、報名追蹤、標記已報名），
 在幾個時間點把幾位示範同學看到的 API 回應存成檔案，並產生要拍哪些畫面的清單：
 
     fixtures/<角色>/index.json     「GET /cases/wall?mine=true」→ 檔名，另外記下當時的伺服器時間
@@ -144,6 +144,8 @@ def main():
     group = next((c["id"] for c in a.conversations if c["kind"] == "TEAM"), None)
     if group: a.chat(group)
     someone = talk["peer"]["id"]
+    if joinable: a.get(f"/cases/{joinable['id']}")
+    a.get("/people?page=1&size=20", bare=True)
     tour += [
         {"name": "10-competitions", "persona": "a", "link": "/competitions", "pages": 3},
         {"name": "11-competition", "persona": "a", "link": f"/competitions/{target['id']}", "pages": 3},
@@ -157,8 +159,15 @@ def main():
         {"name": "61-resume", "persona": "a", "link": f"/users/{someone}", "pages": 3},
         {"name": "70-account", "persona": "a", "link": "/account", "pages": 2},
     ]
-    if joinable: tour.insert(6, {"name": "13-apply", "persona": "a", "link": f"/competitions/{busy['id']}", "flags": [f"apply={joinable['id']}"]})
-    if group: tour.insert(-4, {"name": "42-chat-team-ended", "persona": "a", "link": f"/messages/{group}"})
+    if joinable:
+        tour += [{"name": "13-apply", "persona": "a", "link": f"/competitions/{busy['id']}", "flags": [f"apply={joinable['id']}"]},
+                 {"name": "27-team-peek", "persona": "a", "link": "/teams", "flags": [f"peek={joinable['id']}"], "pages": 2}]
+    tour += [
+        {"name": "14-open-team", "persona": "a", "link": f"/competitions/{target['id']}", "flags": ["open", "filled"], "pages": 4},
+        {"name": "15-open-team-pick", "persona": "a", "link": "/teams", "flags": ["open"]},
+        {"name": "29-people-no-team", "persona": "a", "link": "/teams?tab=people", "pages": 2},
+    ]
+    if group: tour.append({"name": "42-chat-team-ended", "persona": "a", "link": f"/messages/{group}"})
     a.close()
 
     # ---- 主線：江筱涵開隊，一位同學申請、一位收到邀請、一位已經加入 ----
@@ -169,16 +178,20 @@ def main():
         "intro": "想做校園二手教科書平台，缺會做簡報和介面的隊友。", "hoursPerWeek": 4, "sizeMin": None, "sizeMax": None, "sizeConfirmed": True,
     }, A, expect=200)[1]
     role = team["roles"][0]["id"]
-    cast = []
-    for n in range(10, 51):                                   # 找三位通過條件的同學當 B（申請）、C（收到邀請）、D（已加入）
+    cast, blocked = [], None
+    for n in range(10, 51):                                   # 找四位通過條件的同學：B（申請）、C（收到邀請）、D（已加入）、V（只是來看看）；另外一位不能申請的 X
         t = login(n)
         card = next((x for x in call("GET", f"/cases/wall?competitionId={target['id']}", None, t, expect=200)[1] if x["id"] == team["id"]), None)
-        if not card or not (card.get("fit") or {}).get("passed"): continue
-        me = call("PUT", "/me/profile", {"hoursPerWeek": 20}, t, expect=200)[1]
-        cast.append((t, me))
-        if len(cast) == 3: break
-    if len(cast) < 3: sys.exit("通過條件的同學不到 3 位")
-    (B, meB), (C, meC), (D, meD) = cast
+        if not card: continue
+        if not (card.get("fit") or {}).get("passed"):
+            blocked = blocked or t
+            continue
+        if len(cast) < 4:
+            me = call("PUT", "/me/profile", {"hoursPerWeek": 20}, t, expect=200)[1]
+            cast.append((t, me))
+        if len(cast) == 4 and blocked: break
+    if len(cast) < 4 or not blocked: sys.exit("找不到足夠的測試角色（要 4 位通過條件、1 位不能申請）")
+    (B, meB), (C, meC), (D, meD), (V, _) = cast
 
     applied = call("POST", f"/roles/{role}/engagements", {"direction": "APPLY", "userId": None, "message": "我做過兩次提案簡報，也會用 Figma，可以幫忙。"}, B, expect=200)[1]
     talkAB = next(c["id"] for c in call("GET", "/conversations", None, A, expect=200)[1] if c["kind"] == "TALK" and (c.get("engagement") or {}).get("id") == applied["id"])
@@ -205,6 +218,8 @@ def main():
     o.chat(groupA)
     tour += [
         {"name": "21-teams-mine", "persona": "o", "link": "/teams", "pages": 2},
+        {"name": "28-people", "persona": "o", "link": "/teams?tab=people", "pages": 4},
+        {"name": "28-people-invite", "persona": "o", "link": "/teams?tab=people", "flags": ["invite"]},
         {"name": "22-team-owner", "persona": "o", "link": f"/teams/{team['id']}", "pages": 4},
         {"name": "43-messages-owner", "persona": "o", "link": "/messages"},
         {"name": "44-chat-applicant", "persona": "o", "link": f"/messages/{talkAB}"},
@@ -239,6 +254,15 @@ def main():
     ]
     c.close()
 
+    # ---- v：通過條件、還沒申請的人看隊伍頁；x：不能申請的人看隊伍頁 ----
+    for name, token, note in [("v", V, "通過條件、還沒申請的人"), ("x", blocked, "不能申請這一隊的人")]:
+        q = Persona(name, token, note)
+        q.get("/cases/wall")
+        q.get(f"/cases/wall?competitionId={target['id']}")
+        q.get(f"/cases/{team['id']}")
+        tour.append({"name": f"24-team-{'visitor' if name == 'v' else 'blocked'}", "persona": name, "link": f"/teams/{team['id']}", "pages": 3})
+        q.close()
+
     # ---- 成隊：接受申請、人數確認、提前成隊；指導老師已找到、還沒標記報名 ----
     call("POST", f"/engagements/{applied['id']}/accept", {}, A, expect=200)
     call("POST", f"/cases/{team['id']}/form", {}, A, expect=200)
@@ -254,7 +278,7 @@ def main():
     r.chat(groupA)
     tour += [
         {"name": "25-team-formed", "persona": "r", "link": f"/teams/{team['id']}", "pages": 4},
-        {"name": "48-chat-team-track", "persona": "r", "link": f"/messages/{groupA}"},
+        {"name": "48-chat-team-track", "persona": "r", "link": f"/messages/{groupA}", "flags": ["track"]},
     ]
     r.close()
 
@@ -267,6 +291,19 @@ def main():
     m.chat(next(x["id"] for x in m.conversations if x["kind"] == "TEAM" and x["team"]["id"] == team["id"]))
     tour += [{"name": "26-team-member", "persona": "m", "link": f"/teams/{team['id']}", "pages": 3}]
     m.close()
+
+    # ---- z：隊長標記已報名（名單鎖定）----
+    call("POST", f"/cases/{team['id']}/registration", {}, A, expect=200)
+    z = Persona("z", A, "student001 當隊長：已報名，名單鎖定")
+    z.get("/cases/wall")
+    z.get(f"/cases/{team['id']}")
+    z.get(f"/cases/{team['id']}/conversation")
+    z.chat(groupA)
+    tour += [
+        {"name": "25-team-registered", "persona": "z", "link": f"/teams/{team['id']}", "pages": 3},
+        {"name": "49-chat-team-registered", "persona": "z", "link": f"/messages/{groupA}", "flags": ["track"]},
+    ]
+    z.close()
 
     tour.sort(key=lambda s: s["name"])
     with open(os.path.join(HERE, "tour.json"), "w", encoding="utf-8") as f:

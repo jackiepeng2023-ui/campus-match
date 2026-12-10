@@ -89,6 +89,8 @@ func checkCard(_ t: TeamCard) throws {
     if let f = t.fit { for b in f.blocked { try expect(plain(b), "不適合的原因帶了內部用語：\(b)") }; try expect(f.passed ? !f.tags.isEmpty : !f.blocked.isEmpty, "適不適合沒有理由：\(t.title)") }
     let notes = t.notes
     try expect(!notes.tags.isEmpty || notes.plain != nil || t.fit == nil, "卡片上和我有關的那一行是空的：\(t.title)")
+    try expect(!t.statusText.isEmpty && !t.peekLine.isEmpty && !t.membersTitle.isEmpty, "隊伍視窗的文字是空的：\(t.title)")
+    for s in t.skills { try expect(!s.label.isEmpty, "想找的技能沒有名稱：\(t.title)") }
 }
 func checkTeam(_ t: TeamDetail) throws {
     try expect(!t.title.isEmpty && Labels.status[t.status] != nil && !t.roles.isEmpty && !t.members.isEmpty, "隊伍頁不完整：\(t.title) \(t.status)")
@@ -97,6 +99,19 @@ func checkTeam(_ t: TeamDetail) throws {
     for e in t.myEngagements { try expect(Labels.eng[e.status] != nil, "不認得的申請狀態 \(e.status)") }
     for e in t.engagements ?? [] { try expect(Labels.eng[e.status] != nil && !Labels.engName(e.status, iAmOwner: true).isEmpty && !e.name.isEmpty, "不認得的申請狀態 \(e.status)") }
     if t.type == "COMPETITION" { try expect(t.competitionId != nil && t.competitionName != nil, "隊伍沒有掛比賽或報名追蹤組不出來：\(t.title)") }
+    // 隊伍頁與報名追蹤的文字組得出來，而且彼此一致（和網頁的 Team.vue、RegistrationTrack.vue 同一套規則）
+    try expect(!t.statusText.isEmpty && !t.subline.isEmpty && !t.membersTitle.isEmpty && !t.trackHeadline.isEmpty && !t.trackFolded.isEmpty && !t.sizeRule.isEmpty && !t.trackFoot.isEmpty, "隊伍頁的文字是空的：\(t.title)")
+    for s in t.skills { try expect(!s.label.isEmpty, "想找的技能沒有名稱：\(t.title)") }
+    for r in [t.rowSize, t.rowAdvisor, t.rowRegistered] { try expect(!r.text.isEmpty && !r.label.isEmpty, "報名追蹤有一列是空的：\(t.title)") }
+    try expect((t.rowRegistered.state == .done) == (t.registeredAt != nil), "報名那一列和標記不一致：\(t.title)")
+    try expect((t.rowAdvisor.state == .done) == (t.advisorFoundAt != nil), "指導老師那一列和勾選不一致：\(t.title)")
+    try expect(t.rowSize.state != .done || (t.sizeOk && t.sizeConfirmed), "人數那一列顯示完成，但人數不合或還沒確認：\(t.title)")
+    try expect(!(t.canMark && t.canUnmark), "同時可以標記又可以取消標記：\(t.title)")
+    if t.registeredAt != nil { try expect(!t.canConfirmSize && !t.canTickAdvisor && t.trackHeadline == L("已報名"), "已報名之後還能改人數或指導老師：\(t.title)") }
+    if t.rosterLocked == true { try expect(!t.canChange, "名單鎖定後還顯示可以調整：\(t.title)") }
+    if !t.active && t.status != "CLOSING" { try expect(!t.endedText.isEmpty, "結束的隊伍沒有說明：\(t.status)") }
+    if t.isOwner { for e in t.applications + t.invites { try expect(!e.applicationLine.isEmpty && !e.inviteLine.isEmpty, "申請或邀請那一列是空的") } }
+    if let p = t.pending { try expect(!p.headline.isEmpty && !p.dueText.isEmpty, "我的申請或邀請沒有說明") }
 }
 func checkConversation(_ c: Conversation, detail: Bool) throws {
     try expect(["TALK", "TEAM"].contains(c.kind) && !c.team.title.isEmpty && !c.title.isEmpty && !c.subtitle.isEmpty, "對話不完整：\(c.id) \(c.kind)")
@@ -121,7 +136,10 @@ func checkPeople(_ p: PeoplePage) throws {
         for b in x.blocked { try expect(plain(b), "不能邀請的原因帶了內部用語：\(b)") }
         if let m = x.medal { try expect(Labels.medal[m] != nil, "不認得的獎牌 \(m)") }
         try expect(x.recommended || p.basis.type != "TEAM" || !x.blocked.isEmpty, "不能邀請卻沒有原因：\(x.name)")
+            try expect(!x.who.isEmpty && !x.hoursLine.isEmpty && !x.slotsLine.isEmpty && (x.rankText != nil) == x.recommended, "同學卡片的文字不對：\(x.name)")
+        if x.pending != nil { try expect(x.pendingLabel != nil, "等回覆的同學沒有按鈕文字：\(x.name)") }
     }
+    try expect(!p.summary.isEmpty && !p.hint(team: nil).isEmpty && p.myTeams.allSatisfy { !$0.label.isEmpty && !p.hint(team: $0).isEmpty }, "找同學的說明是空的")
 }
 func checkTeachers(_ r: TeacherRanking) throws {
     try expect(["COMPETITION", "DEPARTMENT"].contains(r.basis.type) && r.pages >= 1 && !r.explain.isEmpty && !r.heading.isEmpty && !r.footnote.isEmpty && (r.items.isEmpty || !r.rangeText.isEmpty) && !r.departments.isEmpty, "找老師的排序依據不對：\(r.basis)")
@@ -287,6 +305,7 @@ await step("隊伍頁：外人、隊長各看一次 /cases/{id} → TeamDetail�
         for r in mine.roles {
             let rec = try await api.get("/roles/\(r.id)/recommendations", as: Recommendations.self)
             for p in rec.recommended { try expect(!p.name.isEmpty && !p.reasons.isEmpty, "推薦名單沒有理由：\(p.name)") }
+            for p in rec.recommended { try expect(!p.who.isEmpty && !p.plainTags.isEmpty && p.plainTags.allSatisfy { plain($0.text) && $0.text.range(of: #"\d\.\d|%"#, options: .regularExpression) == nil }, "推薦理由帶了分數或內部用語：\(p.plainTags.map { $0.text })") }
             recs += rec.recommended.count
         }
         let ref = try await api.get("/cases/\(card.id)/conversation", as: ConversationRef.self)
@@ -335,9 +354,28 @@ await step("開隊：POST /cases TeamBody → TeamDetail；同一場比賽不能
     try await login(1)
     guard let c = openComps.first(where: { $0.name.contains("FITI") }) ?? openComps.first(where: { ($0.teamMax ?? 0) >= 4 && ($0.daysLeft ?? 0) > 10 }) else { throw Expect("沒有適合測試的比賽") }
     comp = c
-    let body = TeamBody(competitionId: c.id, title: "契約測試一號", need: 3,
-                        skills: [TeamSkillBody(skillId: skillId["簡報設計"]!, required: false, minLevel: 1), TeamSkillBody(skillId: skillId["UI/UX 設計"]!, required: false, minLevel: 1)],
-                        intro: "想做校園二手教科書平台，缺會做簡報和介面的隊友。", hoursPerWeek: 4, sizeMin: nil, sizeMax: nil, sizeConfirmed: true)
+    // 開隊表單的規則（和網頁的 OpenTeamForm.vue 相同）：人數確認前不能送、想找的技能 1 到 6 項、還缺幾人跟著每隊人數收進範圍
+    var draft = OpenTeamDraft(c)
+    try expect(draft.sizeReady && !draft.editSize && draft.minNeed == max(1, (c.teamMin ?? 1) - 1) && draft.maxNeed == (c.teamMax ?? 2) - 1 && !draft.needHint.isEmpty, "開隊表單帶出的每隊人數不對")
+    try expect(draft.problem == L("請填隊名"), "沒填隊名也能送出")
+    draft.title = "  契約測試一號 "
+    try expect(draft.problem == L("先對照官方公告，按「人數確認」"), "還沒按人數確認也能送出")
+    draft.confirmed = true
+    try expect(draft.problem == L("至少選 1 項想找的技能"), "沒選技能也能送出")
+    let seven = Array(meta.skills.prefix(7)).map { $0.id }
+    for (i, id) in seven.enumerated() { let why = draft.toggle(id); try expect((why != nil) == (i == 6), "想找的技能上限不是 6 項") }
+    draft.toggleMust(seven[0]); _ = draft.toggle(seven[0])
+    try expect(draft.picked.count == 5 && draft.must.isEmpty, "取消一項技能後，「一定要會」沒有跟著拿掉")
+    for id in seven { if draft.picked.contains(id) { _ = draft.toggle(id) } }
+    _ = draft.toggle(skillId["簡報設計"]!); _ = draft.toggle(skillId["UI/UX 設計"]!)
+    draft.setSize(min: 2, max: 2)
+    try expect(!draft.confirmed && draft.need == 1, "改了每隊人數之後沒有要求重新確認，或還缺幾人沒有收進範圍")
+    draft.setSize(min: c.teamMin, max: c.teamMax); draft.confirmed = true
+    draft.need = 3; draft.clampNeed(); draft.hoursPerWeek = 4
+    draft.intro = "想做校園二手教科書平台，缺會做簡報和介面的隊友。"
+    try expect(draft.problem == nil && draft.need == 3, "開隊表單填好了還不能送出")
+    let body = draft.body(competitionId: c.id)
+    try expect(body.title == "契約測試一號" && body.sizeMin == nil && body.sizeMax == nil && body.sizeConfirmed && body.skills.count == 2, "開隊表單組出的請求不對")
     team = try await api.post("/cases", body, as: TeamDetail.self); try checkTeam(team)
     roleId = team.roles[0].id
     try expect(team.status == "OPEN" && team.need == 3 && team.competitionId == c.id && team.isOwner && team.sizeConfirmedAt != nil, "開隊後的狀態不對")
@@ -469,14 +507,18 @@ await step("提前成隊與報名追蹤：POST /cases/{id}/form、PUT advisor Ad
     try await login(1)
     let found = try await api.put("/cases/\(team.id)/advisor", AdvisorBody(found: true), as: TeamDetail.self); try checkTeam(found)
     try expect(found.advisorFoundAt != nil, "勾了已找到指導老師，時間沒有記下來")
+    try expect(found.rowAdvisor.state == .done && found.canTickAdvisor && found.canMark && found.sizeConfirmed, "報名追蹤：勾了指導老師之後的畫面狀態不對")
+    try expect((found.markBlocked == nil) == found.sizeOk, "報名追蹤：能不能標記已報名和人數規定不一致")
     let reg = try await api.post("/cases/\(team.id)/registration", as: TeamDetail.self); try checkTeam(reg)
     try expect(reg.status == "IN_PROGRESS" && reg.rosterLocked == true && reg.registeredAt != nil, "標記已報名後的狀態不對")
+    try expect(reg.rowRegistered.state == .done && reg.canUnmark && !reg.canMark && !reg.canChange && reg.trackFolded == L("已報名"), "報名追蹤：標記已報名之後的畫面狀態不對")
     do { _ = try await api.post("/cases/\(team.id)/cancel", as: TeamDetail.self); throw Expect("名單鎖定後還能解散") }
     catch let e as APIClient.RequestError { try expect(e.status == 409, "預期 409，實際 \(e.status) \(e.code)") }
     do { _ = try await api.raw("DELETE", "/cases/\(team.id)/members/\(B.me.id)"); throw Expect("名單鎖定後還能請離") }
     catch let e as APIClient.RequestError { try expect(e.status == 409 && e.code == "ROSTER_LOCKED", "預期 409 ROSTER_LOCKED，實際 \(e.status) \(e.code)") }
     team = try await api.delete("/cases/\(team.id)/registration", as: TeamDetail.self); try checkTeam(team)
     try expect(team.status == "FORMED" && team.rosterLocked != true && team.registeredAt == nil, "取消標記後名單沒有解鎖")
+    try expect(team.canMark && !team.canUnmark && team.canChange && team.rowRegistered.state == .todo, "報名追蹤：取消標記之後的畫面狀態不對")
     return "已成隊 → 已找到指導老師 → 已報名（名單鎖定）→ 取消標記（名單解鎖）"
 }
 await step("退出、請離、解散：POST /cases/{id}/leave → LeaveResult；DELETE members/{userId}、POST cancel → TeamDetail") {
@@ -645,7 +687,7 @@ await step("註冊：POST /auth/register RegisterBody → AuthResponse；刪除�
 await step("通知連結 → 畫面（AppLink）；訊息清單的去重與排序（ChatLog）；系所依學院分組；文字裡的網址") {
     let links: [(String?, AppLink)] = [
         ("/messages?e=33", .engagement(33)), ("/messages/12", .conversation(12)), ("/messages", .messages),
-        ("/cases/7", .team(7)), ("/teams/7", .team(7)), ("/cases/27/review", .review(27)), ("/teams", .teams), ("/teams?tab=people", .teams),
+        ("/cases/7", .team(7)), ("/teams/7", .team(7)), ("/cases/27/review", .review(27)), ("/teams", .teams), ("/teams?tab=people", .people),
         ("/competitions/5", .competition(5)), ("/competitions", .competitions), ("/competitions?submit=1", .competitions), ("/", .competitions),
         ("/teachers?competition=9", .teachers(9)), ("/teachers", .teachers(nil)), ("/users/3", .resume(3)),
         ("/profile?tab=edit&sec=skills", .profile), ("/growth", .profile), ("/account?tab=settings", .account), ("/notifications", .notifications), ("/assistant", .assistant),

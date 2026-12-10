@@ -38,7 +38,8 @@ struct RootTabView: View {
         case .resume(let id): ResumeView(userId: id)
         case .notifications: NotificationsView()
         case .account: AccountView()
-        case .team, .review, .assistant: ComingSoonView()
+        case .team(let id): TeamView(id: id)
+        case .review, .assistant: ComingSoonView()
         }
     }
 }

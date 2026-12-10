@@ -116,7 +116,7 @@ struct LoginView: View {
             if app.meta == nil { app.meta = try? await app.api.get("/meta", as: Meta.self) }
             app.signedIn(auth)
             if mode == .register { app.tab = .profile }                 // 註冊完先到個人頁補技能
-        } catch { self.error = error.localizedDescription }
+        } catch { if !error.isCancellation { self.error = error.localizedDescription } }
     }
 }
 

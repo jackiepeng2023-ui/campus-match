@@ -89,6 +89,11 @@ struct AnyEncodable: Encodable {
 
 extension Notification.Name { static let sessionExpired = Notification.Name("sessionExpired") }
 
+extension Error {
+    /// 畫面離開（或重新出現）時，還沒回來的請求會被取消；那不是錯誤，不要跳訊息、也不要把人帶離這一頁
+    var isCancellation: Bool { self is CancellationError || (self as? URLError)?.code == .cancelled }
+}
+
 /// 登入憑證的存放處：iOS 用鑰匙圈（裝置第一次解鎖之後才讀得到，不會跟著備份到別的裝置）
 enum TokenStore {
     private static let service = "tw.edu.fcu.campusmatch", account = "token"

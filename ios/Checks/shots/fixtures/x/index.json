@@ -1,0 +1,13 @@
+{
+ "note": "不能申請這一隊的人",
+ "serverTime": "2026-12-08T06:33:36.052212044Z",
+ "routes": {
+  "GET /cases/28": "../v/cases_28.json",
+  "GET /cases/wall": "cases_wall.json",
+  "GET /cases/wall?competitionId=6": "cases_wall_competitionId=6.json",
+  "GET /conversations": "conversations.json",
+  "GET /me": "me.json",
+  "GET /me/notifications": "../b/me_notifications.json",
+  "GET /meta": "../a/meta.json"
+ }
+}

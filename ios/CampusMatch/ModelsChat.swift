@@ -205,7 +205,7 @@ extension Conversation {
 /// 通知與系統訊息裡的連結：後端給的是網頁的路徑，App 依路徑換到對應的畫面
 enum AppLink: Equatable {
     case engagement(Int), conversation(Int), messages
-    case team(Int), review(Int), teams
+    case team(Int), review(Int), teams, people
     case competition(Int), competitions
     case teachers(Int?)
     case resume(Int), profile, account, notifications, assistant
@@ -225,7 +225,7 @@ enum AppLink: Equatable {
             else if let id = number { self = .conversation(id) }
             else { self = .messages }
         case "cases", "teams":
-            if let id = number { self = parts.count > 2 && parts[2] == "review" ? .review(id) : .team(id) } else { self = .teams }
+            if let id = number { self = parts.count > 2 && parts[2] == "review" ? .review(id) : .team(id) } else { self = query["tab"] == "people" ? .people : .teams }
         case "competitions": self = number.map { .competition($0) } ?? .competitions
         case "teachers": self = .teachers(query["competition"].flatMap { Int($0) })
         case "users": self = number.map { .resume($0) } ?? .unknown

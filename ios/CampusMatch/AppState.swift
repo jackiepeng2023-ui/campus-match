@@ -1,7 +1,4 @@
 import SwiftUI
-#if canImport(FoundationNetworking)
-import FoundationNetworking
-#endif
 
 /// 主選單五格：找比賽、找隊友、找老師、訊息、個人頁（和網頁相同）
 enum AppTab: String, Hashable, CaseIterable {
@@ -61,6 +58,8 @@ final class AppState: ObservableObject {
     @Published var paths: [AppTab: [Route]] = [:]
     /// 找老師的排序依據要帶哪一場比賽（從比賽頁、報名追蹤連過來時設定）
     @Published var teacherCompetition: Int?
+    /// 找隊友那一格停在「找同學」（否則是「找隊伍」）
+    @Published var teamsPeople = false
     /// 目前開著的對話：這個對話的新訊息不算未讀
     var activeConversation: Int?
 
@@ -132,7 +131,7 @@ final class AppState: ObservableObject {
     }
     /// 畫面離開時還沒回來的請求會被取消，那不是錯誤，不跳訊息
     func fail(_ error: Error) {
-        if error is CancellationError || (error as? URLError)?.code == .cancelled { return }
+        if error.isCancellation { return }
         notify(error.localizedDescription, .error)
     }
 
@@ -229,7 +228,8 @@ final class AppState: ObservableObject {
         case .messages: paths[.messages] = []; tab = .messages
         case .team(let id): paths[.teams] = [.team(id)]; tab = .teams
         case .review(let id): paths[.teams] = [.team(id), .review(id)]; tab = .teams
-        case .teams: paths[.teams] = []; tab = .teams
+        case .teams: teamsPeople = false; paths[.teams] = []; tab = .teams
+        case .people: teamsPeople = true; paths[.teams] = []; tab = .teams
         case .competition(let id): paths[.competitions] = [.competition(id)]; tab = .competitions
         case .competitions: paths[.competitions] = []; tab = .competitions
         case .teachers(let competition): teacherCompetition = competition; paths[.teachers] = []; tab = .teachers

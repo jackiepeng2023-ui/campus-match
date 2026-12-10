@@ -99,6 +99,7 @@ struct ChatView: View {
         VStack(spacing: 0) {
             if let c = conv {
                 header(c)
+                if c.isTeam, let t = team, t.isMember, t.active { RegistrationTrackView(team: t) { team = $0 } }
                 ScrollViewReader { proxy in
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 10) {
@@ -240,6 +241,7 @@ struct ChatView: View {
             if d.isTeam { team = try? await app.api.get("/cases/\(d.team.id)", as: TeamDetail.self) }
             else if let p = d.peer { peer = try? await app.api.get("/users/\(p.id)/resume", as: Resume.self) }      // 只拿技能階級；不含分數
         } catch {
+            if error.isCancellation { return }                  // 畫面剛出現時 SwiftUI 可能先取消再重跑一次；重跑的那一次會把資料載回來
             let gone = (error as? APIClient.RequestError)?.status == 404
             app.notify(gone ? L("找不到這個對話，可能已經離開隊伍") : error.localizedDescription, .error)
             app.popToRoot(.messages)

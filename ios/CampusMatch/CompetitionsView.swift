@@ -11,6 +11,7 @@ struct CompetitionsView: View {
     @State private var counts: [Int: Int] = [:]                 // 比賽 → 正在找人的隊伍數
     @State private var mine: [Int: TeamCard] = [:]              // 比賽 → 我在這場比賽的隊伍
     @State private var wanting: Int? = nil
+    @State private var opening: OpenTarget?
 
     private func inStatus(_ c: Competition) -> Bool { status == "all" || (status == "closed" ? c.isClosed : !c.isClosed) }
     private var categories: [String] {
@@ -53,13 +54,14 @@ struct CompetitionsView: View {
                 Text(summary).font(.footnote).foregroundStyle(Fomo.muted).fixedSize(horizontal: false, vertical: true)
                 LazyVStack(spacing: 14) {
                     ForEach(shown) { c in
-                        CompetitionCardView(c: c, myTeam: mine[c.id], teams: counts[c.id] ?? 0, busy: wanting == c.id, want: { Task { await toggleWant(c) } })
+                        CompetitionCardView(c: c, myTeam: mine[c.id], teams: counts[c.id] ?? 0, busy: wanting == c.id, want: { Task { await toggleWant(c) } }, open: { opening = OpenTarget(id: c.id) })
                     }
                 }
             }
         }
         .task { await load() }
         .refreshable { await load() }
+        .sheet(item: $opening) { o in OpenTeamSheet(competitionId: o.id) }
         .onChange(of: status) { _, _ in if !category.isEmpty && !categories.contains(category) { category = "" } }
     }
 
@@ -89,6 +91,9 @@ struct CompetitionsView: View {
     }
 }
 
+/// 要替哪一場比賽開隊（「我要開隊」的視窗用）
+struct OpenTarget: Identifiable { let id: Int }
+
 /// 找比賽的一張卡片
 struct CompetitionCardView: View {
     @EnvironmentObject var app: AppState
@@ -97,6 +102,7 @@ struct CompetitionCardView: View {
     let teams: Int
     let busy: Bool
     let want: () -> Void
+    let open: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 11) {
@@ -118,12 +124,14 @@ struct CompetitionCardView: View {
                 if c.advisorRequired == true { Tag(text: L("需指導老師"), tone: .blue) }
                 ForEach(c.skills.prefix(3)) { s in Tag(text: S(s.name)) }
             }
+            if let t = myTeam { Tag(text: F("我的隊伍：{0}", t.title), tone: .peach) }
+            else if teams > 0 { Text(F("{0} 隊正在找人", teams)).font(.subheadline.weight(.heavy)).foregroundStyle(Fomo.ink) }
+            else { T(c.isClosed ? "報名已截止" : "還沒有隊伍").font(.caption).foregroundStyle(Fomo.muted) }
             HStack(alignment: .center, spacing: 8) {
-                if let t = myTeam { Tag(text: F("我的隊伍：{0}", t.title), tone: .peach) }
-                else if teams > 0 { Text(F("{0} 隊正在找人", teams)).font(.subheadline.weight(.heavy)).foregroundStyle(Fomo.ink) }
-                else { T(c.isClosed ? "報名已截止" : "還沒有隊伍").font(.caption).foregroundStyle(Fomo.muted) }
                 Spacer(minLength: 0)
                 Button(L("看這場比賽")) { app.push(.competition(c.id)) }.buttonStyle(.fomo(.white, small: true))
+                if let t = myTeam { Button(L("到我的隊伍")) { app.push(.team(t.id), on: .teams) }.buttonStyle(.fomo(.primary, small: true)) }
+                else if c.canOpen { Button(L("我要開隊"), action: open).buttonStyle(.fomo(.primary, small: true)) }
             }
         }
         .card()
@@ -158,6 +166,7 @@ struct CompetitionDetailView: View {
     @State private var teams: [TeamCard] = []
     @State private var busy = false
     @State private var applying: TeamCard?
+    @State private var opening = false
 
     var body: some View {
         PageScroll {
@@ -172,6 +181,8 @@ struct CompetitionDetailView: View {
         .task { await load(); if let t = DevShots.value("apply") { applying = teams.first { $0.id == t } } }
         .refreshable { await load() }
         .sheet(item: $applying) { t in ApplySheet(team: t) { await load() } }
+        .sheet(isPresented: $opening, onDismiss: { Task { await load() } }) { OpenTeamSheet(competitionId: id) }
+        .devOpen("open", $opening)
     }
 
     @ViewBuilder private func info(_ c: Competition) -> some View {
@@ -210,7 +221,7 @@ struct CompetitionDetailView: View {
             Tag(text: F("{0} 隊", teams.count))
         }
         if teams.isEmpty {
-            EmptyState(title: L("這場比賽還沒有隊伍在找人"), pose: nil).softCard()
+            EmptyState(title: L("這場比賽還沒有隊伍在找人"), note: c.canOpen && c.myTeam == nil ? L("你可以當第一隊：按下面的「我要開隊」。") : "", pose: nil).softCard()
         }
         ForEach(teams) { t in
             TeamListRow(t: t, hasTeam: c.myTeam != nil) { applying = t }
@@ -234,7 +245,14 @@ struct CompetitionDetailView: View {
                 Button(L("到我的隊伍")) { app.push(.team(mine.id), on: .teams) }.buttonStyle(.fomo(.primary, block: true))
             }
             .card()
-        } else if !c.canOpen {
+        } else if c.canOpen {
+            VStack(alignment: .leading, spacing: 8) {
+                T("我要開隊").font(.title3.weight(.black)).foregroundStyle(Fomo.ink)
+                T("填隊名、要找幾個人和需要的技能，隊伍就會出現在「找隊友」，可以開始邀請同學。").font(.footnote).foregroundStyle(Fomo.muted).fixedSize(horizontal: false, vertical: true)
+                Button(action: { opening = true }) { Label(L("我要開隊"), systemImage: "plus") }.buttonStyle(.fomo(.primary, block: true))
+            }
+            .card()
+        } else {
             VStack(alignment: .leading, spacing: 6) {
                 Text(c.cannotOpen.title).font(.headline.weight(.heavy)).foregroundStyle(Fomo.ink)
                 Text(c.cannotOpen.note).font(.footnote).foregroundStyle(Fomo.muted).fixedSize(horizontal: false, vertical: true)
@@ -250,7 +268,7 @@ struct CompetitionDetailView: View {
             let (a, b) = try await (comp, wall)
             c = a; teams = b
         }
-        if !ok && c == nil { app.popToRoot(.competitions) }
+        if !ok && c == nil && !Task.isCancelled { app.popToRoot(.competitions) }      // 被取消的那一次不算失敗：畫面剛出現時 SwiftUI 可能先取消再重跑
     }
 
     private func toggleWant(_ current: Competition) async {
@@ -335,6 +353,6 @@ struct ApplySheet: View {
             app.notify(L("申請送出了，可以先和隊長聊聊"), .success)
             await done()
             await app.open(link: "/messages?e=\(e.id)")
-        } catch { self.error = error.localizedDescription }
+        } catch { if !error.isCancellation { self.error = error.localizedDescription } }
     }
 }

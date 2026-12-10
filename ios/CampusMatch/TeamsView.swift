@@ -1,8 +1,10 @@
 import SwiftUI
 
-/// 找隊友：看哪些隊伍在找人
+/// 找隊友：看哪些隊伍在找人（找隊伍），或找可以邀請的同學（找同學）
 struct TeamsView: View {
     @EnvironmentObject var app: AppState
+    @State private var opening = false
+    @State private var peek: TeamCard?
     @State private var teams: [TeamCard] = []
     @State private var loaded = false
     @State private var query = ""
@@ -35,29 +37,13 @@ struct TeamsView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 16)).overlay { RoundedRectangle(cornerRadius: 16).stroke(Fomo.ink, lineWidth: 2) }
                 .accessibilityLabel(Text(L("Fomo鬆 橫幅：找到跨系夥伴，讓你的創意有人一起完成")))
             PageHeader(title: L("找隊友"), lead: L("看哪些隊伍在找人，或找可以邀請的同學。"))
-            HStack(spacing: 10) {
-                TextField(L("搜尋比賽、隊名、技能…"), text: $query).autocorrectionDisabled().textInputAutocapitalization(.never).submitLabel(.search).fieldBox()
-                    .onSubmit { Task { await load() } }
-                Button(L("搜尋")) { Task { await load() } }.buttonStyle(.fomo)
-            }
-            FlowLayout(spacing: 9) {
-                FilterPill(text: L("全部"), on: !fit && !mine && category.isEmpty) { reset() }
-                FilterPill(text: L("適合我"), on: fit) { fit.toggle(); mine = false; Task { await load() } }
-                FilterPill(text: L("我的隊伍"), on: mine) { mine.toggle(); fit = false; Task { await load() } }
-                ForEach(categories, id: \.self) { c in FilterPill(text: S(c), on: category == c) { category = category == c ? "" : c } }
-            }
-            if !loaded { LoadingRow() }
-            else if shown.isEmpty {
-                EmptyState(title: L(mine ? "你還沒有加入任何隊伍" : filtered ? "沒有符合條件的隊伍" : "目前沒有隊伍在找人"),
-                           note: L(mine ? "選一場比賽開隊，或在這裡找一隊申請。" : filtered ? "換個關鍵字，或清除篩選看看全部。" : "當第一個開隊的人：開隊只要填隊名和想找的技能。")) {
-                    if filtered || mine { Button(L("看全部隊伍")) { reset() }.buttonStyle(.fomo(.white, small: true)) }
-                }
-                .softCard()
-            } else {
-                Text(summary).font(.footnote).foregroundStyle(Fomo.muted).fixedSize(horizontal: false, vertical: true)
-                LazyVStack(spacing: 14) { ForEach(shown) { t in TeamCardView(t: t) } }
-            }
+            Button(action: { opening = true }) { Label(L("我要開隊"), systemImage: "plus") }.buttonStyle(.fomo(.primary, block: true))
+            SegmentBar(options: [(false, L("找隊伍")), (true, L("找同學"))], selection: $app.teamsPeople)
+            if app.teamsPeople { PeopleView { opening = true } } else { wall }
         }
+        .sheet(isPresented: $opening) { OpenTeamSheet() }
+        .sheet(item: $peek) { t in TeamPeekSheet(t: t) { await load() } }
+        .devOpen("open", $opening)
         .task { await load() }
         .task {
             // 隊伍或申請有變動時（有人加入、成隊、被邀請）重新整理
@@ -72,6 +58,38 @@ struct TeamsView: View {
         .refreshable { await load() }
     }
 
+    /// 找隊伍：搜尋、篩選、隊伍卡片
+    @ViewBuilder private var wall: some View {
+        HStack(spacing: 10) {
+            TextField(L("搜尋比賽、隊名、技能…"), text: $query).autocorrectionDisabled().textInputAutocapitalization(.never).submitLabel(.search).fieldBox()
+                .onSubmit { Task { await load() } }
+            Button(L("搜尋")) { Task { await load() } }.buttonStyle(.fomo)
+        }
+        FlowLayout(spacing: 9) {
+            FilterPill(text: L("全部"), on: !fit && !mine && category.isEmpty) { reset() }
+            FilterPill(text: L("適合我"), on: fit) { fit.toggle(); mine = false; Task { await load() } }
+            FilterPill(text: L("我的隊伍"), on: mine) { mine.toggle(); fit = false; Task { await load() } }
+            ForEach(categories, id: \.self) { c in FilterPill(text: S(c), on: category == c) { category = category == c ? "" : c } }
+        }
+        if !loaded { LoadingRow() }
+        else if shown.isEmpty {
+            EmptyState(title: L(mine ? "你還沒有加入任何隊伍" : filtered ? "沒有符合條件的隊伍" : "目前沒有隊伍在找人"),
+                       note: L(mine ? "按「我要開隊」選一場比賽開隊，或在這裡找一隊申請。" : filtered ? "換個關鍵字，或清除篩選看看全部。" : "當第一個開隊的人：開隊只要填隊名和想找的技能。")) {
+                if filtered || mine { Button(L("看全部隊伍")) { reset() }.buttonStyle(.fomo(.white, small: true)) }
+                Button(L("我要開隊")) { opening = true }.buttonStyle(.fomo(.primary, small: true))
+            }
+            .softCard()
+        } else {
+            Text(summary).font(.footnote).foregroundStyle(Fomo.muted).fixedSize(horizontal: false, vertical: true)
+            LazyVStack(spacing: 14) { ForEach(shown) { t in TeamCardView(t: t) { open(t) } } }
+        }
+    }
+
+    /// 隊長與成員點卡片是進隊伍頁；其他人先看視窗，可以直接申請
+    private func open(_ t: TeamCard) {
+        if t.my.isMember || t.my.isOwner { app.push(.team(t.id)) } else { peek = t }
+    }
+
     private func reset() { query = ""; fit = false; mine = false; category = ""; Task { await load() } }
 
     private func load() async {
@@ -81,6 +99,7 @@ struct TeamsView: View {
         }
         loaded = true
         if !category.isEmpty && !categories.contains(category) { category = "" }
+        if let id = DevShots.value("peek") { peek = teams.first { $0.id == id } }
     }
 }
 
@@ -88,6 +107,7 @@ struct TeamsView: View {
 struct TeamCardView: View {
     @EnvironmentObject var app: AppState
     let t: TeamCard
+    let open: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 11) {
@@ -112,9 +132,10 @@ struct TeamCardView: View {
                 else { Tag(text: Labels.statusName(t.status), tone: statusTone(t.status)) }
                 Spacer(minLength: 0)
                 if let p = t.my.pending { Button(L("去聊聊")) { Task { await app.open(link: "/messages?e=\(p.id)") } }.buttonStyle(.fomo(.primary, small: true)) }
-                else { Button(t.openLabel) { app.push(.team(t.id)) }.buttonStyle(.fomo(.primary, small: true)) }
+                else { Button(t.openLabel, action: open).buttonStyle(.fomo(.primary, small: true)) }
             }
         }
         .card()
+        .contentShape(Rectangle()).onTapGesture(perform: open)
     }
 }
