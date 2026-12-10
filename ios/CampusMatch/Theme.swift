@@ -951,13 +951,20 @@ struct TextArea: View {
         let extra = 1.6 * font.pointSize - (font.ascender - font.descender)      // 行高 1.6：行和行之間補上差額，上下各補一半（和 css() 相同）
         let side: CGFloat = 13 + Fomo.thin, top: CGFloat = 10 + Fomo.thin + extra / 2
         let least: CGFloat = max(84, CGFloat(rows) * size * 1.6 + 20 + 2 * Fomo.thin)
-        TextField("", text: $text, prompt: Placeholder(placeholder), axis: .vertical)
+        TextField("", text: $text, axis: .vertical)
             .lineLimit(rows...14)
             .font(mono ? .system(size: size, design: .monospaced) : .px(size)).foregroundStyle(Fomo.ink).tint(Fomo.orange)
             .lineSpacing(max(0, extra))
             .focused($focused)
             .padding(.horizontal, side).padding(.vertical, top)
             .frame(minHeight: least, alignment: .topLeading)
+            .overlay(alignment: .topLeading) {                                 // 提示字自己畫：系統的提示字只有一行、太長會變成「…」，網頁的 textarea 會換行
+                if text.isEmpty && !placeholder.isEmpty {
+                    Text(placeholder).css(size, color: Fomo.hint).multilineTextAlignment(.leading)
+                        .padding(.horizontal, side).padding(.top, 10 + Fomo.thin).allowsHitTesting(false)
+                }
+            }
+            .clipped()
             .background(Fomo.card).clipShape(RoundedRectangle(cornerRadius: 12))
             .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(focused ? Fomo.ink : Fomo.lineStrong, lineWidth: Fomo.thin) }
             .background { if focused { RoundedRectangle(cornerRadius: 15).fill(Fomo.yellow).padding(-3) } }
