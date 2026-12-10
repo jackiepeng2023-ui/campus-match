@@ -47,14 +47,18 @@ enum WebFont {
         let han = UIFontDescriptor(fontAttributes: [.name: bold ? "PingFangTC-Semibold" : "PingFangTC-Regular"])
         let f: UIFont
         if mode == .uniform {
-            let noLatin = CharacterSet(charactersIn: Unicode.Scalar(0)...Unicode.Scalar(0x24F)!).inverted
-            f = UIFont(descriptor: han.addingAttributes([.characterSet: noLatin, .cascadeList: [latin, han]]), size: size)
+            f = UIFont(descriptor: han.addingAttributes([.characterSet: WebFont.notInArial, .cascadeList: [latin, han]]), size: size)
         } else {
             f = UIFont(descriptor: latin.addingAttributes([.cascadeList: [han]]), size: size)
         }
         cache[key] = f
         return f
     }
+    /// Arial 沒有的字（uniform 用）：蘋方只負責這些，Arial 有的字（英數、標點、箭頭）照樣用 Arial，和網頁挑字體的順序相同
+    private static let notInArial: CharacterSet = {
+        let arial = UIFont(name: "ArialMT", size: 12)?.fontDescriptor.object(forKey: .characterSet) as? CharacterSet
+        return (arial ?? CharacterSet(charactersIn: Unicode.Scalar(0)...Unicode.Scalar(0x24F)!)).inverted
+    }()
     /// 一行字原本的高度是字級的幾倍：有中文的那一行照蘋方（1.4），全是英數的照 Arial（1.15）。中文介面幾乎每一行都有中文，英文介面幾乎都是英數
     static func natural(_ mode: Mode = WebFont.mode) -> CGFloat { mode == .uniform ? 1.4 : I18n.isEn ? 1.15 : 1.4 }
 }

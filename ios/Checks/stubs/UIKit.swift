@@ -61,9 +61,12 @@ public final class UIFontDescriptor: @unchecked Sendable {
     public struct AttributeName: Hashable, Sendable { public static let name = AttributeName(), cascadeList = AttributeName(), family = AttributeName(), size = AttributeName(), characterSet = AttributeName(); let id = UUID() }
     public init(fontAttributes attributes: [AttributeName: Any] = [:]) {}
     public func addingAttributes(_ attributes: [AttributeName: Any] = [:]) -> UIFontDescriptor { self }
+    public func object(forKey anAttribute: AttributeName) -> Any? { nil }
 }
 public final class UIFont: @unchecked Sendable {
     public init(descriptor: UIFontDescriptor, size pointSize: CGFloat) {}
+    public init?(name fontName: String, size fontSize: CGFloat) {}
+    public var fontDescriptor: UIFontDescriptor { UIFontDescriptor() }
     public var lineHeight: CGFloat { 0 }
     public var ascender: CGFloat { 0 }
     public var descender: CGFloat { 0 }
