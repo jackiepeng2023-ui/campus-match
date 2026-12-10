@@ -142,7 +142,11 @@ struct TabBar: View {
                     .frame(maxWidth: .infinity, minHeight: 58)
                     .overlay(alignment: .top) { if on { Rectangle().fill(Fomo.orange).frame(height: 4) } }
                     // .tabbar .badge { top: 5px; left: calc(50% + 8px) }：左緣在這一格正中間往右 8，不論數字幾位
-                    .overlay(alignment: .top) { if t == .messages, app.unreadMessages > 0 { CountBadge(count: app.unreadMessages).alignmentGuide(HorizontalAlignment.center) { _ in -8 }.offset(y: 5) } }
+                    .overlay(alignment: .topLeading) {
+                        if t == .messages, app.unreadMessages > 0 {
+                            GeometryReader { g in CountBadge(count: app.unreadMessages).fixedSize().offset(x: g.size.width / 2 + 8, y: 5) }
+                        }
+                    }
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)

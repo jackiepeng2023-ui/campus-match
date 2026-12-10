@@ -1426,12 +1426,15 @@ struct Squirrel: View {
             switch pose {
             case .stand:
                 Image("squirrel-stand").resizable().scaledToFit().frame(width: size * 345 / 464, height: size)
+            // 圖鋪滿的是框「裡面」那一塊（.sq-frame img、.sticker 都是 box-sizing: border-box，框 2）：邊長比整顆少 4。沒有框的（頁首的 AI 助理）才鋪滿
             case .head, .wink:
                 Image(pose == .head ? "squirrel-head" : "squirrel-wink").resizable().scaledToFill()
-                    .frame(width: size, height: size, alignment: .bottom).background(Fomo.card).clipShape(Circle())
+                    .frame(width: size - (framed ? 4 : 0), height: size - (framed ? 4 : 0), alignment: .bottom).clipped()
+                    .frame(width: size, height: size).background(Fomo.card).clipShape(Circle())
                     .overlay { if framed { Circle().strokeBorder(Fomo.ink, lineWidth: 2) } }
             case .phone, .cheer:
                 Image(pose == .phone ? "sticker-phone" : "sticker-cheer").resizable().scaledToFill()
+                    .frame(width: size - 4, height: size - 4).clipped()
                     .frame(width: size, height: size).background(Fomo.cream).clipShape(Circle())
                     .overlay { Circle().strokeBorder(Fomo.ink, lineWidth: 2) }
                     .background { Circle().fill(Fomo.yellow).offset(x: 3, y: 4) }
