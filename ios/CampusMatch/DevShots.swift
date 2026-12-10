@@ -86,7 +86,7 @@ final class FixtureProtocol: URLProtocol {
 enum DevShots {
     static var active: Bool { Fixtures.active }
     /// App 啟動時呼叫（要在第一個請求送出之前）
-    static func prepare() { if active { _ = URLProtocol.registerClass(FixtureProtocol.self) } }
+    static func prepare() { if active { _ = Fixtures.use("a"); _ = URLProtocol.registerClass(FixtureProtocol.self) } }
 
     /// tour.json 的一步：換成哪一位示範同學、到哪一頁、要不要先打開什麼、拍幾頁
     struct Step: Decodable {
@@ -130,8 +130,11 @@ enum DevShots {
                 all[parts[0]] = parts.count > 1 ? parts[1] : ""
             }
             app.toast = nil
+            app.booting = true                               // 先回到啟動畫面：上一步的畫面整個拆掉，開著的視窗、捲到哪裡、還沒回來的請求都不會帶到下一步
+            await pause(0.6)
+            app.paths = [:]; app.tab = .competitions; app.teacherCompetition = nil
             if step.signedOut == true {
-                app.paths = [:]; app.me = nil; app.booting = false; persona = nil
+                app.me = nil; persona = nil
             } else {
                 let p = step.persona ?? "a"
                 if p != persona {
@@ -139,10 +142,9 @@ enum DevShots {
                     guard Fixtures.use(p), await enter(app) else { report.errors.append("\(step.name)：示範資料 \(p) 讀不到"); continue }
                     persona = p
                 }
-                app.paths = [:]; app.tab = .competitions; app.teacherCompetition = nil
                 if let link = step.link, !(await app.open(link: link)) { report.errors.append("\(step.name)：認不得的連結 \(link)") }
             }
-            app.epoch += 1                                   // 整個主畫面重建：上一步開著的視窗、捲到哪裡都歸零
+            app.booting = false
             await pause(step.wait ?? 1.5)
             for page in 0..<max(1, step.pages ?? 1) {
                 if page > 0 {
@@ -154,6 +156,7 @@ enum DevShots {
             }
         }
 
+        app.booting = false
         let r = Fixtures.report()
         report.missing = r.missing; report.blocked = r.blocked; report.approx = r.approx
         if let w = window { report.screen = "\(Int(w.bounds.width))×\(Int(w.bounds.height)) pt" }
@@ -170,7 +173,7 @@ enum DevShots {
     @MainActor private static func enter(_ app: AppState) async -> Bool {
         app.meta = try? await app.api.get("/meta", as: Meta.self)
         guard let me = try? await app.api.get("/me", as: Me.self) else { return false }
-        app.me = me; app.unread = me.unreadNotifications; app.booting = false
+        app.me = me; app.unread = me.unreadNotifications
         await app.loadConversations()
         return true
     }

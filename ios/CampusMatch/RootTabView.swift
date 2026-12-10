@@ -18,14 +18,14 @@ struct RootTabView: View {
     private func stack<Root: View>(_ tab: AppTab, @ViewBuilder root: () -> Root) -> some View {
         NavigationStack(path: Binding(get: { app.paths[tab] ?? [] }, set: { app.paths[tab] = $0 })) {
             root()
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .topBarLeading) { TopLogo() }
-                    ToolbarItem(placement: .topBarTrailing) { TopButtons(app: app) }
+                .toolbar(.hidden, for: .navigationBar)                       // 每一格的第一層用自己畫的那一列（和網頁的頁首相同）；往下一層才用系統的導覽列與返回
+                .safeAreaInset(edge: .top, spacing: 0) { TopBar() }
+                .navigationDestination(for: Route.self) { route in
+                    destination(route)
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbarBackground(Fomo.paper, for: .navigationBar)
+                        .toolbarBackground(.visible, for: .navigationBar)
                 }
-                .toolbarBackground(Fomo.paper, for: .navigationBar)
-                .toolbarBackground(.visible, for: .navigationBar)
-                .navigationDestination(for: Route.self) { route in destination(route) }
         }
         .tabItem { Label(tab.title, systemImage: tab.icon) }
         .tag(tab)
@@ -43,33 +43,30 @@ struct RootTabView: View {
     }
 }
 
-/// 每一格最上面那一列的左邊：松鼠與 FOMO鬆
-struct TopLogo: View {
-    var body: some View {
-        HStack(spacing: 8) {
-            Squirrel(pose: .head, size: 32)
-            (Text("FOMO").foregroundStyle(Fomo.ink) + Text("鬆").foregroundStyle(Fomo.orange)).font(.title3.weight(.black))      // 品牌名稱，不翻譯
-        }
-        .accessibilityElement(children: .ignore).accessibilityLabel(Text("Fomo鬆"))
-    }
-}
-/// 右邊：通知鈴鐺與自己的頭像（進個人管理中心）
-struct TopButtons: View {
-    @ObservedObject var app: AppState
+/// 每一格第一層最上面那一列：左邊松鼠與 FOMO鬆，右邊通知鈴鐺與自己的頭像（進個人管理中心）。底下一條深色線，和網頁的頁首相同
+struct TopBar: View {
+    @EnvironmentObject var app: AppState
     var body: some View {
         HStack(spacing: 10) {
+            Squirrel(pose: .head, size: 38)
+            (Text("FOMO").foregroundStyle(Fomo.ink) + Text("鬆").foregroundStyle(Fomo.orange)).font(.system(size: 24, weight: .black))      // 品牌名稱，不翻譯
+                .accessibilityLabel(Text("Fomo鬆"))
+            Spacer(minLength: 8)
             Button(action: { app.push(.notifications) }) {
-                Image(systemName: "bell").font(.system(size: 16, weight: .bold)).foregroundStyle(Fomo.ink)
-                    .frame(width: 36, height: 36).background(Fomo.card).clipShape(Circle())
+                Image(systemName: "bell").font(.system(size: 17, weight: .bold)).foregroundStyle(Fomo.ink)
+                    .frame(width: 40, height: 40).background(Fomo.card).clipShape(Circle())
                     .overlay { Circle().stroke(Fomo.ink, lineWidth: 2) }
-                    .overlay(alignment: .topTrailing) { if app.unread > 0 { CountBadge(count: app.unread).offset(x: 7, y: -6) } }
+                    .overlay(alignment: .topTrailing) { if app.unread > 0 { CountBadge(count: app.unread).offset(x: 6, y: -5) } }
             }
+            .buttonStyle(.plain)
             .accessibilityLabel(Text(app.unread > 0 ? F("通知中心，{0} 則未讀", app.unread) : L("通知中心")))
-            Button(action: { app.push(.account) }) {
-                AvatarView(name: app.me?.name, avatar: app.me?.profile?.avatar, size: 36, ring: true)
-            }
-            .accessibilityLabel(Text(F("個人管理中心（{0}）", app.me?.name ?? "")))
+            Button(action: { app.push(.account) }) { AvatarView(name: app.me?.name, avatar: app.me?.profile?.avatar, size: 40, ring: true) }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text(F("個人管理中心（{0}）", app.me?.name ?? "")))
         }
+        .padding(.horizontal, 16).padding(.vertical, 8)
+        .background { Fomo.paper.ignoresSafeArea(edges: .top) }
+        .overlay(alignment: .bottom) { Rectangle().fill(Fomo.ink).frame(height: 2) }
     }
 }
 

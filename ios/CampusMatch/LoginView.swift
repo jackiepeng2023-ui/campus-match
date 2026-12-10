@@ -6,7 +6,7 @@ struct AppRoot: View {
     var body: some View {
         Group {
             if app.booting { ZStack { Fomo.bg.ignoresSafeArea(); Squirrel(pose: .stand, size: 150) } }
-            else if let me = app.me { if me.isAdmin { AdminNoticeView() } else { RootTabView().id(app.epoch) } }
+            else if let me = app.me { if me.isAdmin { AdminNoticeView() } else { RootTabView() } }
             else { LoginView() }
         }
         .safeAreaInset(edge: .top, spacing: 0) { if app.me != nil && app.online == .polling { OfflineBar() } }

@@ -451,7 +451,7 @@ public extension View {
     func layoutPriority(_ value: Double) -> some View { _Modified() }
     func minimumScaleFactor(_ factor: CGFloat) -> some View { _Modified() }
     func lineSpacing(_ lineSpacing: CGFloat) -> some View { _Modified() }
-    func ignoresSafeArea(_ edges: Edge.Set = .all) -> some View { _Modified() }
+    func ignoresSafeArea(_ regions: SafeAreaRegions = .all, edges: Edge.Set = .all) -> some View { _Modified() }
     func clipped() -> some View { _Modified() }
     func accessibilityLabel(_ label: Text) -> some View { _Modified() }
     func accessibilityHidden(_ hidden: Bool) -> some View { _Modified() }
@@ -472,4 +472,10 @@ public extension View {
     func animation<V: Equatable>(_ animation: Animation?, value: V) -> some View { _Modified() }
     func task<T: Equatable>(id value: T, priority: TaskPriority = .userInitiated, @_inheritActorContext _ action: @escaping @Sendable () async -> Void) -> some View { _Modified() }
     func badge(_ label: Text?) -> some View { _Modified() }
+}
+
+public struct SafeAreaRegions: OptionSet, Sendable {
+    public let rawValue: UInt
+    public init(rawValue: UInt) { self.rawValue = rawValue }
+    public static let container = SafeAreaRegions(rawValue: 1), keyboard = SafeAreaRegions(rawValue: 2), all = SafeAreaRegions(rawValue: 3)
 }

@@ -1,4 +1,7 @@
 import SwiftUI
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 /// 主選單五格：找比賽、找隊友、找老師、訊息、個人頁（和網頁相同）
 enum AppTab: String, Hashable, CaseIterable {
@@ -58,8 +61,6 @@ final class AppState: ObservableObject {
     @Published var paths: [AppTab: [Route]] = [:]
     /// 找老師的排序依據要帶哪一場比賽（從比賽頁、報名追蹤連過來時設定）
     @Published var teacherCompetition: Int?
-    /// 換一個數字，主畫面就整個重建（畫面快照工具每一步用一次）
-    @Published var epoch = 0
     /// 目前開著的對話：這個對話的新訊息不算未讀
     var activeConversation: Int?
 
@@ -129,7 +130,11 @@ final class AppState: ObservableObject {
             if self?.toast?.id == t.id { self?.toast = nil }
         }
     }
-    func fail(_ error: Error) { notify(error.localizedDescription, .error) }
+    /// 畫面離開時還沒回來的請求會被取消，那不是錯誤，不跳訊息
+    func fail(_ error: Error) {
+        if error is CancellationError || (error as? URLError)?.code == .cancelled { return }
+        notify(error.localizedDescription, .error)
+    }
 
     /// 統一處理 API 動作：成功回傳 true，失敗跳出錯誤訊息
     @discardableResult
