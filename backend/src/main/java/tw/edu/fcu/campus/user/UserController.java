@@ -1,9 +1,12 @@
 package tw.edu.fcu.campus.user;
 
+import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import tw.edu.fcu.campus.common.ApiException;
 import tw.edu.fcu.campus.common.Current;
 import tw.edu.fcu.campus.common.Db;
+import tw.edu.fcu.campus.common.Messages;
 import tw.edu.fcu.campus.config.DbInit;
 import tw.edu.fcu.campus.config.DemoClock;
 import tw.edu.fcu.campus.llm.ExtractService;
@@ -11,6 +14,7 @@ import tw.edu.fcu.campus.notify.ApnsSender;
 import tw.edu.fcu.campus.notify.MailChannel;
 import tw.edu.fcu.campus.profile.SkillProfileService;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 
@@ -25,15 +29,26 @@ public class UserController {
     private final DemoClock clock;
     private final MailChannel mail;
     private final ApnsSender apns;
+    private final Messages messages;
 
-    public UserController(UserService users, Db db, DbInit dbInit, ExtractService extract, PeopleService people, DemoClock clock, MailChannel mail, ApnsSender apns) {
-        this.users = users; this.db = db; this.dbInit = dbInit; this.extract = extract; this.people = people; this.clock = clock; this.mail = mail; this.apns = apns;
+    public UserController(UserService users, Db db, DbInit dbInit, ExtractService extract, PeopleService people, DemoClock clock, MailChannel mail, ApnsSender apns, Messages messages) {
+        this.users = users; this.db = db; this.dbInit = dbInit; this.extract = extract; this.people = people; this.clock = clock; this.mail = mail; this.apns = apns; this.messages = messages;
     }
 
     // ----- 公開 -----
     @PostMapping("/auth/register") public Map<String, Object> register(@RequestBody UserService.RegisterIn in) { return users.register(in); }
     @PostMapping("/auth/login") public Map<String, Object> login(@RequestBody UserService.LoginIn in) { return users.login(in); }
     @GetMapping("/health") public Map<String, Object> health() { return Map.of("status", dbInit.ready ? "ok" : "starting", "ready", dbInit.ready); }
+
+    /**
+     * 伺服器文字的英文字典（中文句型 → 英文句型）。網頁的英文介面啟動時拿一次，用來把錯誤訊息、通知、系統訊息、固定選項顯示成英文。
+     * 不用登入就能拿：登入頁的錯誤訊息也要用。內容只有介面文字，沒有任何使用者資料。
+     */
+    @GetMapping(value = "/meta/i18n/{lang}", produces = "application/json;charset=UTF-8")
+    public ResponseEntity<String> i18n(@PathVariable String lang) {
+        if (!Messages.EN.equals(lang)) throw ApiException.notFound("沒有這個語言的字典");
+        return ResponseEntity.ok().cacheControl(CacheControl.maxAge(Duration.ofMinutes(5))).body(messages.json());
+    }
 
     /** 表單用參考資料 */
     @GetMapping("/meta")
@@ -84,6 +99,8 @@ public class UserController {
     @DeleteMapping("/me/awards/{id}") public Map<String, Object> deleteAward(@PathVariable int id) { return users.deleteAward(Current.id(), id); }
     /** 履歷上自己填的欄位：開放被邀請、自我介紹、頭像、合作偏好、可合作時段、每週時數、要不要公開證照與得獎的名稱 */
     @PutMapping("/me/profile") public Map<String, Object> profile(@RequestBody UserService.ProfileIn in) { return users.updateProfile(Current.id(), in); }
+    /** 介面語言：zh-TW 或 en。網頁切換語言、或第一次登入時存進來 */
+    @PutMapping("/me/locale") public Map<String, Object> locale(@RequestBody Map<String, Object> in) { return users.setLocale(Current.id(), in.get("locale")); }
     @PutMapping("/me/availability") public Map<String, Object> availability(@RequestBody UserService.AvailabilityIn in) { return users.updateAvailability(Current.id(), in); }
     @PostMapping("/me/graduation") public Map<String, Object> graduation(@RequestBody UserService.GraduationIn in) { return users.confirmGraduation(Current.id(), in); }
 

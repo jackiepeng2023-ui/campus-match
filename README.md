@@ -2,7 +2,7 @@
 
 ![Fomo鬆 橫幅：找到跨系夥伴，讓你的創意有人一起完成](web/src/assets/brand/banner-teammates-1024.webp)
 
-> **3.1 開發中（分支 `fomo-3.1`，2026-11-23；五頁介面 2026-12-07；示範日期與 AI 助理用語 2026-12-08；第 1 至 4 批（人數確認、每週時數、自動結束；報名追蹤的狀態標籤、等互評的示範隊伍；想參加的比賽、學生投稿比賽、AI 總開關、成長建議請 AI 回答；比賽來源與比賽抓取）2026-12-10，在分支 `ui-five-tabs`）**
+> **3.1 開發中（分支 `fomo-3.1`，2026-11-23；五頁介面 2026-12-07；示範日期與 AI 助理用語 2026-12-08；第 1 至 5 批（人數確認、每週時數、自動結束；報名追蹤的狀態標籤、等互評的示範隊伍；想參加的比賽、學生投稿比賽、AI 總開關、成長建議請 AI 回答；比賽來源與比賽抓取；繁體中文／英文切換）2026-12-10，在分支 `ui-five-tabs`）**
 >
 > 3.1 只做比賽，主線七步：選比賽 → 開隊 → 推薦／找隊 → 申請／邀請 → 洽談 → 成隊 → 報名追蹤，並加上即時通訊與新的介面（Fomo鬆）。
 > 網頁的主選單是五格：找比賽、找隊友（找隊伍、找同學）、找老師、訊息、個人頁；另有通知中心、個人管理中心與 AI 助理浮動視窗。
@@ -20,8 +20,9 @@
 > | [`docs/3.1/實作紀錄-第2批.md`](docs/3.1/實作紀錄-第2批.md) | 第 2 批：報名追蹤的狀態標籤與指導老師勾選、等互評的示範隊伍與 Demo 步驟、推薦比賽的排序依據 |
 > | [`docs/3.1/實作紀錄-第3批.md`](docs/3.1/實作紀錄-第3批.md) | 第 3 批：想參加的比賽、管理員的比賽表單與學生投稿、AI 功能總開關、成長建議的「請 AI 回答」與每一次送出前的確認：規則、API、測試結果、我自己決定的事、還沒做的 |
 > | [`docs/3.1/實作紀錄-第4批.md`](docs/3.1/實作紀錄-第4批.md) | 第 4 批：比賽來源（三層按鈕、授權依據與兩顆按鈕、候選清單、轉成草稿、貼網址）、抓取時守的規矩、測試結果、怎麼試、我自己決定的事、還沒做的 |
+> | [`docs/3.1/實作紀錄-第5批.md`](docs/3.1/實作紀錄-第5批.md) | 第 5 批：繁體中文／英文切換（語言怎麼決定、介面文字與伺服器訊息怎麼變成英文、固定選項、通知信、AI、同意條款）、測試結果、怎麼試、我自己決定的事、還沒做的 |
 > | [`docs/3.1/接入AI-API.md`](docs/3.1/接入AI-API.md) | 接上 Claude API 的步驟：建立金鑰、環境變數、總開關、三個功能各送什麼資料、用量與費用、沒有金鑰怎麼測、上線前要確認的事 |
-> | [`docs/3.1/screenshots/`](docs/3.1/screenshots) | 目前的畫面（62 張；`AI` 開頭的 5 張是接本機測試替身拍的成長建議與總開關，`C` 開頭的 10 張是接本機假來源站拍的比賽來源） |
+> | [`docs/3.1/screenshots/`](docs/3.1/screenshots) | 目前的畫面（72 張；`AI` 開頭的 5 張是接本機測試替身拍的成長建議與總開關，`C` 開頭的 10 張是接本機假來源站拍的比賽來源，`L` 開頭的 10 張是英文介面） |
 >
 > 已完成：M0（遷移工具、啟動檢查）、M1（只做比賽、開隊、隊伍牆）、M3（即時通訊）、M4 核心（提前成隊、退出與請離、報名追蹤）、新的網頁；
 > 五頁介面（找老師的完整排序、找同學與開放被邀請、個人履歷與合作偏好、標籤式互評、通知中心、個人管理中心）。
@@ -30,9 +31,9 @@
 > 和 2.0 不同、啟動前要知道的事：
 > 1. 專題、短期支援、研究協作已停用；成長儀表板與知識圖譜的畫面已移除（AI 成長建議 Prompt 搬到個人頁）。
 > 2. 正式模式（`APP_SEED_MODE=reference`）必須設 `APP_JWT_SECRET`、`APP_DEMO_CLOCK=false`、`APP_RESET_ON_START=false`，否則拒絕啟動。
-> 3. 測試改成 `backend/tools/fomo_e2e.py`（主線，277 項）、`web/tools/fomo_ui.cjs`（網頁，164 項）、`backend/tools/notify_e2e.py`（通知開關與 Email，58 項，要先啟動收信替身 `mail_sink.py`）
+> 3. 測試改成 `backend/tools/fomo_e2e.py`（主線，277 項）、`web/tools/fomo_ui.cjs`（網頁，164 項）、`backend/tools/notify_e2e.py`（通知開關與 Email，67 項，要先啟動收信替身 `mail_sink.py`）
 >    與 `web/tools/advice_ui.cjs`（成長建議的確認視窗與 AI 總開關，27 項，要先啟動 Claude API 的測試替身 `mock_anthropic.py`）；
->    比賽抓取是 `backend/tools/crawl_e2e.py`（124 項）與 `web/tools/crawl_ui.cjs`（38 項），要先啟動假來源站 `mock_sources.py`；2.0 的 `demo_e2e.py`、`ui_smoke.cjs` 已移除。
+>    比賽抓取是 `backend/tools/crawl_e2e.py`（124 項）與 `web/tools/crawl_ui.cjs`（38 項），要先啟動假來源站 `mock_sources.py`；英文介面是 `web/tools/i18n_ui.cjs`（29 項）；2.0 的 `demo_e2e.py`、`ui_smoke.cjs` 已移除。
 > 4. 示範模式的系統日期從基準日起算（`APP_DEMO_TODAY`，預設 `2026-12-08`），不一定是真實的今天：示範隊伍掛在真實的比賽上，這樣資料與測試才不會隨真實日期過期。
 >    登入頁會寫出系統日期。`APP_DEMO_TODAY=real` 改用真實日期；正式模式不看這個設定。
 > 5. 網頁開發時 WebSocket 也走代理；後端不在 8080 時用 `VITE_PROXY_TARGET` 指定。
@@ -72,6 +73,12 @@
 >    - 抓取時遵守對方的 robots.txt、放慢速度、被拒絕就停、不登入、不連內部位址；公告上的 Email、電話與聯絡人姓名遮掉，不存頁面全文。
 >    - 比賽多一欄「資料來源標示」，有填就顯示在比賽頁（`attribution`）。
 >    - 開發環境連不到外面的網站：這一批的測試都接本機的假來源站，教育部與逢甲的真實網站還沒有實測。
+> 13. 2026-12-10 第 5 批（《實作紀錄：第 5 批》）：
+>    - 介面可以在繁體中文與英文之間切換：切換鈕在登入頁右上角與「帳號設定」。第一次依瀏覽器的語言；登入後存進帳號，通知信用收件人帳號的語言寫。
+>    - 學生看得到的畫面、錯誤訊息、通知、對話裡的系統訊息、固定選項（技能、互評標籤、比賽類別、學制、證照）有英文；比賽簡章、科目名稱、老師資料、聊天訊息維持原文。
+>    - 資料庫與 API 一律是中文，英文是顯示的時候才換的；中文介面和切換前逐字相同，既有的測試都沒有改。
+>    - 註冊頁的同意內容：英文是參考翻譯，以繁體中文版為準，可以按「查看中文原文」在原地切換。
+>    - 管理後台還沒有翻；英文用語沒有母語者校對；學院與系所的英文名稱取自逢甲英文網站，對不上的維持中文。
 >
 > **以下是 2.0 的說明**，提到案件類型、成長儀表板、`demo_e2e.py`、`ui_smoke.cjs` 的段落還沒改寫（排在 M7）。
 
@@ -521,6 +528,7 @@ Base URL `/api/v1`；除註冊、登入、`/meta`、`/health` 外皆需 `Authori
 | 成長 | `GET /me/growth`、`GET /me/growth/graph`、`GET /me/growth/obsidian`、`POST /me/growth-prompt`；3.1 第 3 批：`GET /me/growth-advice/status`、`POST /me/growth-advice/preview`、`POST /me/growth-advice`（請 AI 回答：先預覽、同意才送） |
 | 想參加的比賽、投稿比賽（3.1 第 3 批） | `GET /me/wanted-competitions`、`PUT`／`DELETE /me/wanted-competitions/{competitionId}`；`GET`／`POST /me/competition-submissions`、`DELETE /me/competition-submissions/{id}`；管理員 `PUT /admin/competitions/{id}/reject`；AI 功能總開關 `GET`／`PUT /admin/ai` |
 | 比賽來源（3.1 第 4 批，ADMIN） | `GET /admin/crawl`、`PUT /admin/crawl/switch`；來源 `POST /admin/crawl/sources`、`PUT`／`DELETE /admin/crawl/sources/{id}`、`POST …/{id}/consent`、`PUT …/{id}/enabled`、`PUT …/{id}/auto`、`POST …/{id}/fetch`；候選 `GET /admin/crawl/candidates`、`POST /admin/crawl/candidates/{id}/draft`、`PUT /admin/crawl/candidates/{id}`；貼網址 `POST /admin/crawl/paste` |
+| 語言（3.1 第 5 批） | `GET /meta/i18n/en`（不用登入）：伺服器文字的英文字典（中文句型 → 英文句型），英文介面啟動時拿一次；`PUT /me/locale`（`{ "locale": "zh-TW" }` 或 `"en"`）把介面語言存進帳號；`GET /me` 與登入的回應多一個 `locale`（還沒選過是 `null`）。API 回傳的文字一律是中文，不看語言 |
 | 通知 | `GET /me/notifications`、`POST /me/notifications/read-all`、`POST /me/device-tokens`；通知開關是 `PUT /me/profile` 的 `notifyTeam`、`notifyMessage`；寄信狀態 `GET /admin/mail`（ADMIN，只有封數） |
 | 分析（ADMIN） | `GET /analytics/overview`、`/skill-gap`、`/funnel`、`/network`、`/recommendation-quality` |
 | 管理（ADMIN） | 參數與等級門檻 `GET/PUT /admin/params`；證據驗證 `GET /admin/evidence`、`PUT /admin/evidence/{credential\|award}/{id}`；證照對照表 `POST/DELETE /admin/certificates`；競賽 `GET/POST /admin/competitions`、`PUT/DELETE /admin/competitions/{id}`、`PUT …/approval`；教師 `POST /admin/teachers`、`PUT /admin/teachers/{id}`、`PUT …/active`（下架／恢復）、`PUT …/skills/{skillId}`、`GET /admin/teacher-skills/pending`；AI 擷取 `GET /admin/extract/status`、`POST /admin/extract/course-skills`、`POST /admin/extract/competition`；**AI 助理指標** `GET /admin/assistant/metrics`；科目對照、系所、時鐘、重置、稽核紀錄 |
@@ -629,7 +637,9 @@ npm run build && rm -rf ../backend/src/main/resources/static && cp -r dist ../ba
 | 正式模式 | `python3 backend/tools/reference_smoke.py`（啟動方式見檔頭） | 20 項：無示範資料、註冊與同意、科目表、能力盤點、證據驗證、三個 Agent、規則模式助理、時鐘與重置被擋 |
 | 成長建議的確認視窗與 AI 總開關（3.1） | 先啟動測試替身並讓後端接上它（同「AI 助理端到端」）→ `node web/tools/advice_ui.cjs http://localhost:8080 http://localhost:8089` | 27 項：送出前的確認視窗列出全文、取消與 Esc 不送、同意後送出的內容和視窗一字不差、每一次都要確認、模型失敗時退回複製、手機寬度、沒有同意的同學、管理頁的總開關 |
 | 比賽抓取（3.1） | 先啟動假來源站與測試替身：`python3 backend/tools/mock_sources.py 8090 8091 8092 8093`、`python3 backend/tools/mock_anthropic.py 8089`，後端以 `APP_CRAWL_CONTACT=crawl-test@campus.test APP_CRAWL_ALLOW_HOSTS=localhost:8090,localhost:8091,localhost:8092,localhost:8093 APP_CRAWL_GAP_MS=300 APP_CRAWL_TIMEOUT=3 APP_CRAWL_MAX_BYTES=262144` 加上「AI 助理端到端」的兩個變數啟動 → `python3 backend/tools/crawl_e2e.py http://localhost:8080`、`node web/tools/crawl_ui.cjs http://localhost:8080` | API 124 項、畫面 38 項：三層按鈕、授權依據與兩顆按鈕、候選清單、轉成草稿、AI 關閉時的人工表單、貼網址；robots.txt、表明身分、間隔、被拒絕就停、內部位址、大小與格式、轉址、連續失敗自動停用、自動抓取。全部連本機的假來源站，不連真實網站 |
-| 通知開關與 Email（3.1） | 先啟動收信替身：`python3 backend/tools/mail_sink.py 8025 8026`，後端以 `APP_MAIL_HOST=localhost APP_MAIL_PORT=8025 APP_MAIL_STARTTLS=false APP_BASE_URL=http://localhost:8080` 啟動 → `python3 backend/tools/notify_e2e.py` | 58 項：兩個開關、有人加入與退出的通知、信的內容與連結、新訊息的提醒（不在線上才寄、不放內容、30 分鐘一封）、寄信主機故障時操作照常。收信替身只在本機收信，不會轉寄 |
+| 通知開關與 Email（3.1） | 先啟動收信替身：`python3 backend/tools/mail_sink.py 8025 8026`，後端以 `APP_MAIL_HOST=localhost APP_MAIL_PORT=8025 APP_MAIL_STARTTLS=false APP_BASE_URL=http://localhost:8080` 啟動 → `python3 backend/tools/notify_e2e.py` | 67 項：兩個開關、有人加入與退出的通知、信的內容與連結、新訊息的提醒（不在線上才寄、不放內容、30 分鐘一封）、寄信主機故障時操作照常。收信替身只在本機收信，不會轉寄 |
+| 英文介面（3.1 第 5 批） | `node web/tools/i18n_ui.cjs http://localhost:8080`（需 Playwright；Demo 模式） | 29 項：語言怎麼決定與切換、存進帳號、登入頁的錯誤訊息、註冊頁的同意內容可以切回中文原文、52 個畫面逐一找殘留的中文（扣掉資料內容）、桌機與手機寬度沒有溢出、英文介面下功能照常、聊天訊息維持原文、AI 助理用英文問；截圖 `L1`–`L10` |
+| 語言字典的靜態檢查（3.1 第 5 批） | `cd web && I18N_REPORT=/tmp/i18n-report.json npx vite build && node tools/i18n_check.mjs /tmp/i18n-report.json --allow=Admin.vue,CrawlPanel.vue,CompetitionForm.vue && node tools/i18n_parity.mjs`；`python3 backend/tools/i18n_extract.py --check` | 畫面上每一段中文都有英文（管理頁專用的先放過）；網頁與後端的比對規則對 30 個案例得到相同的英文；後端每一個要翻的句型（635 句）都有英文、參數沒有對錯 |
 | 網頁 | `node web/tools/ui_smoke.cjs`（需 Playwright） | 14 個畫面：無 console／頁面／API 錯誤；畫面文字不含 undefined、NaN、寫壞的日期；截圖輸出到 `docs/screenshots/` |
 | iOS 契約 | `ios/Checks/contract.sh` | 21 項：App 的 `APIClient`＋`Models` 對實際後端（見 `ios/README.md`） |
 | iOS 型別 | `ios/Checks/typecheck.sh` | 17 個檔案，對介面樁 |
@@ -706,7 +716,7 @@ backend/
     llm/        ClaudeClient（Messages API）、SyllabusClient（公開課綱）、ExtractService（課綱 → 技能、簡章 → 草稿）
     crawl/      比賽來源（3.1）：SafeFetcher（對外連線的唯一出口：位址檢查、robots.txt、限速、大小與逾時）、Robots、FeedParser、HtmlTool、CrawlService、CrawlController
     user/ cases/ ranking/ review/ growth/ admin/ notify/   帳號與檔案、案件與狀態機、排序引擎、結案與互評、成長與分析、管理與排程、通知
-    common/ config/   Db 封裝、例外處理、JWT、DbInit（啟動模式）、DemoClock
+    common/ config/   Db 封裝、例外處理、JWT、DbInit（啟動模式）、DemoClock；Messages（伺服器文字的英文字典，resources/i18n/messages_en.json，3.1）
   src/main/resources/
     application.yml
     db/schema.sql（45 張表）、data.sql＋data-post.sql（Demo 種子）、
@@ -718,14 +728,18 @@ backend/
     demo_e2e.py、napai_e2e.py、reference_smoke.py     端到端測試
     mock_anthropic.py                                  Claude API 測試替身
     mock_sources.py、crawl_e2e.py                      比賽來源的假來源站與端到端測試（3.1）
+    i18n_extract.py                                    從 Java 原始碼抽出中文句型、檢查英文字典有沒有漏（3.1）
     agent_eval.py、eval/cases.json、eval/out/          AI 助理評測與結果
     export_validation.py                               場域驗證紀錄匯出（指標、回饋、操作軌跡）
     generate_seed.py、history.py                       Demo 種子（固定亂數種子）
     fcu_curriculum.py、skill_rules.csv、fcu_syllabus.py、ref_napai.py、data/   參考資料匯入
 web/
+  build/auto-i18n.mjs   打包時把畫面上的中文抽出來的外掛（3.1 第 5 批）
+  src/i18n.js、src/locales/en.json   語言切換與英文字典（3.1）；main.js 先決定語言再載入 boot.js
   src/views/   Login Home Assistant Competitions CompetitionDetail Cases CaseForm CaseDetail Review Profile PublicProfile Growth Admin
   src/components/   AgentTrace ActionCard CompetitionCard TeammatesCard TeachersCard SkillPicker CoursePicker KnowledgeGraph ScoreCard Stars
   tools/ui_smoke.cjs   網頁冒煙測試
+  tools/i18n_ui.cjs、i18n_check.mjs、i18n_parity.mjs   英文介面的網頁測試與字典檢查（3.1）
 ios/
   CampusMatch/   App 原始碼（18 個 Swift 檔）
   Checks/        契約測試與型別檢查（不屬於 App）
@@ -799,6 +813,9 @@ docs/
 | 14 | Email 通知只對本機的收信替身測過（3.1） | 真的寄信主機（STARTTLS、登入、寄件人限制、退信）沒有實跑 | 上線前用學校或實際要用的寄信服務寄一輪；寄信失敗不重寄，管理頁看得到失敗封數 |
 | 15 | 比賽抓取只對本機的假來源站測過（3.1） | 教育部 RSS 與逢甲列表頁在真實網站上讀不讀得到、對方的 robots.txt 准不准，都還不知道；用程式動態載入的列表與 PDF 附件讀不到 | 設定 `APP_CRAWL_CONTACT` 後在管理頁實際按一次；失敗時來源會用紅字寫原因。步驟在 [`docs/3.1/實作紀錄-第4批.md`](docs/3.1/實作紀錄-第4批.md) 第 9.2 節 |
 | 16 | 比賽來源的授權依據是管理員自己填的（3.1） | 系統無法驗證對方是否真的同意、使用條款是否允許；系統只能照 robots.txt | 逢甲的列表先問學校；彙整平台先取得對方同意；上線前請學校或法務確認 |
+| 17 | 英文介面只做學生看得到的畫面（3.1） | 管理後台專用的 347 段文字與管理用的伺服器訊息還是中文；英文介面的管理頁中英混雜，頁首有說明 | 管理員是校內人員，影響較小；要做再補字典 |
+| 18 | 英文用語沒有母語者校對；同意條款的英文是參考翻譯（3.1） | 檢查工具只保證每一句都有英文、參數沒有對錯；譯本的法律效力沒有確認 | 請人看過；上線前請學校或法務確認（這不是法律意見） |
+| 19 | 伺服器的文字靠句型比對換成英文（3.1） | 一句話由很多段拼起來、字典裡又沒有整行的樣子時，會留著中文；資料剛好和字典裡的詞完全相同時會顯示成英文 | 英文介面的測試逐頁找殘留的中文；發現就在字典補一行 |
 
 ---
 
@@ -814,6 +831,8 @@ docs/
 | 「今天的 AI 助理訊息已達上限」 | 每人每日 60 則 | 管理後台調 `assistant_daily_limit`；或直接用競賽、找隊友頁面 |
 | 個人頁的 AI 成長建議沒有「請 AI 回答」按鈕 | 沒有設定金鑰、管理員關掉 AI 功能總開關，或本人沒有開啟「AI 助理使用外部語言模型」（畫面會寫是哪一種） | 見 [`docs/3.1/接入AI-API.md`](docs/3.1/接入AI-API.md)；沒有接上時用「自己複製去貼」 |
 | 管理頁的「比賽來源」寫「還不能使用」，總開關按不動 | 伺服器沒有設定 `APP_CRAWL_CONTACT` | 設定寫進 User-Agent 的聯絡方式（Email 或網址）後重新啟動（§11.2） |
+| 畫面是英文（或中文），想換另一種 | 第一次打開時依瀏覽器的偏好語言決定；登入後照帳號存的語言 | 登入頁右上角，或「個人管理中心 › 帳號設定 › 語言」切換。切換會重新載入頁面 |
+| 英文介面上有些字是中文 | 比賽簡章、科目名稱、老師資料、聊天訊息、人名與隊名本來就維持原文；管理後台還沒有翻；管理員自己新增的技能與比賽類別、字典裡沒有的句子也會顯示中文 | 要補英文：介面文字加在 `web/src/locales/en.json`，伺服器的文字與固定選項加在 `backend/src/main/resources/i18n/messages_en.json`，再重新打包 |
 | 來源的開關按不動 | 還沒填授權依據與說明；依據是「已取得對方同意」的來源還沒按「確認已取得平台同意」 | 按「編輯」補上，原因會寫在來源下面 |
 | 「立即抓取」之後來源變成已關閉，出現紅字 | 對方拒絕讀取（401、403、429）、robots.txt 排除，或連續失敗 3 次 | 看紅字的原因；確定可以讀再重新啟用。被 robots.txt 排除的來源不要重開 |
 | 「立即抓取」成功但是 0 筆 | 標題沒有符合關鍵字，或列表是用程式動態載入的 | 調整關鍵字或「連結要含的文字」；動態載入的列表改用「貼網址」 |
@@ -854,6 +873,7 @@ docs/
 
 | 版本 | 日期 | 內容 |
 |---|---|---|
+| 3.1 第 5 批 | 2026-12-10 | 繁體中文／英文切換：登入頁與帳號設定的切換鈕、語言存進帳號（`users.locale`）、學生看得到的畫面 1,107 句與伺服器訊息、固定選項 830 句的英文、通知信依收件人語言、AI 助理認得英文的問法、同意內容可以切回中文原文；中文介面不變。管理後台還沒有翻（見《實作紀錄：第 5 批》） |
 | 3.1 第 4 批 | 2026-12-10 | 比賽來源：三層按鈕（總開關、各來源的開關、立即抓取）、候選清單、轉成草稿、貼網址；內建教育部 RSS 與逢甲校園活動兩個來源（預設關閉）；新增來源要填授權依據，彙整平台要先取得對方同意，「確認已取得平台同意」與「開啟自動抓取」兩顆按鈕；遵守 robots.txt、限速、不連內部位址；比賽多一欄資料來源標示。資料庫遷移 `V3_7_0`。細節見 [`docs/3.1/實作紀錄-第4批.md`](docs/3.1/實作紀錄-第4批.md) |
 | 3.1 第 3 批 | 2026-12-10 | 想參加的比賽（自己選、成長方向先列）；管理員的比賽表單；學生投稿比賽，核准後才上架、才能開隊；AI 功能總開關；AI 成長建議多一種「請 AI 回答」（只送階級版，每一次送出前本人確認，不保存內容與回答）；條款版本 v2.1；新增〈接入 AI API〉文件與 `web/tools/advice_ui.cjs`。資料庫遷移 `V3_6_0`。細節見 [`docs/3.1/實作紀錄-第3批.md`](docs/3.1/實作紀錄-第3批.md) |
 | 3.1 第 2 批 | 2026-12-10 | 報名追蹤的狀態標籤與指導老師勾選；等互評的示範隊伍；推薦比賽的排序依據寫在畫面。資料庫遷移 `V3_5_0`。細節見 [`docs/3.1/實作紀錄-第2批.md`](docs/3.1/實作紀錄-第2批.md) |

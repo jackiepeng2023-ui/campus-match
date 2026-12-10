@@ -262,15 +262,15 @@ const records = computed(() => (me.value?.credentials || []).filter(c => c.type 
 // 技能自評時寫的一句佐證：技能名稱 → 那句話
 const selfNote = computed(() => Object.fromEntries((me.value?.credentials || []).filter(c => c.type === 'SELF' && c.note).map(c => [c.skills, c.note])))
 const lacking = (c) => [...c.gaps, ...c.weaknesses]
-const count = (n, unit, empty = '') => n ? `${n} ${unit}` : empty
+const count = (n, text, empty = '') => n ? text : empty
 const sections = computed(() => [
   { key: 'basic', label: '基本資料' },
-  { key: 'skills', label: '專業技能', note: count(me.value.skills.length, '項', '還沒填') },
-  { key: 'records', label: '證照與作品集', note: count(records.value.length, '筆', '選填') },
-  { key: 'awards', label: '得獎紀錄', note: count(me.value.awards.length, '筆', '選填') },
+  { key: 'skills', label: '專業技能', note: count(me.value.skills.length, `${me.value.skills.length} 項`, '還沒填') },
+  { key: 'records', label: '證照與作品集', note: count(records.value.length, `${records.value.length} 筆`, '選填') },
+  { key: 'awards', label: '得獎紀錄', note: count(me.value.awards.length, `${me.value.awards.length} 筆`, '選填') },
   { key: 'prefs', label: '合作偏好' },
-  { key: 'grades', label: '修課成績', note: count(me.value.grades.length, '科', '選填') },
-  { key: 'reviews', label: '合作互評', note: count(reviews.value?.overall.n, '則') },
+  { key: 'grades', label: '修課成績', note: count(me.value.grades.length, `${me.value.grades.length} 科`, '選填') },
+  { key: 'reviews', label: '合作互評', note: count(reviews.value?.overall.n, `${reviews.value?.overall.n} 則`) },
 ])
 
 const f = reactive({ intro: '', avatar: null, prefTeam: '', prefComm: '', prefPlan: '', desiredRoles: '', hoursPerWeek: 8, slots: new Set() })

@@ -15,6 +15,7 @@ import tw.edu.fcu.campus.assistant.AssistantTools.Turn;
 import tw.edu.fcu.campus.cases.CaseService;
 import tw.edu.fcu.campus.common.ApiException;
 import tw.edu.fcu.campus.common.Db;
+import tw.edu.fcu.campus.common.Messages;
 import tw.edu.fcu.campus.config.DemoClock;
 import tw.edu.fcu.campus.llm.ClaudeClient;
 import tw.edu.fcu.campus.llm.ClaudeClient.LlmException;
@@ -206,7 +207,7 @@ public class AssistantService {
             apiContent.removeAll(); apiContent.addObject().put("role", "assistant").put("content", raw);
         }
         Map<String, Object> checks = check(raw, turn, meter.toolText.toString(), sid);
-        String content = plainWords(resolve(raw, turn));
+        String content = turn != null && "LLM".equals(mode) && english(turn.uid) ? plainWordsEn(resolve(raw, turn)) : plainWords(resolve(raw, turn));
         try {
             if (turn != null) db.exec("UPDATE agent_sessions SET aliases = cast(:a AS jsonb), state = cast(:st AS jsonb), updated_at = :n WHERE id = :s",
                     "a", tools.write(turn.aliases), "st", tools.write(turn.state), "n", Db.ts(clock.instant()), "s", sid);
@@ -245,7 +246,7 @@ public class AssistantService {
         ArrayNode messages = history(sid, botMsgId);
         messages.addObject().put("role", "user").put("content", tokenize(text, turn));
         ArrayNode defs = tools.definitions();
-        String system = systemPrompt();
+        String system = systemPrompt(english(turn.uid));
         int maxSteps = Math.max(2, profile.param("assistant_max_steps", 8));
         for (int step = 0; step < maxSteps; step++) {
             ClaudeClient.Reply reply = claude.send("assistant", turn.uid, claude.model(), system, messages, defs, null, ClaudeClient.MAX_REPLY);
@@ -309,7 +310,19 @@ public class AssistantService {
         return out;
     }
 
-    private String systemPrompt() {
+    // i18n:off 這一段是給 AI 模型的指示，不是介面文字
+    /** 這個帳號的介面語言是不是英文（D115） */
+    private boolean english(int uid) { return Messages.english(db.scalar(String.class, "SELECT locale FROM users WHERE id = :u", "u", uid)); }
+
+    private String systemPrompt(boolean english) {
+        String prompt = systemPromptZh();
+        if (!english) return prompt;
+        // 英文介面：工具回來的資料與這份指示都還是中文，只要求模型用英文寫回覆；專有名稱照原文，免得學生拿英文名稱去查不到
+        return prompt.replace("回覆用繁體中文", "回覆用英文（English）")
+                + "\n\n這位使用者的介面語言是英文：整則回覆用英文寫。比賽、科目、老師、同學與隊伍的名稱照原文，不要翻譯；技能名稱與階級可以用英文說明（初階 Basic、中階 Intermediate、進階 Advanced）。";
+    }
+
+    private String systemPromptZh() {
         String skills = String.join("、", db.list("SELECT name FROM skills ORDER BY category, id").stream().map(r -> (String) r.get("name")).toList());
         return """
                 你是逢甲大學「Fomo鬆」跨系找隊友平台的 AI 助理。學生會告訴你目標（想參加比賽、想組隊、想找指導老師、想知道自己的強弱項），你要把目標拆成步驟，依序呼叫工具，並根據每一步的結果決定下一步，最後給出清楚、可行動的建議。
@@ -332,14 +345,19 @@ public class AssistantService {
                 今天是 %s。技能分初階、中階、進階三個階級。""".formatted(skills, LocalDate.now(clock));
     }
 
+    // i18n:on
     // ---------- 規則模式：關鍵字判斷意圖，固定流程呼叫同一批工具 ----------
-    private static final Pattern P_FULL = Pattern.compile("全部|一次|完整|規劃|從頭|安排|一條龍|帶我|想參加.*(比賽|競賽)|幫我.*參賽");
-    private static final Pattern P_TEAM = Pattern.compile("隊友|組隊|找人|夥伴|互補|缺口|組員");
-    private static final Pattern P_TEACHER = Pattern.compile("老師|教授|指導|教師");
-    private static final Pattern P_PROFILE = Pattern.compile("技能|能力|盤點|強項|弱項|我的檔案|(?i)profile");
-    private static final Pattern P_DRAFT = Pattern.compile("建立|開隊|開案|發邀請|邀請|成立|發布");
-    private static final Pattern P_COMP = Pattern.compile("競賽|比賽|推薦|適合");
+    // i18n:off 比對用的關鍵字
+    // 每一條後半是英文的說法（D115）：英文介面的學生用英文問，固定流程一樣看得懂
+    static final Pattern P_FULL = Pattern.compile("全部|一次|完整|規劃|從頭|安排|一條龍|帶我|想參加.*(比賽|競賽)|幫我.*參賽"
+            + "|(?i)\\b(everything|all at once|step by step|plan|walk me through)\\b|\\bwant to (join|enter|take part in)\\b.*\\b(competitions?|contests?|hackathons?)\\b");
+    static final Pattern P_TEAM = Pattern.compile("隊友|組隊|找人|夥伴|互補|缺口|組員|(?i)\\b(teammates?|team ?up|partners?|complement\\w*|gaps?)\\b");
+    static final Pattern P_TEACHER = Pattern.compile("老師|教授|指導|教師|(?i)\\b(teachers?|professors?|advis\\w+|mentors?|supervis\\w+|coach\\w*)\\b");
+    static final Pattern P_PROFILE = Pattern.compile("技能|能力|盤點|強項|弱項|我的檔案|(?i)\\b(profile|skills?|strengths?|strong|weak\\w*|abilit\\w+)\\b");
+    static final Pattern P_DRAFT = Pattern.compile("建立|開隊|開案|發邀請|邀請|成立|發布|(?i)\\b(create|set up|invit\\w+|publish)\\b|\\b(open|start|form) (a|my|the) team\\b");
+    static final Pattern P_COMP = Pattern.compile("競賽|比賽|推薦|適合|(?i)\\b(competitions?|contests?|hackathons?|recommend\\w*|suitable)\\b");
 
+    // i18n:on
     private String[] ruleMode(Turn turn, int sid, int botMsgId, String text, Meter meter) {
         ObjectNode none = json.createObjectNode();
         StringBuilder sb = new StringBuilder();
@@ -355,7 +373,7 @@ public class AssistantService {
             Map<String, Set<Integer>> owners = new HashMap<>();
             for (var c : comps)
                 for (String tok : (c.get("name") + " " + c.get("short_name")).toLowerCase().split("[\\s（）()「」：:，,、－─\\-—·]+"))
-                    if (tok.length() >= 3 && !tok.matches("\\d+") && !tok.matches("第?[\\d一二三四五六七八九十]+屆|\\d+\\s*年度?")) owners.computeIfAbsent(tok, k -> new HashSet<>()).add(Db.i(c.get("id")));
+                    if (tok.length() >= 3 && !tok.matches("\\d+") && !tok.matches("第?[\\d一二三四五六七八九十]+屆|\\d+\\s*年度?")) owners.computeIfAbsent(tok, k -> new HashSet<>()).add(Db.i(c.get("id")));      // i18n:skip
             int best = 0;
             for (var e : owners.entrySet())
                 if (e.getValue().size() == 1 && e.getKey().length() > best && lower.contains(e.getKey())) { best = e.getKey().length(); named = e.getValue().iterator().next(); }
@@ -475,6 +493,7 @@ public class AssistantService {
         return text;
     }
 
+    // i18n:off 把模型回覆裡的內部用語換成白話：比對用的字，以及工具代號的中文名稱
     private static final Map<String, String> TOOL_NAMES = Map.of("get_my_skill_profile", "整理技能", "recommend_competitions", "找比賽", "search_competitions", "找比賽",
             "get_competition", "找比賽", "recommend_teammates", "找隊友", "recommend_teachers", "找老師", "draft_team_case", "擬開隊草稿");
 
@@ -491,8 +510,28 @@ public class AssistantService {
         return s;
     }
 
+    private static final Map<String, String> TOOL_NAMES_EN = Map.of("get_my_skill_profile", "skill summary", "recommend_competitions", "competition search", "search_competitions", "competition search",
+            "get_competition", "competition search", "recommend_teammates", "teammate search", "recommend_teachers", "teacher search", "draft_team_case", "team draft");
+
+    /**
+     * 英文回覆用的同一道保險（D115）：模型用英文寫的時候，內部用語換成英文的白話，不要把中文的白話塞進英文句子裡。
+     * 中文的內部名詞（模型有時會照抄工具結果裡的字）也換成英文。
+     */
+    static String plainWordsEn(String s) {
+        if (s == null) return null;
+        s = s.replace("契合度", "fit").replace("媒合分數", "recommendation order").replace("資格閘門", "eligibility requirements").replace("閘門", "requirements")
+                .replace("規則模式", "fixed flow").replace("能力盤點模組", "skill summary");
+        s = s.replaceAll("(?i)\\bskill profile\\b", "skill record").replaceAll("(?i)\\b(?:fit|match(?:ing)?) scores?\\b", "recommendation order")
+                .replaceAll("(?i)\\beligibility gates?\\b", "eligibility requirements").replaceAll("(?i)\\brule(?:-based)? mode\\b", "fixed flow")
+                .replaceAll("(?i)\\bcompetition agent\\b|競賽\\s*Agent", "competition search").replaceAll("(?i)\\bstudent agent\\b|學生\\s*Agent", "teammate search")
+                .replaceAll("(?i)\\bteacher agent\\b|教師\\s*Agent", "teacher search").replaceAll("(?i)\\bmatching agent\\b|媒合\\s*Agent", "recommendations");
+        for (var e : TOOL_NAMES_EN.entrySet()) s = s.replace(e.getKey(), e.getValue());
+        return s;
+    }
+
     private static final Pattern NUM = Pattern.compile("(?:契合度|分數|總分)\\s*[:：]?\\s*(\\d+(?:\\.\\d+)?)|(\\d+(?:\\.\\d+)?)\\s*分(?!鐘|之|析|工|享|配|別|類|數|組)|(\\d{4}-\\d{2}-\\d{2})");
 
+    // i18n:on
     /** 輸出檢核：回覆中的分數、日期、學生代號，必須出現在這個對話的工具結果裡 */
     private Map<String, Object> check(String raw, Turn turn, String toolText, int sid) {
         Map<String, Object> out = new LinkedHashMap<>();
@@ -604,7 +643,7 @@ public class AssistantService {
         if (!admin && Db.i(s.get("user_id")) != uid) throw ApiException.forbidden("這不是你的對話");
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("sessionId", sessionId); out.put("createdAt", s.get("createdAt"));
-        out.put("note", "學生以代號表示；使用者訊息只在本人匯出時包含。工具輸出即當時交給語言模型的內容。");
+        out.put("note", "學生以代號表示；使用者訊息只在本人匯出時包含。工具輸出即當時交給語言模型的內容。");      // i18n:skip 管理員的匯出檔
         List<Map<String, Object>> msgs = new ArrayList<>();
         for (var m : db.list("""
                 SELECT id, role, CASE WHEN role = 'user' AND NOT :own THEN '（使用者訊息，管理員檢視時不顯示）' ELSE content END content, mode, status, stop, notice,
@@ -655,7 +694,7 @@ public class AssistantService {
         double cost = (((Number) t.get("inputTokens")).doubleValue() * priceIn + ((Number) t.get("outputTokens")).doubleValue() * priceOut) / 1_000_000;
         turns.put("estimatedCostUsd", Math.round(cost * 10000) / 10000.0);
         turns.put("costPerTurnUsd", n == 0 ? null : Math.round(cost / n * 10000) / 10000.0);
-        turns.put("priceNote", "以設定的單價估算：輸入 " + priceIn + "、輸出 " + priceOut + " 美元／百萬 token（APP_ANTHROPIC_PRICE_IN／OUT），實際以帳單為準");
+        turns.put("priceNote", "以設定的單價估算：輸入 " + priceIn + "、輸出 " + priceOut + " 美元／百萬 token（APP_ANTHROPIC_PRICE_IN／OUT），實際以帳單為準");      // i18n:skip 管理後台
         out.put("turns", turns);
         out.put("stops", db.list("SELECT coalesce(stop, 'UNKNOWN') stop, mode, count(*) n FROM agent_messages WHERE role = 'assistant' AND status <> 'RUNNING' AND created_at >= :t GROUP BY 1, 2 ORDER BY 3 DESC", "t", since));
         out.put("tools", db.list("""
@@ -670,7 +709,7 @@ public class AssistantService {
         act.put("turnsWithAction", turnsWithAction);
         act.put("fromPage", db.count("SELECT count(*) FROM agent_actions WHERE session_id IS NULL AND created_at >= :t", "t", since));
         act.put("humanInterventionRate", rate(turnsWithAction, n));
-        act.put("note", "所有會改變資料的動作都需使用者確認；人工介入率 = 產生待確認動作的助理回合 ÷ 全部助理回合（fromPage 是競賽頁直接起草的動作，不計入）");
+        act.put("note", "所有會改變資料的動作都需使用者確認；人工介入率 = 產生待確認動作的助理回合 ÷ 全部助理回合（fromPage 是競賽頁直接起草的動作，不計入）");      // i18n:skip 管理後台
         out.put("actions", act);
         out.put("llm", db.list("""
                 SELECT purpose, model, status, count(*) n, round(avg(duration_ms)) "avgMs", max(duration_ms) "maxMs", sum(input_tokens) "inputTokens", sum(output_tokens) "outputTokens"

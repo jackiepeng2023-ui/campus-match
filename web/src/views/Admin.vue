@@ -1,6 +1,8 @@
 <template>
   <div v-if="p">
     <h1>管理後台</h1>
+    <!-- 英文介面：管理後台專用的文字還沒有英文，先講清楚，不讓人以為是壞掉（3.1 第 5 批的範圍是學生看得到的畫面） -->
+    <p v-if="isEn" id="admin-lang-note" class="hintbar" role="note">管理後台的英文還沒做完：這一頁大部分內容是繁體中文，和其他頁面共用的字才是英文。</p>
     <p class="sub">權重、係數、等級門檻、參數都在資料表裡，改了立即生效；AI 擷取的資料、學生自述的證據在這裡核准與驗證；AI 助理的評測指標與操作軌跡也在這裡（D37、D38、D41、D53–D57）。</p>
     <div class="grid grid-2">
       <div class="card">
@@ -189,6 +191,7 @@ import { ref, computed, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { Chart, BarController, BarElement, CategoryScale, LinearScale, Tooltip, Legend } from 'chart.js'
 import { get, put, post, del } from '../api'
 import { store, labels, fmtTime } from '../store'
+import { td, isEn } from '../i18n'
 import CompetitionForm from '../components/CompetitionForm.vue'
 import CrawlPanel from '../components/CrawlPanel.vue'
 Chart.register(BarController, BarElement, CategoryScale, LinearScale, Tooltip, Legend)
@@ -216,8 +219,8 @@ async function load() {
   await nextTick()
   if (!funnelEl.value || !gapEl.value) return                // 資料還沒回來就離開這一頁：畫布已經不在，不畫圖
   funnelChart?.destroy(); gapChart?.destroy()
-  funnelChart = new Chart(funnelEl.value, { type: 'bar', data: { labels: funnel.map(f => f.stage), datasets: [{ label: '案件數', data: funnel.map(f => f.n), backgroundColor: '#0a84ff', borderRadius: 6 }] }, options: { plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } } })
-  gapChart = new Chart(gapEl.value, { type: 'bar', data: { labels: gap.map(g => g.skill), datasets: [{ label: '供給（中階以上人數）', data: gap.map(g => g.supply), backgroundColor: '#34c759', borderRadius: 6 }, { label: '需求（尚缺名額）', data: gap.map(g => g.demand), backgroundColor: '#ff9f0a', borderRadius: 6 }] }, options: { indexAxis: 'y', plugins: { legend: { position: 'bottom' } }, scales: { x: { beginAtZero: true, ticks: { precision: 0 } } } } })
+  funnelChart = new Chart(funnelEl.value, { type: 'bar', data: { labels: funnel.map(f => td(f.stage)), datasets: [{ label: '案件數', data: funnel.map(f => f.n), backgroundColor: '#0a84ff', borderRadius: 6 }] }, options: { plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } } })
+  gapChart = new Chart(gapEl.value, { type: 'bar', data: { labels: gap.map(g => td(g.skill)), datasets: [{ label: '供給（中階以上人數）', data: gap.map(g => g.supply), backgroundColor: '#34c759', borderRadius: 6 }, { label: '需求（尚缺名額）', data: gap.map(g => g.demand), backgroundColor: '#ff9f0a', borderRadius: 6 }] }, options: { indexAxis: 'y', plugins: { legend: { position: 'bottom' } }, scales: { x: { beginAtZero: true, ticks: { precision: 0 } } } } })
 }
 // ----- NAPAI：等級門檻、證據驗證、競賽與教師、AI 助理評測 -----
 const bands = ref({}), evidence = ref([]), evDone = ref(false), comps = ref([]), pendingTs = ref([]), teacherCount = ref(0), mx = ref(null)

@@ -121,7 +121,10 @@ const shown = computed(() => {
     .sort((a, b) => (a.status === 'CLOSED') - (b.status === 'CLOSED') || (a.status === 'CLOSED' ? (b.daysLeft ?? -9999) - (a.daysLeft ?? -9999) : (a.daysLeft ?? 9999) - (b.daysLeft ?? 9999)))
 })
 const paged = computed(() => shown.value.slice((page.value - 1) * size.value, page.value * size.value))
-const summary = computed(() => !loaded.value ? '' : `${shown.value.length} 場${{ open: '還能報名的', closed: '已截止的', all: '' }[status.value]}比賽 · ${status.value === 'closed' ? '最近截止的排前面' : '依報名截止日排序'} · 點${view.value === 'card' ? '卡片' : '比賽名稱'}看規則、官方報名連結、正在找人的隊伍`)
+const summary = computed(() => !loaded.value ? '' : [
+  { open: `${shown.value.length} 場還能報名的比賽`, closed: `${shown.value.length} 場已截止的比賽`, all: `${shown.value.length} 場比賽` }[status.value],
+  status.value === 'closed' ? '最近截止的排前面' : '依報名截止日排序',
+  view.value === 'card' ? '點卡片看規則、官方報名連結、正在找人的隊伍' : '點比賽名稱看規則、官方報名連結、正在找人的隊伍'].join(' · '))
 const stateText = (c) => c.status === 'CLOSED' ? '已截止' : c.applyDeadline ? '報名中' : '日期未公告'
 const canOpen = (c) => student && c.status === 'OPEN' && !!c.applyDeadline && c.teamMax !== 1
 function reset() { q.value = ''; category.value = ''; status.value = 'open' }

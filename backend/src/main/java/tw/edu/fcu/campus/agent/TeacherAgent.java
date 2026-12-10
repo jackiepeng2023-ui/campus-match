@@ -38,6 +38,7 @@ public class TeacherAgent {
 
     public record Req(Integer competitionId, Integer caseId, List<NeedIn> skills, String topic, Integer limit) {}
 
+    // i18n:off 用關鍵字判斷比賽類別：比對用的字
     private static final Map<String, List<String>> CATEGORY_WORDS = Map.ofEntries(
             Map.entry("資訊應用", List.of("資訊", "軟體", "App", "系統", "應用", "創新")), Map.entry("AI 與資料", List.of("AI", "人工智慧", "資料", "機器學習", "深度學習", "數據")),
             Map.entry("程式設計", List.of("程式", "ICPC", "演算法", "CPE")), Map.entry("資安", List.of("資安", "資訊安全", "CTF", "金盾")),
@@ -45,6 +46,7 @@ public class TeacherAgent {
             Map.entry("設計", List.of("設計")), Map.entry("工程實作", List.of("專題", "實作", "機器人", "創客", "自走車", "工程")),
             Map.entry("土木建築", List.of("土木", "建築", "結構", "橋", "營建")), Map.entry("語文", List.of("英語", "英文", "日語", "演講", "寫作")),
             Map.entry("跨域", List.of("跨域", "跨領域", "永續", "創新")));
+    // i18n:on
 
     public record Score(double fit, double e, double g, double d, double k, List<Need> matched, List<Need> missing, String coachingHit) {}
 

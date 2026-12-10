@@ -1,0 +1,23 @@
+# 這些檔案裡的中文不是給學生看的介面文字，英文字典不用收（backend/tools/i18n_extract.py --check 會跳過）。
+# 一行一個檔名；以 / 結尾是整個資料夾。檔案裡只有幾段不用翻的，改在原始碼用 i18n:off／i18n:on 標。
+
+# 啟動、示範資料、匯出檔、統計用的 SQL
+config/DbInit.java
+config/DemoClock.java
+growth/GraphService.java          # 成長地圖匯出檔（給 Obsidian 用的 Markdown）：內容是本人的資料，維持中文
+growth/GrowthController.java
+growth/GrowthService.java         # 自己複製去貼的 Prompt：內容是本人的資料，維持中文
+user/StatsService.java
+
+# 給 AI 模型的提示與連線紀錄
+llm/SyllabusClient.java
+llm/ClaudeClient.java
+notify/ApnsSender.java
+
+# 管理後台（第 5 批先做學生看得到的畫面；管理後台的英文另外處理）
+admin/
+crawl/
+llm/ExtractService.java
+llm/ExtractController.java
+llm/AiSwitchController.java
+agent/CatalogService.java

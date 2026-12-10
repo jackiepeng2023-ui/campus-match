@@ -84,6 +84,10 @@
           <template v-else><dt>Email</dt><dd>{{ me.email }}</dd><dt>身分</dt><dd>管理員</dd></template>
         </dl>
 
+        <h3 id="lang-settings" style="margin:26px 0 10px">語言</h3>
+        <p class="sub small">介面、通知和通知信會用這個語言。比賽簡章、科目名稱、老師資料與聊天訊息維持原文。</p>
+        <LangSwitch id="lang-switch" style="margin-top:10px" />
+
         <template v-if="student">
           <h3 id="notify-settings" style="margin:26px 0 10px">通知</h3>
           <p class="sub small">{{ channels }}</p>
@@ -130,6 +134,7 @@ import { store, labels, engLabel, md, fmtDate, fmtTime, hoursLeft, grade, status
 import { onEvent } from '../realtime'
 import Squirrel from '../components/Squirrel.vue'
 import ConfirmButton from '../components/ConfirmButton.vue'
+import LangSwitch from '../components/LangSwitch.vue'
 
 const route = useRoute(), router = useRouter()
 const student = store.user.role !== 'ADMIN'

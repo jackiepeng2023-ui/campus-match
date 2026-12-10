@@ -110,6 +110,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { get, put, post, del } from '../api'
 import { store, fmtTime } from '../store'
+import { keep } from '../i18n'
 import Modal from './Modal.vue'
 import ConfirmButton from './ConfirmButton.vue'
 import CompetitionForm from './CompetitionForm.vue'
@@ -176,7 +177,7 @@ async function onPrefillSaved(saved) {
 }
 function openForm(s) {
   form.value = s ? { id: s.id, name: s.name, category: s.category, kind: s.kind, listUrl: s.listUrl, keywords: s.keywords || '', linkFilter: s.linkFilter || '', authBasis: s.authBasis || '', authNote: s.authNote || '', attribution: s.attribution || '', wasEnabled: s.enabled }
-    : { id: null, name: '', category: 'SCHOOL', kind: 'HTML_LIST', listUrl: '', keywords: '競賽,比賽,徵件,徵選,黑客松', linkFilter: '', authBasis: '', authNote: '', attribution: '' }
+    : { id: null, name: '', category: 'SCHOOL', kind: 'HTML_LIST', listUrl: '', keywords: keep('競賽,比賽,徵件,徵選,黑客松'), linkFilter: '', authBasis: '', authNote: '', attribution: '' }
 }
 function onCategory() { if (form.value.category === 'AGGREGATOR' && form.value.authBasis && form.value.authBasis !== 'CONSENT') form.value.authBasis = '' }
 const saveSource = () => run('save', async () => {

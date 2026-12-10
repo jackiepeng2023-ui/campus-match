@@ -1,5 +1,6 @@
 <template>
   <div class="login">
+    <div class="login-lang"><LangSwitch /></div>
     <div class="login-brand">
       <Squirrel pose="stand" :size="184" />
       <div class="txt">
@@ -41,12 +42,17 @@
           </div>
           <p class="hint">開放時，其他登入的同學看得到你的姓名、系所、年級、技能階級、合作偏好、合作互評，以及你公開的證照、作品與得獎名稱；看不到學號、Email、成績與分數。</p>
         </fieldset>
-        <div style="background:var(--bg);padding:14px;border-radius:14px;margin:14px 0">
+        <ZhText :on="zhTerms">
+        <div id="terms" :lang="zhTerms ? 'zh-Hant' : null" style="background:var(--bg);padding:14px;border-radius:14px;margin:14px 0">
           <label style="display:flex;gap:9px;align-items:flex-start;font-weight:400"><input type="checkbox" v-model="r.consent" style="margin-top:3px" />
             <span class="small"><strong>必要</strong>｜我同意平台為了「幫我找隊友」蒐集我的修課成績、證照、作品集、得獎與技能資料。原始成績與技能分數只有我本人看得到；別人看到的是技能階級、「已驗證／自述」，以及證照、作品、得獎的名稱與日期（這一項預設公開，可以在個人頁的「編輯履歷」關掉）。<template v-if="meta?.mailEnabled">平台會把通知寄到我註冊的 Email，例如申請、邀請、成隊與報名截止提醒；「隊伍動態」與「新訊息」的通知可以在帳號設定關掉。</template>資料在畢業 3 個月後去識別化、6 個月後刪除；我可以隨時刪除帳號。（個人資料保護法第 19、20 條、第 11 條第 3 項；條款 {{ meta?.termsVersion }}）</span></label>
           <label style="display:flex;gap:9px;align-items:flex-start;font-weight:400;margin-top:12px"><input type="checkbox" v-model="r.aiConsent" style="margin-top:3px" />
             <span class="small"><strong>選填</strong>｜我同意使用「AI 助理」：我輸入的訊息與我的技能檔（學制、系所、各技能的階級與可信狀態，<u>不含姓名、學號、Email 與原始成績</u>）會傳送到外部語言模型服務（Anthropic Claude API，由境外的服務商處理）；其他學生以代號表示。個人頁的成長建議「請 AI 回答」也要這一項同意，而且每一次送出前會再列出內容（學制年級系所、技能階級、得獎的層級與名次、參賽次數、你寫的目標與問題）請你確認。不同意仍可使用全部功能，AI 助理改用固定流程回覆、成長建議改成自己複製去貼，不傳送任何資料。之後可以在個人管理中心的「帳號設定」隨時撤回。</span></label>
         </div>
+        </ZhText>
+        <!-- 英文介面：上面兩段是參考用的翻譯，以中文版為準；按一下在原地換成中文原文（D116） -->
+        <p v-if="isEn" id="terms-note" class="hint" style="margin:-4px 0 14px">這兩段同意內容的英文是參考用的翻譯，以繁體中文版為準。
+          <button id="terms-zh" type="button" class="linkbtn" :lang="zhTerms ? 'en' : 'zh-Hant'" @click="zhTerms = !zhTerms">{{ asIs(zhTerms ? 'Show the English translation' : keep('查看中文原文')) }}</button></p>
         <button class="btn block" :disabled="busy">建立帳號</button>
       </form>
       <p v-if="error" class="small urgent" style="margin:12px 0 0" role="alert">{{ error }}</p>
@@ -59,8 +65,12 @@ import { useRouter } from 'vue-router'
 import { post, setToken } from '../api'
 import { store } from '../store'
 import Squirrel from '../components/Squirrel.vue'
+import LangSwitch from '../components/LangSwitch.vue'
+import ZhText from '../components/ZhText.vue'
+import { isEn, keep, asIs } from '../i18n'
 const router = useRouter()
 const mode = ref('login'), account = ref(''), password = ref(''), busy = ref(false), error = ref(''), meta = ref(null)
+const zhTerms = ref(false)                                     // 英文介面：同意內容切回中文原文來看
 const r = ref({ studentNo: '', name: '', email: '', password: '', degree: 'BACHELOR', year: 1, departmentId: 1, entryYear: null, expectedGraduation: '2030-06-30', hoursPerWeek: 8, consent: false, aiConsent: false, openToInvite: null })
 const entryTouched = ref(false)
 const demos = [{ account: 'student001@example.edu', label: '企管三・江筱涵' }, { account: 'student038@example.edu', label: '外文四・張俊傑（隊長）' }, { account: 'student005@example.edu', label: '創設二・王子軒（隊長）' },
@@ -73,13 +83,13 @@ function syncEntryYear() { if (!entryTouched.value && meta.value) r.value.entryY
 onMounted(async () => { meta.value = await store.loadMeta(); r.value.departmentId = meta.value.departments[0]?.id || 1; syncEntryYear() })
 async function login() {
   busy.value = true; error.value = ''
-  try { const res = await post('/auth/login', { account: account.value, password: password.value }); setToken(res.token); store.user = res.user; store.unread = res.user.unreadNotifications; router.push(res.user.role === 'ADMIN' ? '/admin' : '/') }
+  try { const res = await post('/auth/login', { account: account.value, password: password.value }); setToken(res.token); store.user = res.user; store.unread = res.user.unreadNotifications; await router.push(res.user.role === 'ADMIN' ? '/admin' : '/'); store.syncLocale() }      // 先換頁再對齊語言：要重新載入時，才會停在登入後的那一頁
   catch (e) { error.value = e.message } finally { busy.value = false }
 }
 async function register() {
   if (r.value.openToInvite === null) { error.value = '請選擇要不要開放被邀請'; return }
   busy.value = true; error.value = ''
-  try { const res = await post('/auth/register', r.value); setToken(res.token); store.user = res.user; router.push('/profile?tab=edit&sec=skills') }
+  try { const res = await post('/auth/register', r.value); setToken(res.token); store.user = res.user; await router.push('/profile?tab=edit&sec=skills'); store.syncLocale() }
   catch (e) { error.value = e.message } finally { busy.value = false }
 }
 </script>

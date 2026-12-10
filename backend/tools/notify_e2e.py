@@ -266,6 +266,32 @@ call("POST", f"/engagements/{inv_e['id']}/withdraw", {}, C, 200)
 got = take()
 ok("寄信主機恢復後，新的通知照常寄；失敗的那一封不重寄", [m["subject"][8:] for m in got] == ["對方取消了"] and got[0]["to"] == [meE["email"]], brief(got))
 
+step("6b", "帳號的語言是英文：通知信用英文寫；站內通知在資料庫裡仍然是中文（3.1 第 5 批）")
+T = lambda m: m["text"].replace("\r\n", "\n")          # 信的換行是 CRLF（7bit 傳送時）；比對內容時統一成 LF
+ok("帳號一開始沒有選過語言；只能存 zh-TW 或 en", call("GET", "/me", None, E, 200)[1]["locale"] is None and call("PUT", "/me/locale", {"locale": "ja"}, E)[0] == 400)
+ok("把 E 的語言存成 en", call("PUT", "/me/locale", {"locale": "en"}, E, 200)[1] == {"locale": "en"} and call("GET", "/me", None, E, 200)[1]["locale"] == "en")
+inv_en = call("POST", f"/roles/{ROLE2}/engagements", {"direction": "INVITE", "userId": meE["id"]}, C, 200)[1]
+got = take()
+ok("邀請 E：信的主旨與內文是英文，隊名照原文", len(got) == 1 and got[0]["to"] == [meE["email"]] and got[0]["subject"] == "[Fomo鬆] You received a team invitation"
+   and T(got[0]).startswith(f"Hi {meE['name']},\n\nYou received a team invitation\n“{team2['title']}” invited you to join. You can chat first before deciding whether to accept\n\n"), repr(T(got[0])[:200]) if got else brief(got))
+ok("連結、信尾也是英文；信裡沒有殘留的中文句子（只剩隊名與 Fomo鬆）", f"View it on Fomo鬆: {ROOT}/#/messages?e={inv_en['id']}\n" in T(got[0]) and "This email is a system notification from Fomo鬆" in T(got[0])
+   and not re.search(r"[\u3400-\u9fff]", T(got[0]).replace(team2["title"], "").replace(meE["name"], "").replace("Fomo鬆", "")))
+n_e = notices(E, "INVITE")[0]
+ok("站內通知存的還是中文（英文是顯示的時候才換的）", n_e["title"] == "收到組隊邀請" and "邀請你加入" in n_e["body"])
+call("POST", "/auth/login", {"account": meE["email"], "password": PW}, expect=200)
+say(C, conv_of(C, inv_en["id"])["id"], "E2E-SECRET 英文信測試")
+got = take()
+ok("新訊息的提醒信也是英文，一樣不放訊息內容", len(got) == 1 and got[0]["to"] == [meE["email"]] and got[0]["subject"] == "[Fomo鬆] You have a new message" and "Message text is never included in emails." in T(got[0])
+   and "E2E-SECRET" not in T(got[0]) and f"At most one reminder is sent per conversation every {GAP} minutes." in T(got[0]), brief(got))
+call("POST", f"/engagements/{inv_en['id']}/withdraw", {}, C, 200)
+got = take()
+ok("取消邀請：英文帳號收到英文的信；中文帳號的信不受影響", [m["subject"][8:] for m in got] == ["They cancelled"] and "was cancelled by the other side" in T(got[0]), brief(got))
+ok("改回繁體中文之後，下一封信就是中文", call("PUT", "/me/locale", {"locale": "zh-TW"}, E, 200)[1] == {"locale": "zh-TW"})
+inv_zh = call("POST", f"/roles/{ROLE2}/engagements", {"direction": "INVITE", "userId": meE["id"]}, C, 200)[1]
+got = take()
+ok("中文的信和以前一樣", len(got) == 1 and got[0]["subject"] == "[Fomo鬆] 收到組隊邀請" and T(got[0]).startswith(f"{meE['name']} 你好：\n\n收到組隊邀請\n"), brief(got))
+call("POST", f"/engagements/{inv_zh['id']}/withdraw", {}, C, 200); take()
+
 step(7, "全部的信一起檢查")
 all_ = http(SINK + "/__mails")[1]
 st = call("GET", "/admin/mail", None, admin, 200)[1]

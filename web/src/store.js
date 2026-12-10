@@ -1,5 +1,6 @@
 import { reactive } from 'vue'
-import { get, setToken, token, serverNow } from './api'
+import { get, put, setToken, token, serverNow } from './api'
+import { isEn, locale, keep, td, adoptLocale, chosenHere, clearChosen } from './i18n'
 
 // 極簡全域狀態：登入者、參考資料、通知未讀數、對話列表（訊息分頁的紅點由它算）
 let reloadTimer = null
@@ -10,8 +11,11 @@ export const store = reactive({
   async loadMe() {
     if (!token()) { this.user = null; return null }
     try { this.user = await get('/me'); this.unread = this.user.unreadNotifications || 0 } catch { this.user = null }
+    if (this.user) syncLocale(this.user)
     return this.user
   },
+  /** 剛登入或註冊完（使用者資料是登入的回應直接帶回來的，沒有經過 loadMe）：把語言和帳號對齊 */
+  syncLocale() { if (this.user) syncLocale(this.user) },
   async loadMeta() { if (!this.meta) this.meta = await get('/meta'); return this.meta },
   async loadConversations() {
     if (!this.user) return []
@@ -66,32 +70,54 @@ export function engLabel(status, iAmOwner) {
 export const trustColor = (t) => ({ VERIFIED: 'green', COURSE: 'blue', SELF: 'orange', 已驗證: 'green', 修課成績: 'blue', 自述: 'orange' }[t] || '')
 export const tierColor = (t) => ({ 3: 'purple', 2: 'blue', 1: '', 0: '', 進階: 'purple', 中階: 'blue' }[t] || '')
 export const statusTag = (st) => ({ OPEN: 'peach', FORMED: 'green', IN_PROGRESS: 'green', CLOSED: 'grey', CANCELLED: 'grey', EXPIRED: 'grey' }[st] || '')
-export const bandsText = (bands) => (bands || []).filter(b => !b.degreeGroup || b.degreeGroup === 'BACHELOR').map((b, i, a) => `${b.name} ${b.minScore}–${a[i + 1] ? a[i + 1].minScore - 1 : 100}`).join('、')
+export const bandsText = (bands) => (bands || []).filter(b => !b.degreeGroup || b.degreeGroup === 'BACHELOR').map((b, i, a) => `${td(b.name)} ${b.minScore}–${a[i + 1] ? a[i + 1].minScore - 1 : 100}`).join('、')
 export const fmtDate = (s) => s ? String(s).slice(0, 10) : ''
-export const fmtTime = (s) => s ? new Date(s).toLocaleString('zh-TW', { hour12: false, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : ''
+export const fmtTime = (s) => !s ? '' : isEn ? new Date(s).toLocaleString('en-US', { hourCycle: 'h23', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+  : new Date(s).toLocaleString('zh-TW', { hour12: false, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
 export const hoursLeft = (s) => s ? Math.max(0, Math.round((new Date(s) - serverNow()) / 36e5)) : 0      // 用伺服器時間算，見 api.js
 export const statusColor = (st) => ({ OPEN: 'blue', FORMED: 'green', IN_PROGRESS: 'green', CLOSING: 'orange', CLOSED: 'purple', CANCELLED: 'red', EXPIRED: 'red' }[st] || '')
 
 // ---- 3.1 畫面用的小工具 ----
 export const initial = (name) => (name || '?').trim().slice(0, 1)
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+/** 月日。中文 11/30；英文寫 Nov 30（英文的 11/30 有「月/日」「日/月」兩種讀法，不用數字） */
+export const monthDay = (m, d) => isEn ? `${MON[m - 1]} ${d}` : `${m}/${d}`
 /** 2026-11-30 → 11/30 */
-export const md = (s) => { const m = /^\d{4}-(\d{2})-(\d{2})/.exec(String(s || '')); return m ? `${+m[1]}/${+m[2]}` : '' }
-const WEEK = ['日', '一', '二', '三', '四', '五', '六']
-export const mdw = (s) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s || '')); return m ? `${+m[2]}/${+m[3]}（${WEEK[new Date(+m[1], +m[2] - 1, +m[3]).getDay()]}）` : '' }
+export const md = (s) => { const m = /^\d{4}-(\d{2})-(\d{2})/.exec(String(s || '')); return m ? monthDay(+m[1], +m[2]) : '' }
+const WEEK = isEn ? ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] : keep(['日', '一', '二', '三', '四', '五', '六'])
+export const mdw = (s) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s || ''))
+  if (!m) return ''
+  const w = WEEK[new Date(+m[1], +m[2] - 1, +m[3]).getDay()]
+  return isEn ? `${w}, ${monthDay(+m[2], +m[3])}` : keep(`${+m[2]}/${+m[3]}（${w}）`)
+}
 export const leftText = (d) => d == null ? '' : d < 0 ? '已截止' : d === 0 ? '今天截止' : `剩 ${d} 天`
-const NUM = ['', '一', '二', '三', '四', '五', '六', '七']
-/** 學士三年級 → 三年級；碩士一年級 → 碩一；博士三年級 → 博三 */
-export const grade = (degree, year) => degree === 'MASTER' ? '碩' + (NUM[year] || year) : degree === 'PHD' ? '博' + (NUM[year] || year) : (NUM[year] || year) + '年級'
+const NUM = keep(['', '一', '二', '三', '四', '五', '六', '七'])
+/** 學士三年級 → 三年級；碩士一年級 → 碩一；博士三年級 → 博三。英文：Year 3、Master's Y1、PhD Y3 */
+export const grade = (degree, year) => isEn ? (degree === 'MASTER' ? `Master's Y${year}` : degree === 'PHD' ? `PhD Y${year}` : `Year ${year}`)
+  : keep(degree === 'MASTER' ? '碩' + (NUM[year] || year) : degree === 'PHD' ? '博' + (NUM[year] || year) : (NUM[year] || year) + '年級')
 /** 訊息列表右邊的時間：今天顯示時分，昨天顯示「昨天」，更早顯示月日 */
 export const shortTime = (s) => {
   if (!s) return ''
   const d = new Date(s), now = new Date(serverNow()), day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime()
   const diff = Math.round((day(now) - day(d)) / 864e5)
-  if (diff === 0) return d.toLocaleTimeString('zh-TW', { hour12: false, hour: '2-digit', minute: '2-digit' })
-  return diff === 1 ? '昨天' : `${d.getMonth() + 1}/${d.getDate()}`
+  if (diff === 0) return clock(d)
+  return diff === 1 ? '昨天' : monthDay(d.getMonth() + 1, d.getDate())
 }
-export const clock = (s) => s ? new Date(s).toLocaleTimeString('zh-TW', { hour12: false, hour: '2-digit', minute: '2-digit' }) : ''
+export const clock = (s) => s ? new Date(s).toLocaleTimeString(isEn ? 'en-GB' : 'zh-TW', { hour12: false, hour: '2-digit', minute: '2-digit' }) : ''      // 兩種語言都是 24 小時制
 export const teamSizeText = (min, max) => max === 1 ? '個人賽' : min && max ? (min === max ? `${max} 人` : `${min}–${max} 人`) : max ? `最多 ${max} 人` : min ? `至少 ${min} 人` : '未公告'
+
+/**
+ * 語言和帳號對齊（D113）。帳號裡存的語言決定通知信用哪一種語言寫。
+ *   這一頁的語言是本人剛剛選的，或帳號還沒存過 → 把這一頁的語言存進帳號；
+ *   帳號已經存過、而且和這一頁不同 → 照帳號的，重新載入一次。
+ */
+function syncLocale(user) {
+  if (chosenHere() || !user.locale) {
+    clearChosen()
+    if (user.locale !== locale) put('/me/locale', { locale }).then(() => { user.locale = locale }).catch(() => { /* 存不進去不影響使用，下次登入再試 */ })
+  } else if (user.locale !== locale) adoptLocale(user.locale)
+}
 
 // ---- 履歷與合作偏好（個人頁、找同學共用）----
 export const PREF = {
@@ -109,7 +135,7 @@ export function slotSummary(slots) {
   if (take([5, 6].flatMap(d => PERIODS.map((_, t) => `${d}-${t}`)))) parts.push('週末整天')
   PERIODS.forEach((name, t) => { if (take([0, 1, 2, 3, 4].map(d => `${d}-${t}`))) parts.push('平日' + name) })
   PERIODS.forEach((name, t) => { if (take([5, 6].map(d => `${d}-${t}`))) parts.push('週末' + name) })
-  DAYS.forEach((day, d) => { const ps = PERIODS.filter((_, t) => has.has(`${d}-${t}`)); if (ps.length) parts.push(day + ps.join('、')) })
+  DAYS.forEach((day, d) => { const ps = PERIODS.filter((_, t) => has.has(`${d}-${t}`)); if (ps.length) parts.push(isEn ? `${day} ${ps.join(', ')}` : keep(day + ps.join('、'))) })
   return parts.length > 4 ? parts.slice(0, 4).join('；') + ` 等 ${(slots || []).length} 個時段` : parts.join('；')
 }
 /** 系所遠近的白話 */

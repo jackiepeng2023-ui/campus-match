@@ -1,4 +1,6 @@
 // REST 客戶端：網頁與 iOS 共用同一套 API（/api/v1）
+import { td } from './i18n'
+
 const BASE = (import.meta.env.VITE_API_BASE || '') + '/api/v1'
 
 export function token() { return localStorage.getItem('token') }
@@ -20,7 +22,7 @@ export async function api(method, path, body) {
   const data = await res.json().catch(() => null)
   if (!res.ok) {
     if (res.status === 401 && !path.startsWith('/auth/')) { setToken(null); location.hash = '#/login' }
-    const err = new Error((data && data.message) || `HTTP ${res.status}`)
+    const err = new Error(td((data && data.message) || `HTTP ${res.status}`))      // 伺服器的錯誤訊息是中文；英文介面在這裡換成英文（查不到就維持原文）
     err.status = res.status; err.code = data && data.code; err.reasons = (data && data.reasons) || []
     throw err
   }

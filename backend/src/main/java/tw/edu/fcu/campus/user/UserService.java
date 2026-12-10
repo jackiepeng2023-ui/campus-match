@@ -6,6 +6,7 @@ import org.springframework.transaction.annotation.Transactional;
 import tw.edu.fcu.campus.common.ApiException;
 import tw.edu.fcu.campus.common.Commitments;
 import tw.edu.fcu.campus.common.Db;
+import tw.edu.fcu.campus.common.Messages;
 import tw.edu.fcu.campus.config.DemoClock;
 import tw.edu.fcu.campus.config.JwtService;
 import tw.edu.fcu.campus.notify.MailChannel;
@@ -90,6 +91,13 @@ public class UserService {
     }
 
     // ---------- 本人檔案（含原始成績，D16） ----------
+    /** 介面語言存進帳號：通知信與手機推播用它決定寫中文還是英文（D113） */
+    public Map<String, Object> setLocale(int uid, Object locale) {
+        if (!(locale instanceof String s) || !(Messages.ZH.equals(s) || Messages.EN.equals(s))) throw ApiException.badRequest("locale 須為 zh-TW 或 en");
+        db.exec("UPDATE users SET locale = :l WHERE id = :u", "l", s, "u", uid);
+        return Map.of("locale", s);
+    }
+
     public Map<String, Object> me(int uid) {
         Map<String, Object> m = new LinkedHashMap<>(basic(uid));
         m.put("availability", db.one("SELECT hours_per_week \"hoursPerWeek\", available_from \"availableFrom\", available_to \"availableTo\" FROM user_availability WHERE user_id = :u", "u", uid));
@@ -107,6 +115,7 @@ public class UserService {
         m.put("levelBands", profile.bandsOf(uid).list());
         m.put("aiConsent", hasAiConsent(uid));
         m.put("profile", profileFields(uid));
+        m.put("locale", db.scalar(String.class, "SELECT locale FROM users WHERE id = :u", "u", uid));      // 介面語言；null 表示還沒選過（D113）
         m.put("emailNotifications", mail.reaches(uid));          // 通知信會不會寄到這個帳號的信箱（帳號設定的「通知」用它說明）
         m.put("stats", stats.of(uid).toMap());
         m.put("unreadNotifications", db.count("SELECT count(*) FROM notifications WHERE user_id = :u AND read_at IS NULL", "u", uid));

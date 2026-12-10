@@ -81,7 +81,7 @@
               <div v-else-if="m.kind === 'SYSTEM'" class="im-sys">{{ m.body }}<span class="t">{{ clock(m.createdAt) }}</span></div>
               <div v-else class="im-msg" :class="{ mine: m.senderId === store.user.id, sending: m.state === 'sending', failed: m.state === 'failed' }">
                 <span class="by">{{ m.senderId === store.user.id ? '你' : m.senderName }} · {{ m.state === 'sending' ? '傳送中' : m.state === 'failed' ? '沒有送出' : clock(m.createdAt) }}</span>
-                <p class="bubble">{{ m.deleted ? '（這則訊息已過保存期限）' : m.body }}</p>
+                <p class="bubble">{{ m.deleted ? '（這則訊息已過保存期限）' : asIs(m.body) }}</p>
                 <span v-if="m.state === 'failed'" class="row small" style="gap:6px"><span class="urgent">{{ m.error }}</span><button type="button" class="btn tiny white" @click="resend(m)">再送一次</button><button type="button" class="btn tiny white" @click="drop(m)">刪掉</button></span>
               </div>
             </template>
@@ -103,7 +103,8 @@
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { get, post, serverNow } from '../api'
-import { store, labels, engLabel, initial, grade, shortTime, clock, statusTag, hoursLeft } from '../store'
+import { store, labels, engLabel, initial, grade, shortTime, clock, statusTag, hoursLeft, monthDay } from '../store'
+import { isEn, keep, asIs, td } from '../i18n'
 import { onEvent } from '../realtime'
 import Ico from '../components/Ico.vue'
 import ConfirmButton from '../components/ConfirmButton.vue'
@@ -142,7 +143,7 @@ function previewOf(c) {
   const m = c.lastMessage
   if (!m) return ''
   if (m.deleted) return '（訊息已過保存期限）'
-  return m.kind === 'SYSTEM' ? m.body : `${m.senderId === store.user.id ? '你' : m.senderName}：${m.body}`
+  return m.kind === 'SYSTEM' ? td(m.body) : `${m.senderId === store.user.id ? '你' : m.senderName}：${asIs(m.body)}`
 }
 const go = (id) => router.push('/messages/' + id)
 
@@ -194,7 +195,7 @@ async function loadOlder() {
 const rows = computed(() => {
   const out = []; let day = ''
   for (const m of msgs.value) {
-    const d = new Date(m.createdAt), label = `${d.getMonth() + 1} 月 ${d.getDate()} 日`
+    const d = new Date(m.createdAt), label = isEn ? monthDay(d.getMonth() + 1, d.getDate()) : keep(`${d.getMonth() + 1} 月 ${d.getDate()} 日`)
     if (label !== day) { day = label; out.push({ key: 'd' + label + m.id, day: label }) }
     out.push({ ...m, key: m.id })
   }
@@ -257,7 +258,8 @@ const noteText = computed(() => {
   if (!c) return ''
   if (c.readOnly) return c.kind === 'TEAM' ? '隊伍已經結束，這個群組只能看、不能再傳訊息。' : '這個對話已經結束，不能再傳訊息。'
   if (c.kind !== 'TALK' || c.engagement.status !== 'PENDING') return ''
-  return c.engagement.role === 'RESPONDER' ? `接受後，${c.isOwner ? c.peer?.name + ' 會' : '你會'}加入隊伍群組；婉拒後這個對話改成唯讀。還有 ${hoursLeft(c.engagement.dueAt)} 小時可以回覆。`
+  return c.engagement.role === 'RESPONDER' ? (c.isOwner ? `接受後，${c.peer?.name} 會加入隊伍群組；婉拒後這個對話改成唯讀。還有 ${hoursLeft(c.engagement.dueAt)} 小時可以回覆。`
+      : `接受後，你會加入隊伍群組；婉拒後這個對話改成唯讀。還有 ${hoursLeft(c.engagement.dueAt)} 小時可以回覆。`)
     : `對方還有 ${hoursLeft(c.engagement.dueAt)} 小時可以回覆，逾時會自動失效。`
 })
 

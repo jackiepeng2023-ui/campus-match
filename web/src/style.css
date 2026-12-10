@@ -117,6 +117,10 @@ a.round { text-decoration: none; } a.round:hover { color: var(--ink); } .round.o
 .with-art { display: flex; align-items: center; gap: 16px; } .with-art > div { min-width: 0; }
 .only-narrow { display: none; }
 .login { max-width: 470px; margin: 0 auto; padding: 30px 16px 60px; }
+.linkbtn { background: none; border: 0; padding: 4px 0; min-height: 28px; font: inherit; font-weight: 800; color: var(--ink); text-decoration: underline; cursor: pointer; }
+.linkbtn:hover { color: var(--orange-dark); }
+.login-lang { display: flex; justify-content: flex-end; margin-bottom: 4px; }
+.langsw button { min-width: 84px; }
 .login-brand { display: flex; align-items: flex-end; gap: 16px; padding: 0 10px; position: relative; z-index: 1; }
 .login-brand .mascot { margin-bottom: -9px; }
 .login-brand .txt { padding-bottom: 22px; min-width: 0; }
@@ -436,3 +440,8 @@ button.fab { cursor: pointer; font-family: inherit; }
   .track .acts { margin-left: 0; width: 100%; } .track .acts .btn { flex: 1; }
   .timeline li { grid-template-columns: 90px 1fr; } .breakdown { grid-template-columns: repeat(5, 1fr); }
 }
+
+/* ---- 英文介面（3.1 第 5 批，D112）：同一句話英文比中文長，標籤、按鈕、篩選鈕允許換行，不把版面撐寬。只在英文介面生效，中文版面不變 ---- */
+html[lang="en"] .tag, html[lang="en"] .pill, html[lang="en"] .fpill { white-space: normal; text-align: left; overflow-wrap: anywhere; }
+html[lang="en"] .btn { white-space: normal; text-align: center; }
+html[lang="en"] .segment button { white-space: normal; }

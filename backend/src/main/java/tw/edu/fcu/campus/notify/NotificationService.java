@@ -1,10 +1,12 @@
 package tw.edu.fcu.campus.notify;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 import tw.edu.fcu.campus.common.Db;
+import tw.edu.fcu.campus.common.Messages;
 import tw.edu.fcu.campus.config.DemoClock;
 
 import java.util.List;
@@ -26,6 +28,8 @@ public class NotificationService {
     private final ApnsSender apns;
     private final MailChannel mail;
     private final ApplicationEventPublisher events;
+    /** 英文字典（D114）；欄位注入，測試裡自己建這個類別時是 null，推播就照中文送 */
+    @Autowired(required = false) private Messages messages;
 
     /** 隊伍動態：有人加入、退出。受「隊伍動態」開關控制 */
     public static final Set<String> TEAM_ACTIVITY = Set.of("MEMBER_JOINED", "MEMBER_LEFT");
@@ -62,8 +66,10 @@ public class NotificationService {
         mail.newMessage(userId, conversationId);
     }
 
+    /** 手機推播：帳號的語言是英文時，標題與內文用字典換成英文（站內通知存的是中文，網頁顯示時才換；推播是送出去的字，所以在這裡換） */
     private void push(int userId, String title, String body, String link) {
         if (!apns.configured()) return;
+        if (messages != null && Messages.english(db.scalar(String.class, "SELECT locale FROM users WHERE id = :u", "u", userId))) { title = messages.show(title); body = messages.show(body); }
         for (var row : db.list("SELECT token FROM device_tokens WHERE user_id = :u", "u", userId))
             apns.send((String) row.get("token"), title, body, link);
     }

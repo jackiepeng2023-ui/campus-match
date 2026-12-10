@@ -559,9 +559,9 @@ public class TeamService {
         return tags;
     }
 
-    private static final Pattern MISSING = Pattern.compile("^G2：缺少必要技能 (.+)$");
-    private static final Pattern BELOW = Pattern.compile("^G2：(.+) (未達初階|初階|中階|進階)，未達 (初階|中階|進階)$");
-    private static final Pattern HOURS = Pattern.compile("^G3：每週還能投入 (\\d+) 小時，低於需求 (\\d+) 小時$");
+    private static final Pattern MISSING = Pattern.compile("^G2：缺少必要技能 (.+)$");      // i18n:skip 比對用的句型
+    private static final Pattern BELOW = Pattern.compile("^G2：(.+) (未達初階|初階|中階|進階)，未達 (初階|中階|進階)$");      // i18n:skip 比對用的句型
+    private static final Pattern HOURS = Pattern.compile("^G3：每週還能投入 (\\d+) 小時，低於需求 (\\d+) 小時$");      // i18n:skip 比對用的句型
 
     /** 把排序引擎的原因改寫成給學生看的白話（對象是登入者自己） */
     public static List<String> plain(List<String> blockedBy) { return plain(blockedBy, false); }

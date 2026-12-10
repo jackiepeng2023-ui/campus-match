@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import org.springframework.stereotype.Service;
 import tw.edu.fcu.campus.common.ApiException;
 import tw.edu.fcu.campus.common.Db;
+import tw.edu.fcu.campus.common.Messages;
 import tw.edu.fcu.campus.config.DemoClock;
 import tw.edu.fcu.campus.llm.ClaudeClient;
 import tw.edu.fcu.campus.notify.NotificationService;
@@ -54,6 +55,7 @@ public class GrowthAdviceService {
     private static final Map<String, String> SECTION_LABEL = Map.of("BASIC", "學制、年級、系所", "SKILLS", "各技能的階級與可信狀態",
             "AWARDS", "得獎的層級與名次", "EXPERIENCE", "參賽次數");
 
+    // i18n:off 給 AI 模型的指示
     static final String SYSTEM = """
             你是一位大學生涯與技能發展顧問。請根據學生提供的資料，給具體、可以執行的成長建議。
             規則：
@@ -62,13 +64,20 @@ public class GrowthAdviceService {
             3. 不要要求學生提供姓名、學號、聯絡方式或成績。
             4. 用繁體中文、純文字條列回答，不要用 Markdown 符號（不要 #、*、表格）。""";
 
+    /** 帳號的介面語言是英文時，第 4 條改成請模型用英文回答（D115）。學生資料本身照原文送，不翻譯。 */
+    static String system(String locale) {
+        return Messages.english(locale) ? SYSTEM.replace("用繁體中文、純文字條列回答", "用英文（English）、純文字條列回答") : SYSTEM;
+    }
+
+    // i18n:on
+
     public record AdviceIn(String goal, String question, List<String> sections, String digest) {}
 
-    /** 這一次會送出的內容 */
-    record Draft(String text, List<String> sections, int masked) {
+    /** 這一次會送出的內容：給模型的指示（system）與本人的資料（text）。兩者一起算指紋，預覽之後有任何一邊變了都要重新確認 */
+    record Draft(String system, String text, List<String> sections, int masked) {
         String digest() {
             try {
-                byte[] h = MessageDigest.getInstance("SHA-256").digest((SYSTEM + "\n---\n" + text).getBytes(StandardCharsets.UTF_8));
+                byte[] h = MessageDigest.getInstance("SHA-256").digest((system + "\n---\n" + text).getBytes(StandardCharsets.UTF_8));
                 return HexFormat.of().formatHex(h);
             } catch (Exception e) { throw new IllegalStateException(e); }
         }
@@ -95,7 +104,7 @@ public class GrowthAdviceService {
         Draft d = draft(uid, in);
         int limit = limit(), used = usedToday(uid);
         Map<String, Object> m = new LinkedHashMap<>();
-        m.put("system", SYSTEM); m.put("text", d.text()); m.put("digest", d.digest());
+        m.put("system", d.system()); m.put("text", d.text()); m.put("digest", d.digest());
         m.put("sections", d.sections().stream().map(s -> Map.of("key", s, "label", SECTION_LABEL.get(s))).toList());
         m.put("masked", d.masked());
         m.put("recipient", RECIPIENT); m.put("model", claude.model());
@@ -126,7 +135,7 @@ public class GrowthAdviceService {
             messages.addObject().put("role", "user").put("content", d.text());
             ClaudeClient.Reply reply;
             try {
-                reply = claude.send(PURPOSE, uid, claude.model(), SYSTEM, messages, null, null, ClaudeClient.MAX_REPLY);
+                reply = claude.send(PURPOSE, uid, claude.model(), d.system(), messages, null, null, ClaudeClient.MAX_REPLY);
             } catch (ClaudeClient.LlmException e) {
                 if ("not_configured".equals(e.type)) throw disabled();
                 throw new ApiException(502, "LLM_FAILED", "AI 這一次沒有回答，請稍後再試，或改用下面的複製方式。");
@@ -181,6 +190,7 @@ public class GrowthAdviceService {
                 FROM users u JOIN departments d ON d.id = u.department_id JOIN colleges c ON c.id = d.college_id WHERE u.id = :u""", "找不到使用者", "u", uid);
         var bands = profile.bands();
         StringBuilder sb = new StringBuilder();
+        // i18n:off 送給 AI 的內容：本人的資料，照原文送，預覽時也照原文列出
         sb.append("以下是一位大學生的資料，由本人在校園組隊平台看過內容、按下同意後送出。資料已經去識別化：沒有姓名、學號、Email，也沒有技能分數與修課成績。\n\n");
         if (picked.contains("BASIC"))
             sb.append("【基本資料】\n學制：").append(degree((String) u.get("degree"))).append("，").append(u.get("year")).append(" 年級，")
@@ -214,8 +224,10 @@ public class GrowthAdviceService {
         sb.append("【成長目標】\n").append(mask.apply(goal)).append("\n\n【我想問的問題】\n").append(mask.apply(question)).append("\n\n");
         sb.append("請依序回答：\n1. 目前的能力和目標之間的落差（引用上面的資料）\n2. 未來一學期最值得補強的 3 項技能，以及原因\n")
           .append("3. 建議修習的課程類型、可以參加的競賽或專案類型\n若資料不足以判斷，請直接說明還需要哪些資訊。");
-        return new Draft(sb.toString(), List.copyOf(picked), mask.count);
+        return new Draft(system(db.scalar(String.class, "SELECT locale FROM users WHERE id = :u", "u", uid)), sb.toString(), List.copyOf(picked), mask.count);
     }
+
+    // i18n:on
 
     // ---------- 目標與問題是本人自己打的字：送出前把認得的姓名與聯絡方式換掉 ----------
     private static final Pattern EMAIL = Pattern.compile("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}");
@@ -233,7 +245,7 @@ public class GrowthAdviceService {
         static Masker of(String ownName, String studentNo, String email, List<String> classmateNames) {
             Masker k = new Masker();
             List<String[]> pairs = new ArrayList<>();
-            if (ownName != null && ownName.trim().length() >= 2) pairs.add(new String[]{ownName.trim(), "[本人]"});
+            if (ownName != null && ownName.trim().length() >= 2) pairs.add(new String[]{ownName.trim(), "[本人]"});      // i18n:skip 遮蔽用的代號
             for (String v : new String[]{studentNo, email}) if (v != null && v.trim().length() >= 4) pairs.add(new String[]{v.trim(), "[已遮蔽]"});
             for (String n : classmateNames) if (n != null && n.trim().length() >= 2) pairs.add(new String[]{n.trim(), null});
             pairs.sort((a, b) -> b[0].length() - a[0].length());              // 長的先換，短的才不會把長的切開
@@ -246,12 +258,12 @@ public class GrowthAdviceService {
             for (var e : names.entrySet()) {
                 Pattern p = Pattern.compile(Pattern.quote(e.getKey()), Pattern.CASE_INSENSITIVE);
                 if (!p.matcher(out).find()) continue;
-                if (e.getValue() == null) e.setValue("[同學" + (++classmates) + "]");
+                if (e.getValue() == null) e.setValue("[同學" + (++classmates) + "]");      // i18n:skip 遮蔽用的代號
                 out = replace(out, p, e.getValue());
             }
-            out = replace(out, EMAIL, "[已遮蔽]");
-            out = replace(out, PHONE, "[已遮蔽]");
-            out = replace(out, STUDENT_NO, "[已遮蔽]");
+            out = replace(out, EMAIL, "[已遮蔽]");      // i18n:skip 遮蔽用的代號
+            out = replace(out, PHONE, "[已遮蔽]");      // i18n:skip 遮蔽用的代號
+            out = replace(out, STUDENT_NO, "[已遮蔽]");      // i18n:skip 遮蔽用的代號
             return out;
         }
 
@@ -275,7 +287,7 @@ public class GrowthAdviceService {
         return Masker.of((String) me.get("name"), (String) me.get("student_no"), (String) me.get("email"), classmates);
     }
 
-    private static String degree(String d) { return switch (d) { case "MASTER" -> "碩士"; case "PHD" -> "博士"; default -> "學士"; }; }
-    private static String level(String l) { return switch (l) { case "NATIONAL" -> "全國"; case "INTERNATIONAL" -> "國際"; default -> "校內"; }; }
-    private static String rank(String r) { return switch (r) { case "FIRST" -> "第一名"; case "TOP3" -> "前三名"; case "HONORABLE" -> "佳作"; default -> "入圍"; }; }
+    private static String degree(String d) { return switch (d) { case "MASTER" -> "碩士"; case "PHD" -> "博士"; default -> "學士"; }; }      // i18n:skip 送給 AI 的內容
+    private static String level(String l) { return switch (l) { case "NATIONAL" -> "全國"; case "INTERNATIONAL" -> "國際"; default -> "校內"; }; }      // i18n:skip 送給 AI 的內容
+    private static String rank(String r) { return switch (r) { case "FIRST" -> "第一名"; case "TOP3" -> "前三名"; case "HONORABLE" -> "佳作"; default -> "入圍"; }; }      // i18n:skip 送給 AI 的內容
 }

@@ -34,7 +34,7 @@ public class SecurityConfig {
             .exceptionHandling(e -> e.authenticationEntryPoint((req, res, ex) -> {
                 res.setStatus(401);
                 res.setContentType("application/json;charset=UTF-8");
-                res.getWriter().write("{\"code\":\"UNAUTHORIZED\",\"message\":\"請先登入\"}");
+                res.getWriter().write("{\"code\":\"UNAUTHORIZED\",\"message\":\"請先登入\"}");      // i18n:skip 這一句的英文跟著「請先登入」
             }))
             .addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class);
         return http.build();

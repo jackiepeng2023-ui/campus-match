@@ -71,6 +71,7 @@ public class AssistantTools {
     // ---------- 工具定義 ----------
     public static final List<String> CATEGORIES = List.of("資訊應用", "AI 與資料", "程式設計", "資安", "創新創業", "商管企劃", "設計", "工程實作", "土木建築", "語文", "跨域");
 
+    // i18n:off 工具的說明是給 AI 模型看的
     public ArrayNode definitions() {
         ArrayNode tools = json.createArrayNode();
         tool(tools, "get_my_skill_profile",
@@ -133,6 +134,7 @@ public class AssistantTools {
         it.putArray("required").add("skill");
         return a;
     }
+    // i18n:on
     private void tool(ArrayNode tools, String name, String description, ObjectNode schema) {
         ObjectNode t = tools.addObject(); t.put("name", name); t.put("description", description); t.set("input_schema", schema);
     }
@@ -215,7 +217,7 @@ public class AssistantTools {
         m.put("today", catalog.today().toString());
         m.put("total_eligible", (Integer) r.get("totalEligible"));
         m.set("skipped", json.valueToTree(r.get("skipped")));
-        m.put("order", "已依適合程度由高到低排好；rank 1 最適合");
+        m.put("order", "已依適合程度由高到低排好；rank 1 最適合");      // i18n:skip 給模型的說明
         ArrayNode arr = m.putArray("recommended");
         int rank = 1;
         for (var c : rec) { ObjectNode x = compactCompetition(c); x.put("rank", rank++); arr.add(x); }
@@ -258,7 +260,7 @@ public class AssistantTools {
         return m;
     }
 
-    private static final Pattern HOURS = Pattern.compile("^每週 (\\d+) 小時");
+    private static final Pattern HOURS = Pattern.compile("^每週 (\\d+) 小時");      // i18n:skip 比對用的句型
 
     /** 隊友卡片的一位候選人：補上哪些技能、互補的理由、每週可投入的時數；不含排序分數與分項 */
     static Map<String, Object> studentCandidate(Map<String, Object> c) {
@@ -343,7 +345,7 @@ public class AssistantTools {
             x.set("other", json.valueToTree(hrs == null ? List.of() : List.of("每週還能投入 " + hrs + " 小時")));
             stored.add(Map.of("userId", uid, "name", c.get("name")));
         }
-        m.put("order", "candidates 已依推薦順序排好，第一位最推薦");
+        m.put("order", "candidates 已依推薦順序排好，第一位最推薦");      // i18n:skip 給模型的說明
         Map<String, Object> sug = (Map<String, Object>) r.get("suggestedTeam");
         ObjectNode s = m.putObject("suggested_team");
         ArrayNode picks = s.putArray("picks");
@@ -354,7 +356,7 @@ public class AssistantTools {
         }
         s.set("remaining_gaps", json.valueToTree(sug.get("remainingGaps")));
         s.put("covered_after", sug.get("coveredAfter") + "/" + sug.get("total"));
-        m.put("note", "候選人以代號表示；回覆時原樣引用代號（例如 [[S1]]），畫面會自動換成姓名。");
+        m.put("note", "候選人以代號表示；回覆時原樣引用代號（例如 [[S1]]），畫面會自動換成姓名。");      // i18n:skip 給模型的說明
         Map<String, Object> ctx = (Map<String, Object>) r.get("context");
         if ("COMPETITION".equals(ctx.get("type"))) { t.state.put("competitionId", ctx.get("id")); t.state.put("competitionName", ctx.get("title")); }
         t.state.put("suggested", pickIds); t.state.put("hours", ctx.get("hoursPerWeek"));
@@ -390,8 +392,8 @@ public class AssistantTools {
             ids.add((Integer) x.get("teacherId"));
         }
         m.put("total_matched", (Integer) r.get("totalMatched"));
-        m.put("order", "teachers 已依優先順序排好，第一位最優先：專長相符的程度為主，也看同類比賽的指導經驗、系所遠近與研究方向。順序不是對老師的評價");
-        m.put("note", "教師資料取自系所公開網頁；平台不會替學生聯絡老師，請提醒使用者自行聯絡並確認 to_confirm 的事項。");
+        m.put("order", "teachers 已依優先順序排好，第一位最優先：專長相符的程度為主，也看同類比賽的指導經驗、系所遠近與研究方向。順序不是對老師的評價");      // i18n:skip 給模型的說明
+        m.put("note", "教師資料取自系所公開網頁；平台不會替學生聯絡老師，請提醒使用者自行聯絡並確認 to_confirm 的事項。");      // i18n:skip 給模型的說明
         t.state.put("teacherIds", ids);
         List<Map<String, Object>> list = (List<Map<String, Object>>) r.get("teachers");
         Map<String, Object> card = new LinkedHashMap<>();
@@ -455,9 +457,9 @@ public class AssistantTools {
         if (end.isBefore(deadline)) end = deadline.plusDays(30);
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("competitionId", comp.id()); payload.put("competitionName", comp.name());
-        payload.put("title", title == null || title.isBlank() ? "【組隊】" + comp.display() : cut(title, 100));
+        payload.put("title", title == null || title.isBlank() ? "【組隊】" + comp.display() : cut(title, 100));      // i18n:skip 寫進隊伍資料的內容
         payload.put("description", description == null || description.isBlank()
-                ? "參加「" + comp.name() + "」（" + comp.organizer() + "）。" + (comp.deadline() == null ? "" : "比賽報名截止 " + comp.deadline() + "。") + "由 AI 助理依技能互補草擬。"
+                ? "參加「" + comp.name() + "」（" + comp.organizer() + "）。" + (comp.deadline() == null ? "" : "比賽報名截止 " + comp.deadline() + "。") + "由 AI 助理依技能互補草擬。"      // i18n:skip 寫進隊伍資料的內容
                 : cut(description, 500));
         payload.put("teamSize", roles.size() + 1); payload.put("applyDeadline", deadline.toString()); payload.put("startDate", today.toString()); payload.put("endDate", end.toString());
         payload.put("advisorTeacherId", advisorTeacherId); payload.put("advisorName", advisor); payload.put("roles", roles);
@@ -480,7 +482,7 @@ public class AssistantTools {
             if (r.get("inviteUserId") != null) x.put("invite", t.alias((Integer) r.get("inviteUserId"))); else x.put("invite", "公開招募");
             x.set("skills", json.valueToTree(((List<Map<String, Object>>) r.get("skills")).stream().map(k -> k.get("name")).toList()));
         }
-        m.put("note", "草稿已交給使用者。使用者按下「確認」後，系統才會開隊、送出邀請（對方 72 小時內回覆）。指導老師不會收到通知，需由使用者自行聯絡。");
+        m.put("note", "草稿已交給使用者。使用者按下「確認」後，系統才會開隊、送出邀請（對方 72 小時內回覆）。指導老師不會收到通知，需由使用者自行聯絡。");      // i18n:skip 給模型的說明
         Map<String, Object> card = new LinkedHashMap<>();
         card.put("type", "action"); card.put("actionId", id); card.put("actionType", "CREATE_TEAM_CASE"); card.put("title", actionTitle); card.put("status", "PENDING"); card.put("payload", payload);
         return new Result("ACTION", "草稿：" + actionTitle + "（要你按確認才會執行）", m, card, false);

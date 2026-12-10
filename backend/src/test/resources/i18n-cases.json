@@ -1,0 +1,122 @@
+[
+ {
+  "zh": "請先登入",
+  "en": "Please sign in first"
+ },
+ {
+  "zh": "「創業一號」邀請你加入。可以先聊聊，再決定要不要接受",
+  "en": "“創業一號” invited you to join. You can chat first before deciding whether to accept"
+ },
+ {
+  "zh": "王小明 加入了「創業一號」",
+  "en": "王小明 joined “創業一號”"
+ },
+ {
+  "zh": "「創業一號」已停止招募，你的邀請自動結束",
+  "en": "“創業一號” has stopped recruiting; your invitation was closed automatically"
+ },
+ {
+  "zh": "「創業一號」今天報名截止，記得到比賽官網報名",
+  "en": "“創業一號”: registration closes today. Remember to register on the competition's official site"
+ },
+ {
+  "zh": "「創業一號」距離報名截止還有 3 天，記得到比賽官網報名",
+  "en": "“創業一號”: 3 days until registration closes. Remember to register on the competition's official site"
+ },
+ {
+  "zh": "「創業一號」距離報名截止還有 1 天，記得到比賽官網報名",
+  "en": "“創業一號”: 1 day until registration closes. Remember to register on the competition's official site"
+ },
+ {
+  "zh": "核心技能 3 項裡已具備 2 項，另外具備 1 項輔助技能：Python、資料分析",
+  "en": "You have 2 of the 3 core skills, plus 1 supporting skill: Python, Data Analysis"
+ },
+ {
+  "zh": "還不夠（有基礎，但還沒到需要的階級）：機器學習（目前初階，需要中階）、統計（目前初階，需要進階）",
+  "en": "Not yet enough (you have the basics but not the required level): Machine Learning (now Basic, needs Intermediate), Statistics (now Basic, needs Advanced)"
+ },
+ {
+  "zh": "建議組合：王小明（補 資料分析、統計）、李小華（補 簡報設計） → 這樣需要的技能就都有人會了。",
+  "en": "Suggested team: 王小明 (covers Data Analysis, Statistics), 李小華 (covers Presentation Design) → With this, every required skill is covered."
+ },
+ {
+  "zh": "共 5 項技能，前幾項：Python（進階・已驗證）、資料分析（中階・自述）。技能分三個階級：初階、中階、進階（由低到高）。",
+  "en": "5 skills in total. Top ones: Python (Advanced · Verified), Data Analysis (Intermediate · Self-reported). Skills have three levels: Basic, Intermediate, Advanced (low to high)."
+ },
+ {
+  "zh": "【推薦的比賽】\n還能報名的有 4 場，依適合你的程度排列，前幾場：\n1. 「金盾獎」核心技能 2 項裡已具備 1 項｜報名截止 2026-12-31（還有 21 天）\n   已具備：資訊安全\n   還缺：雲端與網路",
+  "en": "[Recommended competitions]\n4 still open for registration, ordered by how well they fit you. The first few:\n1. “金盾獎”: you have 1 of the 2 core skills | register by 2026-12-31 (21 days left)\n   You have: Information Security\n   Missing: Cloud & Networking"
+ },
+ {
+  "zh": "跨學院 · 有競賽指導經歷",
+  "en": "Other college · Has competition advising experience"
+ },
+ {
+  "zh": "專長涵蓋需求技能 2／3：機器學習、資料分析",
+  "en": "Expertise covers 2/3 of the required skills: Machine Learning, Data Analysis"
+ },
+ {
+  "zh": "這位同學已經在這場比賽的另一支隊伍，這一筆自動結束",
+  "en": "This student is already on another team in this competition, so this one was closed automatically"
+ },
+ {
+  "zh": "受邀的同學已加入其他隊伍，這筆邀請自動結束。",
+  "en": "The invited student joined another team, so this invitation was closed automatically."
+ },
+ {
+  "zh": "隊長調整了招募：還缺 2 人、每週時數改成 6 小時。隊伍回到招募中。",
+  "en": "The team leader updated recruiting: 2 more needed, weekly hours changed to 6. The team is recruiting again."
+ },
+ {
+  "zh": "系統發生錯誤，請稍後再試（追蹤編號 ab12cd）",
+  "en": "A system error occurred. Please try again later (tracking ID ab12cd)"
+ },
+ {
+  "zh": "全國大專校院智慧創新暨跨域整合創作競賽",
+  "en": "全國大專校院智慧創新暨跨域整合創作競賽"
+ },
+ {
+  "zh": "今天晚上八點在圖書館討論，記得帶筆電",
+  "en": "今天晚上八點在圖書館討論，記得帶筆電"
+ },
+ {
+  "zh": "王小明",
+  "en": "王小明"
+ },
+ {
+  "zh": "Python",
+  "en": "Python"
+ },
+ {
+  "zh": "",
+  "en": ""
+ },
+ {
+  "zh": "專案管理、英文溝通",
+  "en": "Project Management, English Communication"
+ },
+ {
+  "zh": "中階 1、進階 7",
+  "en": "Intermediate 1, Advanced 7"
+ },
+ {
+  "zh": "8 項技能（中階 1、進階 7；已驗證 1、修課成績 7）",
+  "en": "8 skills (Intermediate 1, Advanced 7; Verified 1, Course grade 7)"
+ },
+ {
+  "zh": "網頁設計乙級技術士｜HTML/CSS、網頁開發",
+  "en": "Web Page Design, Level B technician certificate (Taiwan) | HTML/CSS, Web Development"
+ },
+ {
+  "zh": "歡迎設計、行銷、資工背景的同學一起參加",
+  "en": "歡迎設計、行銷、資工背景的同學一起參加"
+ },
+ {
+  "zh": "王小明、李小華",
+  "en": "王小明、李小華"
+ },
+ {
+  "zh": "資料分析 進階",
+  "en": "Data Analysis Advanced"
+ }
+]

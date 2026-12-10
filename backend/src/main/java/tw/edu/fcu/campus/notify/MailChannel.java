@@ -5,11 +5,13 @@ import jakarta.mail.internet.InternetAddress;
 import jakarta.mail.internet.MimeMessage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.mail.javamail.JavaMailSenderImpl;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Component;
 import tw.edu.fcu.campus.common.Db;
+import tw.edu.fcu.campus.common.Messages;
 
 import java.net.InetAddress;
 import java.time.Duration;
@@ -46,6 +48,8 @@ public class MailChannel {
     public record Mail(String subject, String text) {}
 
     private final Db db;
+    /** 英文字典（D114）。用欄位注入：建構子的參數都是寄信設定，測試裡自己建這個類別時不用多給一個 */
+    @Autowired(required = false) private Messages messages;
     private final JavaMailSenderImpl sender;                     // null：沒有設定寄信主機
     private final InternetAddress from;
     private final String baseUrl;
@@ -93,12 +97,12 @@ public class MailChannel {
         try {
             if (from != null && !from.isBlank()) {
                 InternetAddress a = InternetAddress.parse(from.strip(), false)[0];
-                if (a.getAddress() == null || !a.getAddress().matches("[^@\\s]+@[^@\\s]+")) throw new IllegalArgumentException("沒有 @ 與網域");
+                if (a.getAddress() == null || !a.getAddress().matches("[^@\\s]+@[^@\\s]+")) throw new IllegalArgumentException("沒有 @ 與網域");      // i18n:skip 啟動時的設定錯誤
                 a.validate();
                 return a.getPersonal() == null ? new InternetAddress(a.getAddress(), "Fomo鬆", "UTF-8") : new InternetAddress(a.getAddress(), a.getPersonal(), "UTF-8");
             }
             return new InternetAddress(username != null && username.contains("@") ? username : "no-reply@" + host, "Fomo鬆", "UTF-8");
-        } catch (Exception e) { throw new IllegalStateException("APP_MAIL_FROM 的格式不正確：請寫成 信箱 或 名稱 <信箱>", e); }
+        } catch (Exception e) { throw new IllegalStateException("APP_MAIL_FROM 的格式不正確：請寫成 信箱 或 名稱 <信箱>", e); }      // i18n:skip 啟動時的設定錯誤
     }
 
     private static boolean isLoopback(String host) {
@@ -132,7 +136,7 @@ public class MailChannel {
         if (!enabled()) return;
         try {
             var to = recipient(userId);
-            if (to != null) enqueue(userId, to[1], compose(to[0], title, body, link, baseUrl));
+            if (to != null) enqueue(userId, to[1], compose(to[0], title, body, link, baseUrl, english(to)));
         } catch (RuntimeException e) { failed(userId, e); }
     }
 
@@ -141,7 +145,7 @@ public class MailChannel {
         if (!enabled()) return;
         try {
             var to = recipient(userId);
-            if (to != null && allow(userId, conversationId, System.currentTimeMillis())) enqueue(userId, to[1], composeMessage(to[0], conversationId, baseUrl, gapMinutes));
+            if (to != null && allow(userId, conversationId, System.currentTimeMillis())) enqueue(userId, to[1], composeMessage(to[0], conversationId, baseUrl, gapMinutes, english(to)));
         } catch (RuntimeException e) { failed(userId, e); }
     }
 
@@ -150,13 +154,16 @@ public class MailChannel {
         log.warn("通知信寄送失敗（使用者 {}）：{}", userId, ADDRESS.matcher(String.valueOf(e.getMessage())).replaceAll("…").lines().findFirst().orElse(""));
     }
 
-    /** 回傳 [姓名, 信箱]；已去識別化、沒有信箱，或信箱不是真的信箱（示範帳號）而寄信主機不是本機時回傳 null */
+    /** 收件人的語言是英文時回傳英文字典，否則 null（寫中文） */
+    private Messages english(String[] to) { return Messages.english(to[2]) ? messages : null; }      // messages 是 null（測試）時一樣寫中文
+
+    /** 回傳 [姓名, 信箱, 語言]；已去識別化、沒有信箱，或信箱不是真的信箱（示範帳號）而寄信主機不是本機時回傳 null */
     private String[] recipient(int userId) {
-        var u = db.one("SELECT name, email FROM users WHERE id = :u AND deidentified_at IS NULL", "u", userId);
+        var u = db.one("SELECT name, email, locale FROM users WHERE id = :u AND deidentified_at IS NULL", "u", userId);
         if (u == null || u.get("email") == null) return null;
         String email = ((String) u.get("email")).strip();
         if (email.isEmpty() || (!loopback && placeholder(email))) return null;
-        return new String[]{(String) u.get("name"), email};
+        return new String[]{(String) u.get("name"), email, (String) u.get("locale")};
     }
 
     static boolean placeholder(String email) { return PLACEHOLDER.matcher(email).matches(); }
@@ -176,18 +183,37 @@ public class MailChannel {
 
     static String url(String baseUrl, String link) { return baseUrl == null || baseUrl.isBlank() || link == null ? null : baseUrl.replaceAll("/+$", "") + "/#" + link; }
 
-    static Mail compose(String name, String title, String body, String link, String baseUrl) {
+    static Mail compose(String name, String title, String body, String link, String baseUrl) { return compose(name, title, body, link, baseUrl, null); }
+
+    /** en 不是 null 時寫英文：通知的標題與內文在資料庫裡是中文，用字典換成英文；字典裡沒有的句子原樣留著 */
+    static Mail compose(String name, String title, String body, String link, String baseUrl, Messages en) {
         String url = url(baseUrl, link);
+        if (en != null) {
+            String t = en.show(title);
+            return new Mail("[Fomo鬆] " + t.replaceAll("[\\r\\n]+", " "), en.fmt("{0} 你好：", name) + "\n\n" + t + (body == null || body.isBlank() ? "" : "\n" + en.show(body)) + "\n\n"
+                    + (url == null ? en.fmt("請登入 Fomo鬆，到右上角的通知中心查看。") : en.fmt("到 Fomo鬆 查看：{0}", url)) + "\n\n" + en.fmt(FOOTER) + "\n");
+        }
+        // i18n:off 中文版的信（英文版在上面，用整句的句型）
         return new Mail("[Fomo鬆] " + title.replaceAll("[\\r\\n]+", " "), name + " 你好：\n\n" + title + (body == null || body.isBlank() ? "" : "\n" + body) + "\n\n"
                 + (url == null ? "請登入 Fomo鬆，到右上角的通知中心查看。" : "到 Fomo鬆 查看：" + url) + "\n\n" + FOOTER + "\n");
     }
 
-    static Mail composeMessage(String name, int conversationId, String baseUrl, int gapMinutes) {
+    // i18n:on
+
+    static Mail composeMessage(String name, int conversationId, String baseUrl, int gapMinutes) { return composeMessage(name, conversationId, baseUrl, gapMinutes, null); }
+
+    static Mail composeMessage(String name, int conversationId, String baseUrl, int gapMinutes, Messages en) {
         String url = url(baseUrl, "/messages/" + conversationId);
+        if (en != null) return new Mail("[Fomo鬆] " + en.fmt("你有新訊息"), en.fmt("{0} 你好：", name) + "\n\n" + en.fmt("你在 Fomo鬆 有新訊息。信裡不放訊息內容。") + "\n\n"
+                + (url == null ? en.fmt("請登入 Fomo鬆，到「訊息」查看。") : en.fmt("到 Fomo鬆 查看：{0}", url)) + "\n\n"
+                + (gapMinutes > 0 ? en.fmt("同一個對話 {0} 分鐘內只會寄一封提醒。", gapMinutes) + "\n\n" : "") + en.fmt(FOOTER) + "\n");
+        // i18n:off 中文版的信
         return new Mail("[Fomo鬆] 你有新訊息", name + " 你好：\n\n你在 Fomo鬆 有新訊息。信裡不放訊息內容。\n\n"
                 + (url == null ? "請登入 Fomo鬆，到「訊息」查看。" : "到 Fomo鬆 查看：" + url) + "\n\n"
                 + (gapMinutes > 0 ? "同一個對話 " + gapMinutes + " 分鐘內只會寄一封提醒。\n\n" : "") + FOOTER + "\n");
     }
+
+    // i18n:on
 
     private void enqueue(int userId, String to, Mail m) {
         pool.execute(() -> {

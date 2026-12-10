@@ -103,7 +103,7 @@
             <div class="row between"><div class="row" style="flex-wrap:nowrap;min-width:0"><span class="avatar sm">{{ initial(p.name) }}</span>
                 <div style="min-width:0"><router-link :to="'/users/' + p.userId" class="strong">{{ p.name }}</router-link><div class="sub small">{{ p.dept }} {{ grade(p.degree, p.year) }}</div></div></div>
               <button v-if="inviting !== p.userId" class="btn sm white" :disabled="busy || invitable <= 0" @click="inviting = p.userId; note = ''">邀請</button></div>
-            <div class="tags" style="margin-top:8px"><span v-for="g in plainTags(p)" :key="g" class="tag" :class="{ green: g === '跨學院' || g === '不同系' }">{{ g }}</span></div>
+            <div class="tags" style="margin-top:8px"><span v-for="g in plainTags(p)" :key="g.text" class="tag" :class="{ green: g.green }">{{ g.text }}</span></div>
             <form v-if="inviting === p.userId" style="margin-top:10px" @submit.prevent="invite(p)">
               <label :for="'inv' + p.userId">想跟 {{ p.name }} 說的話（選填）</label>
               <textarea :id="'inv' + p.userId" v-model="note" maxlength="300" placeholder="例：看到你會資料分析，想邀請你一起打這場比賽。"></textarea>
@@ -138,6 +138,7 @@ import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { get, post, put, del } from '../api'
 import { store, labels, md, leftText, grade, initial, fmtTime, hoursLeft, statusTag, teamSizeText } from '../store'
+import { td } from '../i18n'
 import { onEvent } from '../realtime'
 import Ico from '../components/Ico.vue'
 import ConfirmButton from '../components/ConfirmButton.vue'
@@ -166,11 +167,11 @@ function plainTags(p) {
   const out = []
   for (const r of p.reasons || []) {
     const m = /^(.+?) (初階|中階|進階)・.+（需求/.exec(r)
-    if (m) out.push(`${m[1]} ${m[2]}`)
-    else if (r.startsWith('跨學院')) out.push('跨學院')
-    else if (r.startsWith('同學院不同系')) out.push('不同系')
+    if (m) out.push({ text: `${td(m[1])} ${td(m[2])}` })
+    else if (r.startsWith('跨學院')) out.push({ text: '跨學院', green: true })
+    else if (r.startsWith('同學院不同系')) out.push({ text: '不同系', green: true })
   }
-  out.push(`每週還能投入 ${p.freeHours ?? p.hoursPerWeek} 小時`)
+  out.push({ text: `每週還能投入 ${p.freeHours ?? p.hoursPerWeek} 小時` })
   return out
 }
 
