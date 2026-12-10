@@ -44,6 +44,8 @@ enum Fixtures {
     static func mark(_ name: String) { lock.lock(); step = name; lock.unlock() }
     /// 距離最近一次請求過了幾秒（等畫面把資料載完用）
     static var quiet: Double { lock.lock(); defer { lock.unlock() }; return Date().timeIntervalSince(last) }
+    /// 到目前為止送了幾個請求
+    static var count: Int { lock.lock(); defer { lock.unlock() }; return log.count }
 
     /// 「GET /cases/wall?mine=true」：查詢參數解碼後依名稱排序，和 capture.py 寫進 index.json 的鍵相同
     static func key(_ method: String, _ url: URL) -> (full: String, bare: String) {
@@ -159,8 +161,9 @@ enum DevShots {
                 }
                 if let link = step.link, !(await app.open(link: link)) { report.errors.append("\(step.name)：認不得的連結 \(link)") }
             }
+            let before = Fixtures.count
             app.booting = false
-            await settle(atLeast: step.wait ?? 1.0)
+            await settle(atLeast: step.wait ?? 1.0, since: step.link == nil ? nil : before)
             for page in 0..<max(1, step.pages ?? 1) {
                 if page > 0 {
                     guard scrollDown() else { break }
@@ -195,13 +198,15 @@ enum DevShots {
 
     @MainActor private static func pause(_ seconds: Double) async { try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000)) }
 
-    /// 等畫面靜下來再拍：最近半秒沒有新的請求、也沒有視窗正在滑進滑出。最少等 atLeast 秒，最多等 8 秒
-    @MainActor private static func settle(atLeast: Double) async {
+    /// 等畫面靜下來再拍：最近半秒沒有新的請求、也沒有視窗正在滑進滑出。最少等 atLeast 秒，最多等 8 秒。
+    /// since 是換頁前的請求數：App 剛啟動時畫面出得慢，這一頁的第一個請求還沒送出就先不算靜下來（最多等 4 秒）
+    @MainActor private static func settle(atLeast: Double, since: Int? = nil) async {
         let start = Date()
         while true {
             await pause(0.15)
             let waited = Date().timeIntervalSince(start)
             if waited >= 8 { return }
+            if let n = since, Fixtures.count == n, waited < 4 { continue }
             if waited < atLeast || Fixtures.quiet < 0.5 || moving { continue }
             await pause(0.25)                                // 資料回來之後，再留一點時間讓畫面排好
             if Fixtures.quiet >= 0.5 && !moving { return }
