@@ -127,6 +127,8 @@ enum DevShots {
         /// 每一步花了多久（秒）：換頁、等畫面靜下來、拍照與往下捲；有沒有等到「載入中」消失
         var timing: [String] = []
         var screen = "", system = "", safeTop = 0.0, safeBottom = 0.0, finishedAt = ""
+        /// 字體帶哪些 OpenType 功能（看蘋方有沒有 halt／chws：瀏覽器要有這兩個其中之一才會把相鄰的全形標點擠成半形）
+        var fontFeatures: [String: [String]] = [:]
     }
     private static let viewPages = ["competitions", "teams", "people", "teachers"]
 
@@ -217,12 +219,26 @@ enum DevShots {
         if let w = window { report.screen = "\(Int(w.bounds.width))×\(Int(w.bounds.height)) pt"; report.safeTop = w.safeAreaInsets.top; report.safeBottom = w.safeAreaInsets.bottom }
         report.system = UIDevice.current.systemName + " " + UIDevice.current.systemVersion
         report.finishedAt = ISO8601DateFormatter().string(from: Date())
+        for name in ["PingFangTC-Regular", "PingFangTC-Semibold", "ArialMT"] { report.fontFeatures[name] = features(name) }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         if let data = try? encoder.encode(report) { try? data.write(to: out.appendingPathComponent("DONE.json")) }
         try? fm.removeItem(at: Fixtures.root.appendingPathComponent("RUN"))
         flags = [:]
         app.notify("畫面快照完成：\(report.shots.count) 張", report.errors.isEmpty ? .success : .error)      // 開發工具的訊息，不翻譯
+    }
+
+    /// 這個字體的 OpenType 功能標籤（CoreText 列出來的）
+    private static func features(_ name: String) -> [String] {
+        let font = UIFont(descriptor: UIFontDescriptor(fontAttributes: [.name: name]), size: 13)
+        var tags = Set<String>()
+        for feature in (CTFontCopyFeatures(font as CTFont) as? [[String: Any]]) ?? [] {
+            if let t = feature[kCTFontOpenTypeFeatureTag as String] as? String { tags.insert(t) }
+            for selector in (feature[kCTFontFeatureTypeSelectorsKey as String] as? [[String: Any]]) ?? [] {
+                if let t = selector[kCTFontOpenTypeFeatureTag as String] as? String { tags.insert(t) }
+            }
+        }
+        return tags.sorted()
     }
 
     /// 換成這位示範同學：和登入後做的事一樣，只是不連即時通道
@@ -304,7 +320,7 @@ enum DevShots {
     }
 }
 
-/// 還沒登入時的畫面：平常是登入頁；量字高的那幾步（flags 寫 metrics=1…3）換成 MetricsView
+/// 還沒登入時的畫面：平常是登入頁；量字高的那幾步（flags 寫 metrics=1…5）換成 MetricsView
 struct SignedOutRoot: View {
     var body: some View {
         if let page = DevShots.value("metrics") { MetricsView(page: page) } else { LoginView() }
@@ -323,6 +339,8 @@ struct MetricsView: View {
             if page == 1 { pair(MetricsView.zh, 15, 1.6); pair(MetricsView.en, 15, 1.6); pair(MetricsView.mix, 15, 1.6); pair(MetricsView.zh, 28, 1.2, 900); pair(MetricsView.en, 28, 1.2, 900) }
             else if page == 2 { pair(MetricsView.mix, 13, 1.6, 800); pair(MetricsView.mix, 12, 1.6, 800); pair(MetricsView.zh, 18, 1.6, 800); pair(MetricsView.zh, 22, 1.6, 900); pair(MetricsView.zh, 15, 1.75); pair(MetricsView.en, 11.5, 1.6, 900) }
             else if page == 3 { pair(MetricsView.zhLong, 15, 1.6); pair(MetricsView.enLong, 15, 1.6); pair(MetricsView.zhLong, 13, 1.6); pair(MetricsView.zhLong, 15, 1.75) }
+            // 第 5 頁：帶小數的字級。下面那一格應該是 14.5×1.6＝23.2、15.5×1.6＝24.8、12.5×1.6＝20、13.5×1.6＝21.6；變成 24、25.6、20.8、22.4 就是字級被進位成整數了
+            else if page == 5 { pair(MetricsView.zh, 14.5, 1.6); pair(MetricsView.zh, 15.5, 1.6, 800); pair(MetricsView.mix, 12.5, 1.6, 800); pair(MetricsView.zh, 13.5, 1.6); pair(MetricsView.en, 14.5, 1.6) }
             else { ForEach(MetricsView.punct, id: \.self) { s in hug(s, nil); hug(s, "chws"); hug(s, "halt") } }
         }
         .padding(.leading, 30).padding(.top, 8)

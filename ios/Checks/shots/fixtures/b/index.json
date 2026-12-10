@@ -1,6 +1,6 @@
 {
  "note": "申請的人：等隊長回覆",
- "serverTime": "2026-12-08T12:27:46.986439092Z",
+ "serverTime": "2026-12-08T14:07:39.249054332Z",
  "routes": {
   "GET /cases/28": "cases_28.json",
   "GET /cases/wall": "cases_wall.json",

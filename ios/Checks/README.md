@@ -31,17 +31,18 @@ touch ios/Checks/shots/RUN        # 只想拍幾個畫面：echo "20,22" > ios/C
 | `shots/capture.py` | 重新產生上面兩樣：對一台 Demo 模式的後端把主線走一遍再存檔（會重置示範資料）。`APP_DEMO_PASSWORD=… python3 ios/Checks/shots/capture.py http://localhost:8080 [--web <資料夾>]` |
 | `shots/web.py` | `capture.py --web <資料夾>` 時用：同一份資料、同一步，把**網頁版**在手機寬度（402 × 778，iPhone 扣掉上下安全區）也拍一張，另外寫一份 `web.json` 記彈窗捲到哪裡。需要 Python 的 playwright 與 Chromium |
 | `shots/compare.py` | 把 App 的快照和網頁的截圖逐頁對照（用法見下面）。需要 Pillow 與 numpy |
-| `shots/out/` | App 拍出來的 PNG 與 `DONE.json`（拍了哪些、每一張捲到哪裡、哪些請求在示範資料裡找不到）。不進版本控制 |
+| `shots/out/` | App 拍出來的 PNG 與 `DONE.json`（拍了哪些、每一張捲到哪裡、哪些請求在示範資料裡找不到、每一步花了多久 `timing`、蘋方與 Arial 帶哪些 OpenType 功能 `fontFeatures`）。不進版本控制 |
 
 `flags` 裡由快照工具自己處理的兩種（其餘的由各個畫面讀，用來先打開彈窗、帶入範例文字）：
 
 | 寫法 | 作用 |
 |---|---|
 | `list`、`card` | 這一步用表列式或框框式（找比賽、找隊友、找同學、找老師）。沒寫就是預設：找老師表列式，其餘框框式。**跑快照會清掉模擬器上記住的顯示方式** |
-| `metrics=1`…`4` | 不顯示登入頁，改顯示量字的畫面（`DevShots.swift` 的 `MetricsView`）；網頁不拍。1–3 量每一行多高，4 量全形標點的間距（同一句排三次：原本的、打開字體的 chws、打開 halt，看蘋方有沒有這個功能） |
+| `metrics=1`…`5` | 不顯示登入頁，改顯示量字的畫面（`DevShots.swift` 的 `MetricsView`）；網頁不拍。1–3 量每一行多高，4 量全形標點的間距（同一句排三次：原本的、打開字體的 chws、打開 halt，看蘋方有沒有這個功能），5 量帶小數的字級（14.5、15.5、12.5、13.5）有沒有被進位成整數 |
 
 - 快照模式下 App 不連後端、不連即時通道、不問推播權限；送出資料的動作一律不會成功（示範資料是唯讀的）。
-- 示範資料裡的老師換成了代稱（「示範老師甲」），不另外留一份真實的老師資料；學生是系統內建的示範帳號。**網頁那一邊拍的是伺服器上的真實資料，找老師那幾張有老師的本名：只放在自己的電腦對照用，不要放進版本控制，也不要外傳。**
+- 示範資料裡的老師換成了代稱（「示範老師甲」），不另外留一份真實的老師資料；學生是系統內建的示範帳號。網頁那一邊拍的時候，老師列表與 AI 助理對話這兩種請求也回存下來的這一份（`web.py` 的 `guard`），所以兩邊顯示的是同一份文字，網頁的對照圖上也是代稱。有哪一筆沒對到存下來的檔案，`capture.py` 最後會列在「沒拍到的」裡面——**那一張就可能有老師的本名，不要放進版本控制，也不要外傳。**
+- 網頁那一邊關掉了「相鄰的全形標點擠成半形」（CSS 的 `text-spacing-trim`，在開的分頁裡加一條 `html { text-spacing-trim: space-all }`，網頁的程式沒有動）。Chromium 預設會擠，但只有字體帶 `halt` 或 `chws` 這兩個 OpenType 功能時才做：Linux 上的 Noto Sans CJK 有，iPhone、Mac 上的蘋方沒有（看 `DONE.json` 的 `fontFeatures`；`00-metrics-4` 也量過，打開之後寬度沒變），Safari 也還沒有這個屬性。不關的話，有連續標點的長句子在對照圖上會比 App 少一兩行，那是 Linux 的字體造成的，不是 App 和網頁的差別。
 - 網頁在拍的時候只讀不寫：網頁送出的寫入（標成已讀、把語言存進帳號）都被擋下來，示範資料才不會因為多拍了網頁而不一樣。AI 成長建議那幾步（組提問、送出前確認、回答）回的是 `capture.py` 存下來的那一份回應，和 App 重播的是同一份，不會再向語言模型問一次，「今天還可以問幾次」兩邊才會一樣。
 - App 和網頁拍 AI 助理的對話時，第一則回覆的「步驟」都是打開的（才看得到那一塊）；其餘的回覆是收起來的，和平常一樣。
 - 後端的回應格式改了，或 App 多了新畫面，要重跑 `capture.py`（新畫面記得在裡面補上那一頁會要的請求與 `tour` 的步驟）。
@@ -75,7 +76,7 @@ App 的快照和網頁的截圖不在同一台電腦時，先在有快照的那�
 CSS 的每一行固定是「字級 × 行高倍數」那麼高，字放在這一行的正中間。SwiftUI 的一行有多高，要量過才知道；`Theme.swift` 的 `css()`（`CSSText`）就是照量到的結果寫的：
 
 ```bash
-echo "00-metrics" > ios/Checks/shots/RUN     # 在 Xcode 按 Run，拍三張
+echo "00-metrics" > ios/Checks/shots/RUN     # 在 Xcode 按 Run，拍五張
 python3 ios/Checks/shots/compare.py metrics ios/Checks/shots/out
 ```
 

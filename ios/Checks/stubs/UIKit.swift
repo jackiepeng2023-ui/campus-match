@@ -63,7 +63,10 @@ public final class UIFontDescriptor: @unchecked Sendable {
     public func addingAttributes(_ attributes: [AttributeName: Any] = [:]) -> UIFontDescriptor { self }
 }
 public final class UIFont: @unchecked Sendable {
+    public struct Weight: Hashable, Sendable { public static let regular = Weight(), semibold = Weight(), bold = Weight(); let id = UUID() }
     public init(descriptor: UIFontDescriptor, size pointSize: CGFloat) {}
+    public static func monospacedSystemFont(ofSize size: CGFloat, weight: Weight) -> UIFont { UIFont(descriptor: UIFontDescriptor(), size: size) }
+    public var fontDescriptor: UIFontDescriptor { UIFontDescriptor() }
     public var lineHeight: CGFloat { 0 }
     public var ascender: CGFloat { 0 }
     public var descender: CGFloat { 0 }
@@ -75,9 +78,14 @@ public final class UIFont: @unchecked Sendable {
 public typealias CTFont = UIFont
 /// CoreText 的 OpenType 功能鍵（真的 SDK 裡是 CFString）
 public let kCTFontOpenTypeFeatureTag = "CTFeatureOpenTypeTag", kCTFontOpenTypeFeatureValue = "CTFeatureOpenTypeValue"
+public let kCTFontFeatureTypeSelectorsKey = "CTFeatureTypeSelectors"
+public func CTFontCopyFeatures(_ font: CTFont) -> NSArray? { nil }
+public extension NSAttributedString.Key { static let font = NSAttributedString.Key(rawValue: "NSFont") }
+public extension NSString { func size(withAttributes attrs: [NSAttributedString.Key: Any]? = nil) -> CGSize { .zero } }
 public final class UIFontMetrics: @unchecked Sendable {
     public static let `default` = UIFontMetrics()
     public func scaledFont(for font: UIFont) -> UIFont { font }
+    public func scaledValue(for value: CGFloat) -> CGFloat { value }
 }
 public extension UIResponder {
     nonisolated static var keyboardWillShowNotification: Notification.Name { Notification.Name("UIKeyboardWillShowNotification") }

@@ -54,10 +54,10 @@ struct PeopleView: View {
 
             if let d = data {
                 if d.items.isEmpty {
-                    EmptyState(title: L("沒有符合條件的同學"), note: L("換個關鍵字或技能看看。")) {
+                    EmptyState(title: L("沒有符合條件的同學"), note: L("換個關鍵字或技能看看。"), inCard: true) {
                         Button(L("清除篩選")) { query = ""; skillId = 0 }.buttonStyle(.fomo(.white, small: true)).mt(14)
                     }
-                    .softCard(padding: 0)
+                    .softCard()
                 } else if view == "card" {
                     LazyVStack(spacing: 18) { ForEach(d.items) { p in PersonCard(p: p, hasTeam: team != nil) { startInvite(p) } } }
                 } else {

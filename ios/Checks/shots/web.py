@@ -12,6 +12,13 @@ FIXTURES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures")
 
 WIDTH, HEIGHT, SCALE = 402, 778, 3
 
+# 相鄰的全形標點（「）、」「」（」這種）Chromium 會擠成半形（CSS 的 text-spacing-trim，預設就開），但只有字體帶 halt 或 chws 這兩個 OpenType 功能時才做。
+# 這台 Linux 上顯示中文的是 Noto Sans CJK（有），所以會擠；iPhone、Mac 上是蘋方，沒有這兩個功能（DevShots 把蘋方的功能表記在 DONE.json 的 fontFeatures；
+# 00-metrics-4 也量過：打開之後每一句的寬度都沒變），Safari 也還沒有這個屬性——在 Apple 的裝置上用瀏覽器看網頁，標點不會擠。
+# 所以拍參考圖時把它關掉，長句子換行的位置才接近在 Apple 裝置上看到的網頁；不關的話，每一段有連續標點的字，網頁都會比 App 少一兩行。
+# 只影響這裡開的瀏覽器分頁，網頁的程式沒有動。
+NO_PUNCT_TRIM = "document.addEventListener('DOMContentLoaded', () => { const s = document.createElement('style'); s.textContent = 'html { text-spacing-trim: space-all; }'; document.head.appendChild(s) })"
+
 
 class Web:
     def __init__(self, origin, out):
@@ -39,8 +46,9 @@ class Web:
         ctx.add_init_script("try { localStorage.setItem('fomo.lang', %r); sessionStorage.setItem('fomo.lang.chosen', '1'); %s; %s } catch (e) {}" % (
             "en" if en else "zh-TW", "localStorage.setItem('token', %r)" % token if token else "localStorage.removeItem('token')",
             "; ".join("localStorage.setItem('fomo.view.%s', %r)" % (page, view) for page in ("competitions", "teams", "people", "teachers")) if view else "0"))
+        ctx.add_init_script(NO_PUNCT_TRIM)
         page = ctx.new_page()
-        page.route("**/api/v1/**", lambda route: self.guard(route, step.get("persona")))
+        page.route("**/api/v1/**", lambda route: self.guard(route, step.get("persona"), info.get("fixtures") or {}, name))
         try:
             page.goto(self.origin + "/#" + (step.get("link") or "/login"))
             page.wait_for_load_state("networkidle")
@@ -77,13 +85,24 @@ class Web:
         finally:
             ctx.close()
 
-    @staticmethod
-    def guard(route, persona):
+    def guard(self, route, persona, served, step):
         """只看不改：網頁送出的寫入（標成已讀、把語言存進帳號…）都不送到伺服器，示範資料才不會因為多拍了網頁而不一樣。
-        AI 成長建議那幾步（組提問、送出前確認、回答）回 capture.py 存下來的那一份回應，和 App 重播的是同一份；不再向語言模型問一次，當天剩下的次數兩邊才會一樣"""
+        AI 成長建議那幾步（組提問、送出前確認、回答）回 capture.py 存下來的那一份回應，和 App 重播的是同一份；不再向語言模型問一次，當天剩下的次數兩邊才會一樣。
+        老師的資料（老師列表、AI 助理對話裡的老師卡片）也回存下來的那一份：裡面的姓名已經換成代稱。這樣兩邊顯示的是同一份文字（字數相同，換行的位置才比得起來），
+        網頁的參考圖上也不會有真實的老師姓名。served 是這位角色存了哪幾筆（「GET 路徑?參數」→ 檔案）"""
         r = route.request
-        if r.method == "GET": return route.continue_()
-        path = urllib.parse.urlsplit(r.url).path.split("/api/v1", 1)[-1]
+        url = urllib.parse.urlsplit(r.url)
+        path = url.path.split("/api/v1", 1)[-1]
+        if r.method == "GET":
+            if path.startswith("/teachers/") or path.startswith("/assistant/sessions/"):
+                want = sorted(urllib.parse.parse_qsl(url.query))
+                for key, file in served.items():                     # 參數的順序不一定相同：比路徑和整組參數
+                    kpath, _, kquery = key[4:].partition("?")
+                    if kpath == path and sorted(urllib.parse.parse_qsl(kquery)) == want and os.path.isfile(file):
+                        with open(file, "rb") as f: return route.fulfill(status=200, content_type="application/json", body=f.read())
+                note = "%s：%s 沒有對到存下來的示範資料，畫面上是伺服器的原始資料（可能有真實的老師姓名）" % (step, path + ("?" + url.query if url.query else ""))
+                if note not in self.problems: self.problems.append(note)
+            return route.continue_()
         file = os.path.join(FIXTURES, persona or "-", "POST_" + re.sub(r"[^A-Za-z0-9=._-]+", "_", path).strip("_") + ".json")
         if r.method == "POST" and "/me/growth-" in path and os.path.isfile(file):
             with open(file, "rb") as f: return route.fulfill(status=200, content_type="application/json", body=f.read())

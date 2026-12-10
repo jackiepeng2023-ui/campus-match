@@ -233,7 +233,7 @@ struct OpenTeamForm: View {
         .padding(.top, 12)
     }
     @ViewBuilder private func official(_ c: Competition) -> some View {
-        if let url = c.link { Link(destination: url) { HStack(spacing: 6) { T("看官方公告"); Ico(name: "out", size: 14) } }.buttonStyle(.fomoTiny()) }
+        if let url = c.link { Link(destination: url) { HStack(spacing: 6) { T("看官方公告"); Ico(name: "out", size: 14).inline() } }.buttonStyle(.fomoTiny()) }
     }
 
     /// 想找什麼樣的人：比賽需要的技能加上自己另外加的；再勾哪些一定要會

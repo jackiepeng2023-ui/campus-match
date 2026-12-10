@@ -1,6 +1,6 @@
 {
  "note": "收到邀請的人：等她回覆",
- "serverTime": "2026-12-08T12:27:50.027190584Z",
+ "serverTime": "2026-12-08T14:07:42.235477462Z",
  "routes": {
   "GET /cases/28": "cases_28.json",
   "GET /cases/wall": "cases_wall.json",

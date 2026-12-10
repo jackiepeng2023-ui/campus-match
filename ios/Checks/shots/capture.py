@@ -61,9 +61,11 @@ class Persona:
     """一位示範同學在某個時間點看到的資料"""
 
     seen = {}          # （檔名, 內容）→ 第一次存下來的位置；內容相同的回應只存一份
+    all = {}           # 角色名稱 → Persona（拍網頁時要查這個角色存了哪些回應）
 
     def __init__(self, name, token, note):
         self.name, self.token, self.note, self.routes, self.clock = name, token, note, {}, ""
+        Persona.all[name] = self
         self.dir = os.path.join(OUT, name)
         os.makedirs(self.dir)
         self.meta = self.get("/meta")
@@ -189,6 +191,7 @@ def main():
         {"name": "00-metrics-2", "signedOut": True, "flags": ["metrics=2"]},
         {"name": "00-metrics-3", "signedOut": True, "flags": ["metrics=3"]},
         {"name": "00-metrics-4", "signedOut": True, "flags": ["metrics=4"]},      # 全形標點的間距：PingFang 有沒有 chws／halt（見 MetricsView）
+        {"name": "00-metrics-5", "signedOut": True, "flags": ["metrics=5"]},      # 帶小數的字級（14.5、15.5…）：有沒有被進位成整數
         {"name": "01-login", "signedOut": True},
         {"name": "02-register", "signedOut": True, "flags": ["register"], "pages": 3},
         {"name": "03-server", "signedOut": True, "flags": ["server"]},
@@ -205,6 +208,9 @@ def main():
         """這個角色的資料現在就是伺服器上的樣子：把還沒拍的那幾步在網頁上拍下來"""
         if not web: return
         info = dict(SAMPLE)
+        if name in Persona.all:                   # 老師的資料網頁也用存下來的那一份（姓名已換成代稱），見 web.py 的 guard
+            p = Persona.all[name]
+            info["fixtures"] = {k: os.path.normpath(os.path.join(p.dir, f)) for k, f in p.routes.items() if k.startswith(("GET /teachers/", "GET /assistant/sessions/"))}
         if token:
             info["titles"] = {t["id"]: t["title"] for t in call("GET", "/cases/wall", None, token, expect=200)[1]}
             info["sessions"] = [x["id"] for x in call("GET", "/assistant/sessions", None, token, expect=200)[1]]

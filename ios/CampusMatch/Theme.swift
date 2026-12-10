@@ -52,11 +52,26 @@ enum WebFont {
         let category = UITraitCollection.current.preferredContentSizeCategory                 // 每一段字都會來要一次：同一個字級設定下算過的留著用
         let key = "\(size)|\(bold)|\(category.rawValue)"
         if let f = scaledCache[key] { return f }
-        let f = UIFontMetrics.default.scaledFont(for: ui(size, bold: bold))
+        // 不用 UIFontMetrics.scaledFont(for:)：它會把字級進位成整數點（14.5 變成 15，量過：字變寬、每一行多 0.8 點），網頁有 11.5、12.5、14.5、15.5 這些字級。
+        // 所以只問它「放大幾倍」（用 100 去問，四捨五入的誤差可以不計），自己乘上去
+        let times = UIFontMetrics.default.scaledValue(for: 100) / 100
+        let f = ui(size * times, bold: bold)
         scaledCache[key] = f
         return f
     }
     private static var scaledCache: [String: UIFont] = [:]
+    /// 等寬字（網頁的 ui-monospace，在 Apple 的裝置上是 SF Mono）。中文同樣指定蘋方：
+    /// 不指定的話，系統替等寬字補的中文會把相鄰的全形標點擠窄（量過：同一行多排了兩個字），換行的位置就和網頁不一樣
+    static func mono(_ size: CGFloat) -> UIFont {
+        let category = UITraitCollection.current.preferredContentSizeCategory
+        let key = "mono|\(size)|\(category.rawValue)"
+        if let f = scaledCache[key] { return f }
+        let points = size * UIFontMetrics.default.scaledValue(for: 100) / 100
+        let han = UIFontDescriptor(fontAttributes: [.name: "PingFangTC-Regular"])
+        let f = UIFont(descriptor: UIFont.monospacedSystemFont(ofSize: points, weight: .regular).fontDescriptor.addingAttributes([.cascadeList: [han]]), size: points)
+        scaledCache[key] = f
+        return f
+    }
 }
 extension Font {
     /// 網頁的字級（px）與粗細（CSS 的 400、700、800、900）；跟著系統的字級設定放大縮小
@@ -71,9 +86,12 @@ struct CSSText: ViewModifier {
     var lh: CGFloat = 1.6
     var color: Color = Fomo.ink
     var tracking: CGFloat = 0
+    /// 等寬字（pre、Prompt 的輸入框）
+    var mono = false
     @Environment(\.displayScale) private var scale
+    @Environment(\.dynamicTypeSize) private var typeSize               // 使用者改了系統的字級設定時重排（字體是照當時的設定算的）
     func body(content: Content) -> some View {
-        let font = WebFont.scaled(size, bold: weight >= 600)
+        let font = mono ? WebFont.mono(size) : WebFont.scaled(size, bold: weight >= 600)
         let line = lh * font.pointSize                                    // 網頁的一行多高
         let natural = font.ascender - font.descender                      // 這個字體原本一行多高
         let shown = (natural * scale).rounded(.up) / scale                // 畫出來會進位到整數像素
@@ -238,6 +256,33 @@ func LinkText(_ text: String, to link: String, size: CGFloat = 15, weight: Int =
     a.link = AppLinks.url(link)
     return Text(a)
 }
+/// 行內的連結，放在 FlowLayout 裡（和 InlineText 排在同一段）：中文一個字、英文一個詞是一小段，放不下可以從連結中間換行（網頁的 <a> 是行內元素，也是這樣）。
+/// 底線自己畫：同一列後面還有下一個詞時，連到下一個詞前面，看起來是一整條
+struct InlineLink: View {
+    let pieces: [(text: String, space: Bool)]
+    let to: String
+    var size: CGFloat = 14
+    var weight = 800
+    init(_ text: String, to link: String, size: CGFloat = 14, weight: Int = 800) { pieces = InlineText.split(text); to = link; self.size = size; self.weight = weight }
+    var body: some View {
+        let font = WebFont.scaled(size, bold: weight >= 600)
+        let line = 1.6 * font.pointSize
+        let under = (line - (font.ascender - font.descender)) / 2 + font.ascender + 0.07 * font.pointSize      // 底線的位置：基線往下一點（Arial 的底線在基線下 0.106 em、粗 0.073 em）
+        ForEach(Array(pieces.enumerated()), id: \.offset) { i, p in
+            let more = i < pieces.count - 1
+            Text(piece(p.text)).css(size, weight).nowrap()
+                .frame(maxWidth: more ? .infinity : nil, alignment: .leading)
+                .overlay(alignment: .topLeading) { Rectangle().fill(Fomo.ink).frame(height: max(1, 0.073 * font.pointSize)).offset(y: under).allowsHitTesting(false) }
+                .spaceAfter(p.space ? font.pointSize * 0.278 : 0).exactWidth(InlineText.width(p.text, font))
+        }
+    }
+    private func piece(_ text: String) -> AttributedString {
+        var a = AttributedString(text)
+        a.swiftUI.foregroundColor = Fomo.ink
+        a.link = AppLinks.url(to)
+        return a
+    }
+}
 /// 文字裡夾著、連到外面網站的連結（網頁的 <a target="_blank">）：底線、深色；點了用系統的瀏覽器開
 func WebLinkText(_ text: String, _ url: URL, size: CGFloat = 13, weight: Int = 400) -> Text {
     var a = AttributedString(text)
@@ -259,6 +304,9 @@ struct Ico: View {
     let name: String
     var size: CGFloat = 20
     var body: some View { Image("ico-" + name).renderingMode(.template).resizable().frame(width: size, height: size).accessibilityHidden(true) }
+    /// 放在按鈕的字旁邊用：圖示不佔高度。網頁的按鈕高度只看字的那一行（15px 的字一行 24），20 的圖示放進去不會把按鈕撐高；
+    /// 這裡按鈕的字是照「字原本的高度＋上下補差額」排的，圖示比字高的話會多出來（量過：有圖示的按鈕高了 3 點）
+    func inline() -> some View { padding(.vertical, -size / 2) }
 }
 
 // MARK: - 標籤、篩選鈕、分頁
@@ -584,10 +632,19 @@ private struct TableWidthKey: PreferenceKey {
 /// 表格某一欄在表頭上寫的寬度：沒寫（auto）、width、min-width
 enum TableColumn { case auto, fixed(CGFloat), atLeast(CGFloat) }
 private struct TableSpanKey: LayoutValueKey { static let defaultValue = false }
+/// 這一項後面接的空白有多寬（InlineText 的字和字之間的空格）。FlowLayout 只在同一列的下一項前面留這一段；排在列尾就不佔位置，
+/// 和網頁一樣（行尾的空白不算寬度，不會因為多一個空白就把最後一個字擠到下一行）
+private struct SpaceAfterKey: LayoutValueKey { static let defaultValue: CGFloat = 0 }
+/// 這一項實際多寬（不進位）。SwiftUI 量出來的寬度會進位到整數像素；FlowLayout 算一列放不放得下、下一項從哪裡開始時，有這個值就用它
+private struct ExactWidthKey: LayoutValueKey { static let defaultValue: CGFloat? = nil }
 private struct TableMiddleKey: LayoutValueKey { static let defaultValue = false }
 extension View {
     /// 佔一整列的格子（colspan 等於欄數）；列和列之間的線也是這樣放
     func tableSpan() -> some View { layoutValue(key: TableSpanKey.self, value: true) }
+    /// 在 FlowLayout 裡：這一項和同一列的下一項之間多留這麼寬（見 SpaceAfterKey）
+    func spaceAfter(_ width: CGFloat) -> some View { layoutValue(key: SpaceAfterKey.self, value: width) }
+    /// 在 FlowLayout 裡：這一項實際多寬（見 ExactWidthKey）
+    func exactWidth(_ width: CGFloat?) -> some View { layoutValue(key: ExactWidthKey.self, value: width) }
     /// 這一格上下置中（th；td 是靠上）
     func tableMiddle() -> some View { layoutValue(key: TableMiddleKey.self, value: true) }
 }
@@ -728,9 +785,22 @@ struct InlineText: View {
         pieces = InlineText.split(text); self.size = size; self.weight = weight; self.color = color; self.line = line
     }
     var body: some View {
+        let font = WebFont.scaled(size, bold: weight >= 600)
         ForEach(Array(pieces.enumerated()), id: \.offset) { _, p in
-            Text(verbatim: p.text).css(size, weight, color: color).nowrap().frame(minHeight: line).padding(.trailing, p.space ? size * 0.278 : 0)
+            Text(verbatim: p.text).css(size, weight, color: color).nowrap().frame(minHeight: line)
+                .spaceAfter(p.space ? font.pointSize * 0.278 : 0).exactWidth(InlineText.width(p.text, font))
         }
+    }
+    /// 一小段字實際多寬（不進位）。SwiftUI 量每一小段的寬度都會進位到整數像素：14.5px 的中文字是 43.5 個像素，進位成 44，一行二十幾個字加起來多出 4 點，
+    /// 最後一個字就比網頁早一步被擠到下一行。所以另外用字體量一次沒進位的寬度，交給 FlowLayout 算
+    @MainActor private static var widths: [String: CGFloat] = [:]
+    @MainActor static func width(_ text: String, _ font: UIFont) -> CGFloat {
+        let key = "\(font.fontName)|\(font.pointSize)|\(text)"
+        if let w = widths[key] { return w }
+        let w = (text as NSString).size(withAttributes: [.font: font]).width
+        if widths.count > 20_000 { widths.removeAll() }
+        widths[key] = w
+        return w
     }
     private static let noStart: Set<Character> = ["、", "。", "，", "．", "：", "；", "！", "？", "）", "」", "』", "】", "〉", "》", "〕", "］", "｝", "・", "…", "”", "’", "％", "～", ")", "]", "}", ",", ".", ":", ";", "!", "?", "%"]
     private static let noEnd: Set<Character> = ["（", "「", "『", "【", "〈", "《", "〔", "［", "｛", "“", "‘", "(", "[", "{"]
@@ -795,12 +865,15 @@ struct Hintbar: View {
     }
 }
 
-/// .empty：沒有資料時的畫面——松鼠、一句粗體、一句說明，下面可以放按鈕
+/// .empty：沒有資料時的畫面——松鼠、一句粗體、一句說明，下面可以放按鈕。
+/// inCard：外面包著淺色框（網頁的 class="card soft empty"）。這時候四邊的留白是框的 18，不是 .empty 的 30／12
+/// （.card.soft 是兩個 class，比 .empty 優先），所以自己不留白，外面接 softCard()
 struct EmptyState<Actions: View>: View {
     let title: String
     var note: String = ""
     var pose: Squirrel.Pose? = .stand
     var size: CGFloat = 120
+    var inCard = false
     @ViewBuilder let actions: () -> Actions
     var body: some View {
         VStack(spacing: 0) {
@@ -810,11 +883,13 @@ struct EmptyState<Actions: View>: View {
             actions()
         }
         .block(.center)
-        .padding(.vertical, 30).padding(.horizontal, 12)
+        .padding(.vertical, inCard ? 0 : 30).padding(.horizontal, inCard ? 0 : 12)
     }
 }
 extension EmptyState where Actions == EmptyView {
-    init(title: String, note: String = "", pose: Squirrel.Pose? = .stand, size: CGFloat = 120) { self.init(title: title, note: note, pose: pose, size: size) { EmptyView() } }
+    init(title: String, note: String = "", pose: Squirrel.Pose? = .stand, size: CGFloat = 120, inCard: Bool = false) {
+        self.init(title: title, note: note, pose: pose, size: size, inCard: inCard) { EmptyView() }
+    }
 }
 
 /// 載入中
@@ -956,13 +1031,13 @@ struct TextArea: View {
     var size: CGFloat = 15
     @FocusState private var focused: Bool
     var body: some View {
-        let font = WebFont.scaled(size, bold: false)
+        let font = mono ? WebFont.mono(size) : WebFont.scaled(size, bold: false)
         let extra = 1.6 * font.pointSize - (font.ascender - font.descender)      // 行高 1.6：行和行之間補上差額，上下各補一半（和 css() 相同）
         let side: CGFloat = 13 + Fomo.thin, top: CGFloat = 10 + Fomo.thin + extra / 2
         let least: CGFloat = max(84, CGFloat(rows) * size * 1.6 + 20 + 2 * Fomo.thin)
         TextField("", text: $text, axis: .vertical)
             .lineLimit(rows...14)
-            .font(mono ? .system(size: size, design: .monospaced) : .px(size)).foregroundStyle(Fomo.ink).tint(Fomo.orange)
+            .font(Font(font as CTFont)).foregroundStyle(Fomo.ink).tint(Fomo.orange)
             .lineSpacing(max(0, extra))
             .focused($focused)
             .padding(.horizontal, side).padding(.vertical, top)
@@ -979,6 +1054,7 @@ struct TextArea: View {
             .background { if focused { RoundedRectangle(cornerRadius: 15).fill(Fomo.yellow).padding(-3) } }
             .contentShape(Rectangle()).onTapGesture { focused = true }
             .onChange(of: text) { _, new in if let n = limit, new.count > n { text = String(new.prefix(n)) } }
+            .padding(.bottom, 6.5)                            // textarea 是行內的方塊，瀏覽器在它下面留了字的下緣那一段（量網頁是 6.5）
     }
 }
 
@@ -1054,11 +1130,14 @@ struct OptionalNumberField: View {
     }
 }
 
-/// input[type=checkbox]／radio：18×18，勾起來是橘色（accent-color）
+/// input[type=checkbox]／radio：18×18，勾起來是橘色（accent-color）。
+/// 外面留瀏覽器給它的預設外距（勾選框上 3、右 3、下 3、左 4；單選鈕上 3、右 3、下 0、左 5）——網頁沒有把它歸零，勾選框所在的那一格因此高 2、寬 7
 struct CheckMark: View {
     let on: Bool
     var radio = false
     var accent: Color = Fomo.orange
+    /// 上面的外距（註冊頁那兩格寫了 margin-top: 3px，和預設相同）
+    var top: CGFloat = 3
     var body: some View {
         ZStack {
             if radio {
@@ -1072,6 +1151,7 @@ struct CheckMark: View {
             }
         }
         .frame(width: 18, height: 18)
+        .padding(EdgeInsets(top: top, leading: radio ? 5 : 4, bottom: radio ? 0 : 3, trailing: 3))
         .accessibilityHidden(true)
     }
 }
@@ -1106,7 +1186,7 @@ struct ChoiceBox: View {
     var body: some View {
         Button(action: action) {
             HStack(alignment: .center, spacing: 8) {
-                CheckMark(on: on, radio: radio).padding(.leading, 4).padding(.trailing, 3).padding(.vertical, 3)      // 瀏覽器給勾選框的預設外距（3 3 3 4），這一格才會是 46.7 高
+                CheckMark(on: on, radio: radio)
                 Text(text).css(14, 800).multilineTextAlignment(.leading)
             }
             .padding(.horizontal, 12 + Fomo.thin).padding(.vertical, 10 + Fomo.thin).frame(maxWidth: .infinity, minHeight: 44, maxHeight: .infinity, alignment: .leading)      // 同一列的格子一樣高
@@ -1278,18 +1358,30 @@ struct FlowLayout: Layout {
     /// 寬度只到內容那麼寬（行內的 span），不佔滿整列
     var hug = false
 
-    private typealias Row = (items: [(index: Int, size: CGSize)], width: CGFloat, height: CGFloat)
+    /// lead：這一項和同一列前一項之間的距離（列首是 0）。adv：這一項在列裡佔多寬——有給實際寬度（exactWidth）就用它，沒有就是量出來的寬度
+    private typealias Item = (index: Int, size: CGSize, lead: CGFloat, adv: CGFloat, tail: CGFloat)
+    private typealias Row = (items: [Item], width: CGFloat, height: CGFloat)
 
     private func rows(_ width: CGFloat, _ subviews: Subviews) -> [Row] {
         if fill { return filled(width, subviews) }
         var out: [Row] = []
-        var cur: [(index: Int, size: CGSize)] = [], x: CGFloat = 0, h: CGFloat = 0
+        var cur: [Item] = [], x: CGFloat = 0, h: CGFloat = 0
+        var space: CGFloat = 0                                                                              // 前一項後面的空白（spaceAfter）
+        var loose = 0                                                                                       // 這一列有幾項的寬度是量出來的
         for (i, s) in subviews.enumerated() {
             var sz = s.sizeThatFits(.unspecified)
             if sz.width > width { sz = s.sizeThatFits(ProposedViewSize(width: width, height: nil)) }          // 比一整列還寬的（很長的文字）：讓它在這個寬度裡換行
-            if !cur.isEmpty, x + spacing + sz.width > width + 0.5 { out.append((cur, x, h)); cur = []; x = 0; h = 0 }
-            x += (cur.isEmpty ? 0 : spacing) + sz.width; h = max(h, sz.height)
-            cur.append((i, sz))
+            let exact = s[ExactWidthKey.self]
+            let adv = exact.map { min($0, sz.width) } ?? sz.width
+            // 放不放得下：網頁是「加起來超過就換列」。量出來的寬度每一項最多多算 1/3 點（進位到整數像素），所以每有一項這種的就多容許 1/8 點；
+            // 全部都是實際寬度時幾乎不容許。（原本一律容許半點：網頁只超過 0.3px 就換列的地方，這裡會留在同一列）
+            let slack = 0.02 + 0.125 * CGFloat(loose + (exact == nil ? 1 : 0))
+            if !cur.isEmpty, x + spacing + space + adv > width + slack { out.append((cur, x, h)); cur = []; x = 0; h = 0; loose = 0 }
+            let lead = cur.isEmpty ? 0 : spacing + space
+            x += lead + adv; h = max(h, sz.height)
+            space = s[SpaceAfterKey.self]
+            cur.append((i, sz, lead, adv, space))
+            if exact == nil { loose += 1 }
         }
         if !cur.isEmpty { out.append((cur, x, h)) }
         return out
@@ -1318,10 +1410,10 @@ struct FlowLayout: Layout {
                 }
                 if !again { break }
             }
-            var items: [(index: Int, size: CGSize)] = [], h: CGFloat = 0
+            var items: [Item] = [], h: CGFloat = 0
             for (k, it) in g.enumerated() {
                 let height = subviews[it.index].sizeThatFits(ProposedViewSize(width: w[k], height: nil)).height
-                items.append((it.index, CGSize(width: w[k], height: height))); h = max(h, height)
+                items.append((it.index, CGSize(width: w[k], height: height), k == 0 ? 0 : spacing, w[k], 0)); h = max(h, height)
             }
             return (items, width, h)
         }
@@ -1332,20 +1424,24 @@ struct FlowLayout: Layout {
         let height = r.reduce(0) { $0 + $1.height } + (lineSpacing ?? spacing) * CGFloat(max(0, r.count - 1))
         let widest = r.map { $0.width }.max() ?? 0
         if proposal.width == 0 { return CGSize(width: widest, height: height) }      // 量「最窄可以多窄」：最寬的那一項（表格分欄寬的時候用）
-        return CGSize(width: hug ? min(width, widest) : (proposal.width ?? widest), height: height)
+        // hug：排成一列放得下時，寬度只到內容；放不下換了列，就是給它的整個寬度（網頁上被擠窄的 flex 項目也是這樣：寬度是剩下的空間，不是最長那一行的寬度）
+        return CGSize(width: hug ? (r.count > 1 ? width : min(width, widest)) : (proposal.width ?? widest), height: height)
     }
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         var y = bounds.minY
         for row in rows(bounds.width, subviews) {
             let spread = between && row.items.count > 1
             var x = bounds.minX + (spread || fill ? 0 : alignment == .center ? (bounds.width - row.width) / 2 : alignment == .trailing ? bounds.width - row.width : 0)
-            let gap = spread ? spacing + max(0, bounds.width - row.width) / CGFloat(row.items.count - 1) : spacing
+            let more = spread ? max(0, bounds.width - row.width) / CGFloat(row.items.count - 1) : 0          // space-between：多出來的寬度平均放在項目之間
             for item in row.items {
                 let size = item.size
+                if item.index != row.items[0].index { x += item.lead + more }
                 if pushLast && item.index == subviews.count - 1 { x = max(x, bounds.maxX - size.width) }
                 let dy = bottom ? row.height - size.height : centered ? (row.height - size.height) / 2 : 0
-                subviews[item.index].place(at: CGPoint(x: x, y: y + dy), proposal: ProposedViewSize(size))
-                x += size.width + gap
+                // 給它的寬度：自己的寬度；同一列後面還有東西時，加上它後面的空白（行內連結的詞會伸展過去，底線才連得起來；一般的字不會伸展，沒有影響）
+                let last = item.index == row.items[row.items.count - 1].index
+                subviews[item.index].place(at: CGPoint(x: x, y: y + dy), proposal: ProposedViewSize(width: size.width + (last ? 0 : item.tail), height: size.height))
+                x += item.adv
             }
             y += row.height + (lineSpacing ?? spacing)
         }
@@ -1358,7 +1454,7 @@ struct PageScroll<Content: View>: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) { content() }
-                .padding(.horizontal, Fomo.gutter).padding(.top, 20).padding(.bottom, 52)
+                .padding(.horizontal, Fomo.gutter).padding(.top, 20).padding(.bottom, 50)                 // 網頁是 110，其中 60 被固定在底部的選單蓋住
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(Fomo.bg)
@@ -1413,13 +1509,13 @@ struct ModalFrame<Head: View, Content: View, Footer: View>: View {
                             .mb(14)
                             content()
                         }
-                        .padding(18 + 3)
+                        .padding(.horizontal, 18 + 3).padding(.top, 18 + 3).padding(.bottom, Footer.self != EmptyView.self ? 0 : 18 + 3)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .scrollBounceBehavior(.basedOnSize)
                     .scrollDismissesKeyboard(.interactively)
                     if Footer.self != EmptyView.self {
-                        footer().block().padding(.horizontal, 18 + 3).padding(.top, 12).padding(.bottom, 18 + 3).background(Fomo.card).ruleTop(Fomo.line, Fomo.thin)
+                        footer().block().padding(.top, 12).ruleTop(Fomo.line, Fomo.thin).padding(.horizontal, 18 + 3).padding(.bottom, 18 + 3).background(Fomo.card)
                     }
                 }
                 .frame(maxHeight: geo.size.height * 0.88)

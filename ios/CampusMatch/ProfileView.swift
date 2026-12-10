@@ -132,7 +132,7 @@ struct ResumeSheet: View {
         .padding(1)
         .background { RoundedRectangle(cornerRadius: 8).fill(Color(hex: 0xD9D0C5)) }
         .shadow(color: Color(hex: 0x3E2E17, alpha: Double(0x18) / 255), radius: 24, x: 0, y: 18)
-        .padding(.top, 6).padding(.bottom, 40)
+        .padding(.bottom, 40)                                 // .cv-sheet 上面的 6 會和前一塊下面的外距（子分頁 22、回上一頁那一行 14）合併，所以不另外加
     }
 
     /// .cv-section：小節標題下面是內容

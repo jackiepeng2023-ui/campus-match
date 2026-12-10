@@ -227,16 +227,17 @@ struct GrowthPromptView: View {
     private func confirmBody(_ p: AdvicePreview) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             (Text(L("按「同意並送出」之後，下面這段內容會傳到") + (I18n.isEn ? "" : " ")) + Text(S(p.recipient)).font(.px(15, 700)) + Text(F("，由模型 {0} 回答。這是這一次要送出的全部內容。", p.model ?? ""))).css(15).mb(10)
-            BulletList(items: p.bullets, size: 13, color: Fomo.muted).mt(-6)
-            Text(L("這一次會送出的內容")).css(13, 800).mt(12).mb(5)
+            // 上下相鄰的兩個間距，網頁取大的那一個（margin 合併）：段落下面的 10 和清單上面的 4 → 10；標題下面的 5 和 pre 上面的 13 → 13；pre 下面的 13 和 details 上面的 8 → 13
+            BulletList(items: p.bullets, size: 13, color: Fomo.muted)
+            Text(L("這一次會送出的內容")).css(13, 800).mt(12).mb(13)
             mono(p.text)
-            DisclosureRow(title: L("另外固定附上的指示（不含你的資料）")) { mono(p.system).mt(6) }.mt(8)
-            SubSmall(L("不同意就按「取消」：什麼都不會送出，你還是可以用方式二自己複製去貼。")).mt(12).mb(4)
+            DisclosureRow(title: L("另外固定附上的指示（不含你的資料）")) { mono(p.system).mt(6).mb(1) }.mt(13)       // 打開時：pre 下面的 13 和下一段上面的 12 合併成 13（多補 1）
+            SubSmall(L("不同意就按「取消」：什麼都不會送出，你還是可以用方式二自己複製去貼。")).mt(12).mb(10)
         }
     }
-    /// pre.prompt：等寬字、米白底
+    /// pre.prompt：等寬字 13px、行高 1.55、米白底
     private func mono(_ text: String) -> some View {
-        Text(text).font(.system(size: 13, design: .monospaced)).foregroundStyle(Fomo.ink).lineSpacing(13 * 0.35).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+        Text(verbatim: text).modifier(CSSText(size: 13, lh: 1.55, mono: true)).textSelection(.enabled)
             .padding(14).block().background(Fomo.bg).clipShape(RoundedRectangle(cornerRadius: 12))
     }
 
@@ -302,11 +303,13 @@ struct DisclosureRow<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Button(action: { open.toggle() }) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(open ? "▼" : "▶").font(.px(10)).foregroundStyle(Fomo.ink)
+                HStack(alignment: .center, spacing: 4) {
+                    // summary 前面的小三角形：自己畫（「▶」這個字在 iPhone 上會變成彩色的表情符號）
+                    Path { p in p.move(to: CGPoint(x: 0, y: 0)); p.addLine(to: CGPoint(x: 7, y: 4.5)); p.addLine(to: CGPoint(x: 0, y: 9)); p.closeSubpath() }
+                        .fill(Fomo.ink).frame(width: 7, height: 9).rotationEffect(.degrees(open ? 90 : 0))
                     Text(title).css(13).multilineTextAlignment(.leading)
                 }
-                .frame(minHeight: 28).contentShape(Rectangle())
+                .padding(.vertical, 8).contentShape(Rectangle()).padding(.vertical, -8)                    // 看起來和網頁一樣是一行字的高度，可以點的範圍上下各多 8
             }
             .buttonStyle(.plain).accessibilityAddTraits(open ? .isSelected : [])
             if open { content() }

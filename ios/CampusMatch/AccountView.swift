@@ -141,7 +141,7 @@ struct AccountView: View {
 
             heading(L("語言"))
             SubSmall(L("介面、通知和通知信會用這個語言。比賽簡章、科目名稱、老師資料與聊天訊息維持原文。")).mb(10)
-            LangSwitch()
+            LangSwitch().mt(10)                                                                           // 上面那段 p 下面的 10，加上切換鈕自己上面的 10（行內的方塊，外距不合併）
 
             heading(L("通知"))
             SubSmall(me.channelsText(app.meta)).mb(10)

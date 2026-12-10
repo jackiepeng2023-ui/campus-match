@@ -621,3 +621,5 @@ public extension View {
 }
 public extension Text { enum TruncationMode: Sendable { case head, middle, tail } }
 public extension EnvironmentValues { var displayScale: CGFloat { 2 } }
+public enum DynamicTypeSize: Hashable, Sendable { case xSmall, small, medium, large, xLarge, xxLarge, xxxLarge, accessibility1, accessibility2, accessibility3, accessibility4, accessibility5 }
+public extension EnvironmentValues { var dynamicTypeSize: DynamicTypeSize { .large } }

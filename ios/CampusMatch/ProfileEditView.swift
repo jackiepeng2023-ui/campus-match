@@ -218,9 +218,10 @@ struct ProfileEditView: View {
                         }
                     }
                 }
-                .mt(-2)
+                .mt(8)                                                                                    // 上面那段字下面的 10，加上表格自己上面的 8（表格包在可以左右捲的框裡，兩個間距不合併）
             }
-            Segment(options: [(value: "CERTIFICATE", label: L("證照")), (value: "PORTFOLIO", label: L("作品集"))], selection: $cred.type).mt(12).mb(10)
+            // .segment 的 margin 是 12／10。前面沒有表格時，上面那段字的 10 和它的 12 合併成 12（已經留了 10，再補 2）
+            Segment(options: [(value: "CERTIFICATE", label: L("證照")), (value: "PORTFOLIO", label: L("作品集"))], selection: $cred.type).mt(me.records.isEmpty ? 2 : 12).mb(10)
             VStack(alignment: .leading, spacing: 18) {                                                    // form.stack：每一項之間 18（.stack > * + *；標籤上寫的 gap:8px 對它沒有作用）
                 if cred.type == "CERTIFICATE" {
                     SelectBox(options: [(value: 0, label: L("不在對照表內（自行填寫）"))] + (app.meta?.certificateCatalog ?? []).map { (value: $0.id, label: S($0.name) + ($0.skills.map { P("｜") + S($0) } ?? "")) },
@@ -271,7 +272,7 @@ struct ProfileEditView: View {
                         }
                     }
                 }
-                .mt(-2)
+                .mt(8)                                                                                    // 同上：10 ＋ 8
             }
             VStack(alignment: .leading, spacing: 8) {                                                     // form.formgrid（手機一欄）
                 TextField("", text: $award.competition, prompt: Placeholder(L("比賽名稱"))).fieldBox()
@@ -282,7 +283,7 @@ struct ProfileEditView: View {
                 SkillPickerView(selection: $award.skillIds, max: max)
                 Button(L("新增得獎")) { Task { await addAward() } }.buttonStyle(.fomo(.primary, small: true)).disabled(busy || award.skillIds.isEmpty)
             }
-            .mt(10)
+            .mt(me.awards.isEmpty ? 0 : 10)                                                               // 表單上面的 10：前面沒有表格時，和上面那段字的 10 合併
         }
         .panel()
     }

@@ -105,14 +105,14 @@ struct TeamsView: View {
         if !loaded { LoadingRow() }
         else if shown.isEmpty {
             EmptyState(title: L(mine ? "你還沒有加入任何隊伍" : filtered ? "沒有符合條件的隊伍" : "目前沒有隊伍在找人"),
-                       note: L(mine ? "按「＋ 我要開隊」選一場比賽開隊，或在這裡找一隊申請。" : filtered ? "換個關鍵字，或清除篩選看看全部。" : "當第一個開隊的人：開隊只要填隊名和想找的技能。"), size: 132) {
+                       note: L(mine ? "按「＋ 我要開隊」選一場比賽開隊，或在這裡找一隊申請。" : filtered ? "換個關鍵字，或清除篩選看看全部。" : "當第一個開隊的人：開隊只要填隊名和想找的技能。"), size: 132, inCard: true) {
                 FlowLayout(spacing: 10, alignment: .center) {
                     if filtered || mine { Button(L("看全部隊伍")) { reset() }.buttonStyle(.fomo(.white, small: true)) }
                     Button(L("我要開隊")) { opening = true }.buttonStyle(.fomo(.primary, small: true))
                 }
                 .mt(14)
             }
-            .softCard(padding: 0)
+            .softCard()
         } else if view == "card" {
             LazyVStack(spacing: 18) { ForEach(paged) { t in TeamCardView(t: t) { open(t) } } }                       // .tiles4（手機一欄）
         } else {

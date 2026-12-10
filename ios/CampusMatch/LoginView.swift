@@ -25,7 +25,7 @@ struct AdminNoticeView: View {
     @EnvironmentObject var app: AppState
     var body: some View {
         PageScroll {
-            EmptyState(title: L("管理後台在網頁版"), note: L("App 是給同學用的：找比賽、找隊友、聊天、報名追蹤。管理比賽、老師資料與參數請用網頁。"), pose: .wink) {
+            EmptyState(title: L("管理後台在網頁版"), note: L("App 是給同學用的：找比賽、找隊友、聊天、報名追蹤。管理比賽、老師資料與參數請用網頁。"), pose: .wink, inCard: true) {
                 Button(L("登出")) { app.logout() }.buttonStyle(.fomo(.white, small: true)).mt(14)
             }
             .softCard()
@@ -233,7 +233,7 @@ struct RegisterFields: View {
         let text = label()
         return Button(action: { on.wrappedValue.toggle() }) {
             HStack(alignment: .top, spacing: 9) {
-                CheckMark(on: on.wrappedValue).padding(.top, 3)
+                CheckMark(on: on.wrappedValue)
                 text.css(13).multilineTextAlignment(.leading).block()
             }
         }

@@ -16,10 +16,10 @@ struct ReviewView: View {
                 H1(L("給隊友回饋")).mb(6)
                 Lead(p.lead).mb(18)
                 if drafts.isEmpty {
-                    EmptyState(title: L("這支隊伍的回饋你都送出了"), note: L("謝謝你。"), pose: .cheer, size: 96) {
+                    EmptyState(title: L("這支隊伍的回饋你都送出了"), note: L("謝謝你。"), pose: .cheer, size: 96, inCard: true) {
                         Button(L("回找隊友")) { Task { await app.open(link: "/teams") } }.buttonStyle(.fomo(.white, small: true)).mt(12)
                     }
-                    .softCard(padding: 0)
+                    .softCard()
                 } else {
                     VStack(alignment: .leading, spacing: 18) {                                            // form.stack
                         ForEach($drafts) { $d in panel(p, $d) }

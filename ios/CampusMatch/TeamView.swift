@@ -82,6 +82,8 @@ struct TeamView: View {
                         if !t.invites.isEmpty { invites(t) }
                         if t.status == "OPEN" { recommended(t) }
                         if ["OPEN", "FORMED"].contains(t.status) { manage(t) }
+                        // 隊長這一欄（div.stack）在網頁上一定有，裡面沒有東西時還是佔了格線的一格：成員名單下面多 18 的間距
+                        if t.applications.isEmpty && t.invites.isEmpty && !["OPEN", "FORMED"].contains(t.status) { Color.clear.frame(height: 0) }
                     }
                 }
                 .mt(22)
@@ -119,6 +121,7 @@ struct TeamView: View {
                 FlowLayout(spacing: 8) { ForEach(t.skills) { s in Tag(text: s.label, mark: s.isRequired ? L("一定要會") : nil) } }
             }
             VStack(alignment: .leading, spacing: 0) { actions(t) }
+                .frame(maxWidth: 330, alignment: .leading)                                                // 網頁這一欄寫的是 flex: 0 1 330px：最寬 330，手機上比卡片裡面窄 4
         }
         .card()
     }
@@ -137,7 +140,7 @@ struct TeamView: View {
     @ViewBuilder private func actions(_ t: TeamDetail) -> some View {
         if t.isMember {
             if t.active {
-                Button(action: { Task { await openGroup() } }) { HStack(spacing: 6) { Ico(name: "chat"); T("進入隊伍群組") } }.buttonStyle(.fomo(.primary, block: true)).disabled(busy)
+                Button(action: { Task { await openGroup() } }) { HStack(spacing: 6) { Ico(name: "chat").inline(); T("進入隊伍群組") } }.buttonStyle(.fomo(.primary, block: true)).disabled(busy)
             }
             if t.pendingReviews > 0 { Button(F("給隊友回饋（{0} 位）", t.pendingReviews)) { app.push(.review(t.id)) }.buttonStyle(.fomo(.primary, block: true)).mt(t.active ? 12 : 0) }
             if !t.active { SubSmall(t.endedText).mt(10).mb(10) }
@@ -435,7 +438,7 @@ struct RegistrationTrackView: View {
             }
             VStack(alignment: .leading, spacing: 6) {                                                     // ul.checks
                 row(team.rowSize) { EmptyView() }
-                row(team.rowAdvisor, link: team.showFindTeacher ? LinkText(L("去找老師"), to: "/teachers?competition=\(team.competitionId ?? 0)", size: 14, weight: 800) : nil) {
+                row(team.rowAdvisor, link: team.showFindTeacher ? (L("去找老師"), "/teachers?competition=\(team.competitionId ?? 0)") : nil) {
                     if team.canTickAdvisor {
                         Button(action: { Task { await setAdvisor(team.advisorFoundAt == nil) } }) {
                             HStack(spacing: 8) { CheckMark(on: team.advisorFoundAt != nil, accent: Fomo.green); Text(L("已找到指導老師")).css(14, 700) }
@@ -449,7 +452,7 @@ struct RegistrationTrackView: View {
                 row(team.rowRegistered) { EmptyView() }
             }
             FlowLayout(spacing: 10, fill: true) {                                                         // .acts：每顆按鈕平分一列
-                if let url = team.officialLink { Link(destination: url) { HStack(spacing: 6) { T("到官方網站報名"); Ico(name: "out", size: 15) } }.buttonStyle(.fomo(.white, small: true, block: true)) }
+                if let url = team.officialLink { Link(destination: url) { HStack(spacing: 6) { T("到官方網站報名"); Ico(name: "out", size: 15).inline() } }.buttonStyle(.fomo(.white, small: true, block: true)) }
                 if team.isOwner {
                     if team.canConfirmSize && !sizing {
                         Button(L(team.sizeConfirmed ? "更正每隊人數" : "人數確認")) { lo = team.sizeMin; hi = team.sizeMax; sizing = true }
@@ -472,7 +475,7 @@ struct RegistrationTrackView: View {
     }
 
     /// 一列：圓形記號、文字（後面可以接別的）、狀態標籤。待辦的那一列整列粗體
-    private func row<Extra: View>(_ r: TrackRow, link: Text? = nil, @ViewBuilder extra: () -> Extra) -> some View {
+    private func row<Extra: View>(_ r: TrackRow, link: (label: String, to: String)? = nil, @ViewBuilder extra: () -> Extra) -> some View {
         let weight = r.state == .todo ? 800 : 400
         return HStack(alignment: .center, spacing: 8) {
             Text(r.mark).font(.px(12, 900)).foregroundStyle(r.state == .done ? Color.white : Fomo.muted)
@@ -483,7 +486,7 @@ struct RegistrationTrackView: View {
             FlowLayout(spacing: 0, lineSpacing: 0, hug: true) {                                           // 文字那一格只到內容那麼寬，狀態標籤緊接在後面（字多到換行時才會被推到右邊）
                 InlineText(r.text + " ", size: 14, weight: weight)                                        // 文字、括號裡的小字、連結、打勾的那一顆是同一段行內的內容：一小段一小段排，放不下才換行
                 if !r.note.isEmpty { InlineText(r.note + " ", size: 13, weight: weight, color: Fomo.muted, line: 22.4) }
-                if let link { link.css(14, 800).nowrap().padding(.trailing, 4) }
+                if let link { InlineLink(link.label + " ", to: link.to, size: 14, weight: 800) }       // 連結也是一個詞一個詞排：英文的「Find a teacher」可以從中間換行
                 extra()
             }
             Tag(text: r.label, tone: r.state == .done ? .green : r.state == .todo ? .yellow : .grey).fixedSize().padding(.leading, 4)      // .state 是 flex: 0 0 auto，不會被擠窄

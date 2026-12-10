@@ -70,10 +70,10 @@ struct CompetitionsView: View {
 
                 if !loaded { LoadingRow() }
                 else if shown.isEmpty {
-                    EmptyState(title: L("沒有符合條件的比賽"), note: L("換個關鍵字，或把分類改回「全部」。"), size: 132) {
+                    EmptyState(title: L("沒有符合條件的比賽"), note: L("換個關鍵字，或把分類改回「全部」。"), size: 132, inCard: true) {
                         Button(L("看全部報名中的比賽")) { query = ""; category = ""; status = "open" }.buttonStyle(.fomo(.white, small: true)).mt(14)
                     }
-                    .softCard(padding: 0)
+                    .softCard()
                 } else if view == "card" {
                     LazyVStack(spacing: 16) {                                                          // .tiles3（手機一欄）
                         ForEach(paged) { c in
@@ -339,7 +339,7 @@ struct CompetitionDetailView: View {
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 if let url = c.link {
-                    Link(destination: url) { HStack(spacing: 6) { T("官方網站與報名"); Ico(name: "out", size: 16) } }.buttonStyle(.fomo(.white, block: true)).mt(14)
+                    Link(destination: url) { HStack(spacing: 6) { T("官方網站與報名"); Ico(name: "out", size: 16).inline() } }.buttonStyle(.fomo(.white, block: true)).mt(14)
                 }
                 Button(action: { Task { await toggleWant(c) } }) { Text(c.wanted == true ? L("★ 已加入想參加的比賽（按一下移除）") : L("☆ 想參加這場比賽")) }
                     .buttonStyle(.fomo(c.wanted == true ? .white : .primary, block: true)).disabled(busy).mt(10)
@@ -348,6 +348,7 @@ struct CompetitionDetailView: View {
                 if let a = c.attribution, !a.isEmpty { Text(Fmt.linked(a)).css(13, color: Fomo.muted).tint(Fomo.ink).mt(10) }
                 Color.clear.frame(height: 10)
             }
+            .frame(maxWidth: 330, alignment: .leading)                                                    // 網頁這一欄寫的是 flex: 0 1 330px：最寬 330，手機上比卡片裡面窄 4
         }
         .card()
     }
@@ -356,7 +357,7 @@ struct CompetitionDetailView: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) { H2(L("正在找人的隊伍")); Tag(text: F("{0} 隊", teams.count)) }.mb(14)
             if teams.isEmpty {
-                EmptyState(title: L("這場比賽還沒有隊伍在找人"), note: c.canOpen && c.myTeam == nil ? L("你可以當第一隊：按右邊的「＋ 我要開隊」。") : "", pose: nil).softCard(padding: 0)
+                EmptyState(title: L("這場比賽還沒有隊伍在找人"), note: c.canOpen && c.myTeam == nil ? L("你可以當第一隊：按右邊的「＋ 我要開隊」。") : "", pose: nil, inCard: true).softCard()
             }
             VStack(spacing: 12) { ForEach(teams) { t in row(t, hasTeam: c.myTeam != nil) } }
             if !c.isClosed {
@@ -387,8 +388,7 @@ struct CompetitionDetailView: View {
                 if applying == t.id {
                     VStack(alignment: .leading, spacing: 0) {
                         Text(L("想跟隊長說的話（選填）")).css(13, 800).mb(5)
-                        TextField("", text: $note, prompt: Placeholder(L("例：我做過兩次提案簡報，週末都有空。")), axis: .vertical).lineLimit(3...6).fieldBox()
-                            .onChange(of: note) { _, new in if new.count > 300 { note = String(new.prefix(300)) } }
+                        TextArea(text: $note, placeholder: L("例：我做過兩次提案簡報，週末都有空。"), limit: 300)
                         FlowLayout(spacing: 10) {
                             Button(L("送出申請")) { Task { await apply(t) } }.buttonStyle(.fomo(.primary, small: true)).disabled(busy)
                             Button(L("先不要")) { applying = nil }.buttonStyle(.fomo(.white, small: true))

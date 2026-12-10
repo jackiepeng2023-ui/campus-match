@@ -49,10 +49,10 @@ struct TeachersView: View {
                     .mb(16)
 
                     if d.items.isEmpty {
-                        EmptyState(title: L("沒有符合條件的老師"), note: L("換個關鍵字，或把系所改回「全部系所」。")) {
+                        EmptyState(title: L("沒有符合條件的老師"), note: L("換個關鍵字，或把系所改回「全部系所」。"), inCard: true) {
                             Button(L("清除篩選")) { query = ""; department = 0 }.buttonStyle(.fomo(.white, small: true)).mt(14)
                         }
-                        .softCard(padding: 0)
+                        .softCard()
                     } else if view == "card" {
                         LazyVStack(alignment: .leading, spacing: 16) {                                    // .tiles3
                             ForEach(Array(d.items.enumerated()), id: \.element.teacherId) { i, t in
@@ -171,7 +171,7 @@ struct TeacherCardView: View {
             Text(t.relationLine).css(13, color: Fomo.muted)
             FlowLayout(spacing: 8, between: true) {                                                       // .foot
                 Text(L("平台不提供聯絡方式")).css(12, color: Fomo.muted)
-                if let url = t.link { Link(destination: url) { HStack(spacing: 6) { T("系所網頁"); Ico(name: "out", size: 14) } }.buttonStyle(.fomo(.primary, small: true)) }
+                if let url = t.link { Link(destination: url) { HStack(spacing: 6) { T("系所網頁"); Ico(name: "out", size: 14).inline() } }.buttonStyle(.fomo(.primary, small: true)) }
             }
         }
         .card()
@@ -199,7 +199,7 @@ struct TeacherListRow: View {
                 if let hit = So(t.coachingHit), !hit.isEmpty { SubSmall(hit) }
             }
             if let url = t.link {
-                Link(destination: url) { HStack(spacing: 6) { T("系所網頁"); Ico(name: "out", size: 14) } }.buttonStyle(.fomo(.primary, small: true)).padding(.top, 8).padding(.bottom, 3)
+                Link(destination: url) { HStack(spacing: 6) { T("系所網頁"); Ico(name: "out", size: 14).inline() } }.buttonStyle(.fomo(.primary, small: true)).padding(.top, 8).padding(.bottom, 3)
             }
         }
         .block().padding(.vertical, 12)

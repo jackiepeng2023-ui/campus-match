@@ -40,13 +40,15 @@ def stitch(dirpath, shots, trim=8):
     content = round(max(max(s["offset"] for s in shots) + g["h"], g["h"]))
     out = Image.new("RGB", (W, top + content + bottom), (255, 0, 255))
     out.paste(first.crop((0, 0, W, top)), (0, 0))
-    last = first
+    last, prev = first, None
     for i, s in enumerate(shots):
         im = first if i == 0 else load(os.path.join(dirpath, s["file"]))
-        a = 0 if i == 0 else trim                    # 中間幾張的上下邊緣不貼：固定在框邊的線、停在底下的輸入框會留在那裡
+        # 和上一張重疊的那一段，上半用上一張、下半用這一張：貼著框的上下邊的地方不用
+        # （固定在框邊的線、停在底下的輸入框會留在那裡；登入頁捲到狀態列底下的內容，系統會把它糊掉）
+        a = 0 if i == 0 else max(trim, round((prev["offset"] + g["h"] - s["offset"]) / 2))
         b = 0 if i == len(shots) - 1 else trim
         out.paste(im.crop((0, top + a, W, top + h - b)), (0, top + round(s["offset"]) + a))
-        last = im
+        last, prev = im, s
     out.paste(last.crop((0, top + h, W, last.height)), (0, top + content))
     return out
 
