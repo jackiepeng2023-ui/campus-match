@@ -690,7 +690,7 @@ struct CSSTable: Layout {
         }
         let w = CSSTable.widths(columns, lo: lo, hi: hi, available: available)
         let total = w.reduce(0, +)
-        DevShots.note("表格 \(n) 欄 外框 \(available) 最窄 \(lo.map { Int($0.rounded()) }) 不換行 \(hi.map { Int($0.rounded()) }) 排成 \(w.map { Int($0.rounded()) })")
+        DevShots.tableNote(available: available, lo: lo, hi: hi, widths: w)
         var y: CGFloat = 0
         for k in rows.indices {
             if rows[k].span {

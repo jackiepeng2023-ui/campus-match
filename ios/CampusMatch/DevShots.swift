@@ -108,6 +108,10 @@ final class FixtureProtocol: URLProtocol {
 enum DevShots {
     /// 排版時記一筆（只有在拍畫面快照時才記），見 Fixtures.note
     static func note(_ text: @autoclosure () -> String) { if active { Fixtures.note(text()) } }
+    /// 表格這一次怎麼分欄寬（外框多寬、每一欄最窄與不換行的寬度、排出來的結果）
+    static func tableNote(available: CGFloat, lo: [CGFloat], hi: [CGFloat], widths: [CGFloat]) {
+        note("表格 \(lo.count) 欄 外框 \(available) 最窄 \(lo.map { Int($0.rounded()) }) 不換行 \(hi.map { Int($0.rounded()) }) 排成 \(widths.map { Int($0.rounded()) })")
+    }
     static var active: Bool { Fixtures.active }
     /// App 啟動時呼叫（要在第一個請求送出之前）
     static func prepare() { if active { _ = Fixtures.use("a"); _ = URLProtocol.registerClass(FixtureProtocol.self) } }
@@ -393,6 +397,7 @@ struct MetricsView: View {
 struct SignedOutRoot: View { var body: some View { LoginView() } }
 enum DevShots {
     static func note(_ text: @autoclosure () -> String) {}
+    static func tableNote(available: CGFloat, lo: [CGFloat], hi: [CGFloat], widths: [CGFloat]) {}
     static let active = false
     static func prepare() {}
     @MainActor static func run(_ app: AppState) async {}
