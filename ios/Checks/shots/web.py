@@ -1,0 +1,129 @@
+"""把網頁版在手機寬度拍下來，和 App 的畫面快照逐頁對照（App 要和網頁長得一樣）。
+
+capture.py 加上 --web <資料夾> 時，在每位示範同學的時間點呼叫這裡：同一份資料、同一步，網頁也拍一張。
+畫面大小用 iPhone 16 Pro 扣掉上下安全區之後的範圍（402 × 778）；一般頁面拍整頁，開著彈窗的和訊息頁拍看得到的範圍（彈窗裡面往下捲著拍）。
+只有 App 才有的畫面（API 伺服器設定）不拍。需要 Python 的 playwright 與 Chromium。
+"""
+import json, os, re
+
+WIDTH, HEIGHT, SCALE = 402, 778, 2
+
+
+class Web:
+    def __init__(self, origin, out):
+        from playwright.sync_api import sync_playwright
+        self.origin, self.out = origin, out
+        os.makedirs(out, exist_ok=True)
+        for f in os.listdir(out):
+            if f.endswith(".png"): os.remove(os.path.join(out, f))
+        self.pw = sync_playwright().start()
+        self.browser = self.pw.chromium.launch()
+        self.done, self.problems, self.geometry = [], [], {}
+
+    def close(self):
+        with open(os.path.join(self.out, "web.json"), "w", encoding="utf-8") as f: json.dump(self.geometry, f, ensure_ascii=False, indent=1)      # 每一步拍了哪幾張、彈窗捲到哪裡（compare.py 接圖用）
+        self.browser.close(); self.pw.stop()
+
+    def shoot(self, step, token, info):
+        """拍一步。info：這一步要用到、網頁上只能用文字找的東西（隊名、AI 助理的對話排在第幾個）"""
+        name, flags = step["name"], step.get("flags", [])
+        if name in self.done or any(f == "server" or f.startswith(("metrics", "lh=")) for f in flags): return      # 只有 App 才有的畫面、量字高與比行高做法的那幾步，網頁不拍
+        en = step.get("lang") == "en"
+        ctx = self.browser.new_context(viewport={"width": WIDTH, "height": HEIGHT}, device_scale_factor=SCALE, locale="en-US" if en else "zh-TW",
+                                       timezone_id="Asia/Taipei", is_mobile=True, has_touch=True)
+        view = "list" if "list" in flags else "card" if "card" in flags else None          # 框框式／表列式：和 App 一樣記在 fomo.view.<頁>
+        ctx.add_init_script("try { localStorage.setItem('fomo.lang', %r); sessionStorage.setItem('fomo.lang.chosen', '1'); %s; %s } catch (e) {}" % (
+            "en" if en else "zh-TW", "localStorage.setItem('token', %r)" % token if token else "localStorage.removeItem('token')",
+            "; ".join("localStorage.setItem('fomo.view.%s', %r)" % (page, view) for page in ("competitions", "teams", "people", "teachers")) if view else "0"))
+        page = ctx.new_page()
+        page.route("**/api/v1/**", self.guard)
+        try:
+            page.goto(self.origin + "/#" + (step.get("link") or "/login"))
+            page.wait_for_load_state("networkidle")
+            self.act(page, step, flags, info)
+            page.wait_for_load_state("networkidle")
+            page.wait_for_timeout(350)
+            page.evaluate("document.fonts.ready")
+            if page.locator(".modal").count():                      # 彈窗：從頭開始，一次往下捲八成，拍到底
+                box = "(() => { const m = document.querySelector('.modal'), r = m.getBoundingClientRect(); return { x: r.left + m.clientLeft, y: r.top + m.clientTop, w: m.clientWidth, h: m.clientHeight, offset: m.scrollTop, content: m.scrollHeight } })()"
+                page.evaluate("document.querySelector('.modal').scrollTop = 0")
+                shots = []
+                for i in range(40):
+                    page.wait_for_timeout(120)
+                    file = "%s-%d.png" % (name, i + 1)
+                    page.screenshot(path=os.path.join(self.out, file))
+                    shots.append(dict(page.evaluate(box), file=file))
+                    moved = page.evaluate("() => { const m = document.querySelector('.modal'); const y = m.scrollTop; m.scrollTop = y + m.clientHeight * 0.8; return m.scrollTop > y + 1 }")
+                    if not moved: break
+                self.geometry[name] = {"kind": "modal", "shots": shots}
+            elif page.locator(".msg-page").count():                 # 訊息頁的高度跟著畫面：拍看得到的範圍
+                page.screenshot(path=os.path.join(self.out, name + ".png"))
+                self.geometry[name] = {"kind": "view", "height": HEIGHT}
+            else:                                                   # 其餘拍整頁：把畫面拉到和內容一樣高再拍，底部選單才會在最下面，不會蓋在中間
+                tall = page.evaluate("document.documentElement.scrollHeight")
+                page.set_viewport_size({"width": WIDTH, "height": max(HEIGHT, tall)})
+                page.wait_for_timeout(150)
+                page.screenshot(path=os.path.join(self.out, name + ".png"))
+                self.geometry[name] = {"kind": "page", "height": max(HEIGHT, tall)}
+            self.done.append(name)
+        except Exception as e:                                   # 一步拍不到不影響其他步；最後一起列出來
+            self.problems.append("%s：%s" % (name, str(e).splitlines()[0][:160]))
+        finally:
+            ctx.close()
+
+    @staticmethod
+    def guard(route):
+        """只看不改：除了 AI 成長建議那幾步，網頁送出的寫入（標成已讀、把語言存進帳號…）都不送到伺服器，示範資料才不會因為多拍了網頁而不一樣"""
+        r = route.request
+        if r.method == "GET" or "/me/growth-" in r.url: route.continue_()
+        else: route.fulfill(status=200, content_type="application/json", body="{}")
+
+    def act(self, page, step, flags, info):
+        """先打開什麼再拍：和 App 這一邊 DevShots 的 flags 同一組名稱"""
+        link = step.get("link", "")
+        value = {f.split("=")[0]: f.split("=")[1] for f in flags if "=" in f}
+        if "register" in flags: page.locator(".card .segment button").nth(1).click()
+        if "apply" in value:
+            page.locator(".listrow:has(a[href$='/teams/%s']) button.btn.sm:not(.white)" % value["apply"]).first.click()
+        if "open" in flags:
+            page.locator("aside button.btn.block" if link.startswith("/competitions/") else ".title-row button.btn").first.click()
+            page.wait_for_selector(".modal")
+            if "filled" in flags:
+                page.wait_for_selector("#tname")
+                page.fill("#tname", info.get("team", "")); page.click("#size-confirm")
+                picks = page.locator(".modal form .field").filter(has=page.locator(".pick")).first.locator(".pick input")
+                for i in range(min(3, picks.count())): picks.nth(i).check()
+                page.locator(".modal form .field").filter(has=page.locator(".pick")).nth(1).locator(".pick input").first.check()
+                page.fill("#tintro", info.get("intro", ""))
+        if "peek" in value:
+            page.locator("article.tcard", has_text=info["titles"][int(value["peek"])]).first.locator("h3").click()
+            page.wait_for_selector(".modal .avatar")
+        if "invite" in flags:
+            page.wait_for_selector("article.pcard")
+            page.locator("article.pcard .foot button.btn.sm:not([disabled])").first.click()
+            page.wait_for_selector(".modal")
+        if "track" in flags:
+            page.wait_for_selector(".track")
+            if page.locator(".track.folded .toggle").count(): page.locator(".track.folded .toggle").click()
+        if "evidence" in flags:
+            page.wait_for_selector("button[aria-expanded]")
+            page.locator("table button.btn.ghost.sm[aria-expanded]").first.click()
+        if "courses" in flags:
+            page.wait_for_selector(".panel")
+            page.get_by_role("button", name=re.compile("從科目清單填分數")).click()
+            page.wait_for_load_state("networkidle")
+        if "advice" in flags or "answer" in flags or "prompt" in flags:
+            page.wait_for_selector("#gp-goal")
+            page.fill("#gp-goal", info.get("goal", "")); page.fill("#gp-q", info.get("question", ""))
+            if "prompt" in flags:
+                page.click("#gp-gen"); page.wait_for_selector("#gp-text")
+            else:
+                page.click("#ga-ask"); page.wait_for_selector("#ga-confirm")
+                if "answer" in flags:
+                    page.click("#ga-agree"); page.wait_for_selector("#ga-answer", timeout=60000)
+        if "session" in value:
+            page.wait_for_selector(".sess-row")
+            page.locator(".sess-row button.sess").nth(info["sessions"].index(int(value["session"]))).click()
+            page.wait_for_selector(".chat .bubble")
+            for b in page.locator("button.steps-toggle[aria-expanded='false']").all()[:1]: b.click()      # 第一則回覆的步驟打開，和 App 拍的一樣看得到步驟
+        if "submit" in link: page.wait_for_selector(".modal")

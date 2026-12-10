@@ -293,6 +293,8 @@ enum I18n {
     private static let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
     private static let weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
     /// 月日。中文 11/30；英文 Nov 30
+    /// 網頁上連續的空白會合成一個；這裡照做（原文前面留的空白，加上譯文自己開頭的空白，不要變成兩格）
+    static func tidy(_ s: String) -> String { isEn && s.contains("  ") ? s.replacingOccurrences(of: " {2,}", with: " ", options: .regularExpression) : s }
     static func monthDay(_ m: Int, _ d: Int) -> String { isEn && (1...12).contains(m) ? "\(months[m - 1]) \(d)" : "\(m)/\(d)" }
     /// weekday 是 0–6（日到六）
     static func weekday(_ w: Int) -> String { weekdays[max(0, min(6, w))] }
@@ -300,9 +302,9 @@ enum I18n {
 
 // ---------- 介面文字 ----------
 /// 介面文字都經過這幾個函式：中文原文就是鍵。繁體中文原樣回傳；英文查字典，查不到就顯示中文。
-func L(_ zh: String) -> String { I18n.ft(zh) }
+func L(_ zh: String) -> String { I18n.tidy(I18n.ft(zh)) }
 /// 帶參數的句子：F("剩 {0} 天", 3)
-func F(_ zh: String, _ args: CustomStringConvertible...) -> String { I18n.ft(zh, args) }
+func F(_ zh: String, _ args: CustomStringConvertible...) -> String { I18n.tidy(I18n.ft(zh, args)) }
 /// 接在句子之間的標點（「、」「：」「（」）：英文換成半形
 func P(_ mark: String) -> String { I18n.ft(mark) }
 /// 伺服器回來的文字（錯誤訊息、通知、系統訊息、固定選項）

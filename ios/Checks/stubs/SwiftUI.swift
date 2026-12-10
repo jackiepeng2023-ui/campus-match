@@ -112,16 +112,26 @@ public struct Font: Hashable, Sendable {
     public func monospaced() -> Font { self }
     public func monospacedDigit() -> Font { self }
 }
-public struct Alignment: Sendable { public static let center = Alignment(), leading = Alignment(), trailing = Alignment(), top = Alignment(), bottom = Alignment(), topLeading = Alignment(), topTrailing = Alignment(), bottomLeading = Alignment(), bottomTrailing = Alignment() }
-public struct HorizontalAlignment: Sendable { public static let leading = HorizontalAlignment(), center = HorizontalAlignment(), trailing = HorizontalAlignment() }
-public struct VerticalAlignment: Sendable { public static let top = VerticalAlignment(), center = VerticalAlignment(), bottom = VerticalAlignment(), firstTextBaseline = VerticalAlignment(), lastTextBaseline = VerticalAlignment() }
+public struct Alignment: Sendable, Equatable {
+    let id = UUID()
+    public static let center = Alignment(), leading = Alignment(), trailing = Alignment(), top = Alignment(), bottom = Alignment(), topLeading = Alignment(), topTrailing = Alignment(), bottomLeading = Alignment(), bottomTrailing = Alignment() }
+public struct HorizontalAlignment: Sendable, Equatable {
+    let id = UUID()
+    public static let leading = HorizontalAlignment(), center = HorizontalAlignment(), trailing = HorizontalAlignment() }
+public struct VerticalAlignment: Sendable, Equatable {
+    let id = UUID()
+    public static let top = VerticalAlignment(), center = VerticalAlignment(), bottom = VerticalAlignment(), firstTextBaseline = VerticalAlignment(), lastTextBaseline = VerticalAlignment() }
 public struct UnitPoint: Sendable { public static let center = UnitPoint(), top = UnitPoint(), bottom = UnitPoint(), leading = UnitPoint(), trailing = UnitPoint(), topLeading = UnitPoint(), topTrailing = UnitPoint(), bottomLeading = UnitPoint(), bottomTrailing = UnitPoint() }
 public enum Edge: Sendable { case top, leading, bottom, trailing
     public struct Set: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }
         public static let top = Set(rawValue: 1), leading = Set(rawValue: 2), bottom = Set(rawValue: 4), trailing = Set(rawValue: 8)
         public static let horizontal: Set = [.leading, .trailing], vertical: Set = [.top, .bottom], all: Set = [.horizontal, .vertical] } }
 public enum VerticalEdge: Sendable { case top, bottom }
-public struct EdgeInsets: Sendable { public init(top: CGFloat, leading: CGFloat, bottom: CGFloat, trailing: CGFloat) {}; public init() {} }
+public struct EdgeInsets: Sendable, Equatable {
+    public var top: CGFloat = 0, leading: CGFloat = 0, bottom: CGFloat = 0, trailing: CGFloat = 0
+    public init(top: CGFloat, leading: CGFloat, bottom: CGFloat, trailing: CGFloat) { self.top = top; self.leading = leading; self.bottom = bottom; self.trailing = trailing }
+    public init() {}
+}
 public enum Axis: Sendable { case horizontal, vertical
     public struct Set: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let horizontal = Set(rawValue: 1), vertical = Set(rawValue: 2) } }
 public enum Visibility: Sendable { case automatic, visible, hidden }
@@ -130,7 +140,15 @@ public enum ControlSize: Sendable { case mini, small, regular, large, extraLarge
 public struct ButtonRole: Sendable { public static let destructive = ButtonRole(), cancel = ButtonRole() }
 public struct TextInputAutocapitalization: Sendable { public static let never = TextInputAutocapitalization(), words = TextInputAutocapitalization(), sentences = TextInputAutocapitalization(), characters = TextInputAutocapitalization() }
 public struct SubmitTriggers: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let text = SubmitTriggers(rawValue: 1), search = SubmitTriggers(rawValue: 2) }
-public struct Animation: Sendable { public static let `default` = Animation(), easeInOut = Animation(), spring = Animation() }
+public struct Animation: Sendable, Equatable {
+    public static let `default` = Animation(), easeInOut = Animation(), easeIn = Animation(), easeOut = Animation(), linear = Animation(), spring = Animation()
+    public static func easeInOut(duration: Double) -> Animation { Animation() }
+    public static func easeIn(duration: Double) -> Animation { Animation() }
+    public static func easeOut(duration: Double) -> Animation { Animation() }
+    public static func linear(duration: Double) -> Animation { Animation() }
+    public func repeatForever(autoreverses: Bool = true) -> Animation { self }
+    public func delay(_ delay: Double) -> Animation { self }
+}
 public func withAnimation<Result>(_ animation: Animation? = .default, _ body: () throws -> Result) rethrows -> Result { try body() }
 public enum NavigationBarItem { public enum TitleDisplayMode: Sendable { case automatic, inline, large } }
 public struct ToolbarItemPlacement: Sendable { public static let automatic = ToolbarItemPlacement(), principal = ToolbarItemPlacement(), cancellationAction = ToolbarItemPlacement(), confirmationAction = ToolbarItemPlacement(), topBarLeading = ToolbarItemPlacement(), topBarTrailing = ToolbarItemPlacement(), bottomBar = ToolbarItemPlacement(), navigationBarTrailing = ToolbarItemPlacement(), navigationBarLeading = ToolbarItemPlacement() }
@@ -190,8 +208,10 @@ public extension Link where Label == Text { init<S: StringProtocol>(_ title: S, 
 public struct TextField: _Primitive {
     public init<S: StringProtocol>(_ title: S, text: Binding<String>) {}
     public init<S: StringProtocol>(_ title: S, text: Binding<String>, axis: Axis) {}
+    public init<S: StringProtocol>(_ title: S, text: Binding<String>, prompt: Text?) {}
+    public init<S: StringProtocol>(_ title: S, text: Binding<String>, prompt: Text?, axis: Axis) {}
 }
-public struct SecureField: _Primitive { public init<S: StringProtocol>(_ title: S, text: Binding<String>) {} }
+public struct SecureField: _Primitive { public init<S: StringProtocol>(_ title: S, text: Binding<String>) {}; public init<S: StringProtocol>(_ title: S, text: Binding<String>, prompt: Text?) {} }
 public struct Toggle: _Primitive { public init<S: StringProtocol>(_ title: S, isOn: Binding<Bool>) {} }
 public struct Stepper: _Primitive { public init<S: StringProtocol, V: Strideable>(_ title: S, value: Binding<V>, in bounds: ClosedRange<V>, step: V.Stride = 1) {} }
 public struct Picker<SelectionValue: Hashable, Content: View>: _Primitive { public init<S: StringProtocol>(_ title: S, selection: Binding<SelectionValue>, @ViewBuilder content: () -> Content) {} }
@@ -210,7 +230,7 @@ public struct List<Content: View>: _Primitive { public init(@ViewBuilder content
 public struct ScrollView<Content: View>: _Primitive { public init(_ axes: Axis.Set = .vertical, showsIndicators: Bool = true, @ViewBuilder content: () -> Content) {} }
 public struct ScrollViewProxy { public func scrollTo<ID: Hashable>(_ id: ID, anchor: UnitPoint? = nil) {} }
 public struct ScrollViewReader<Content: View>: _Primitive { public init(@ViewBuilder content: @escaping (ScrollViewProxy) -> Content) {} }
-public struct GeometryProxy { public var size: CGSize { .zero } }
+public struct GeometryProxy { public var size: CGSize { .zero }; public var safeAreaInsets: EdgeInsets { EdgeInsets() }; public func frame(in coordinateSpace: CoordinateSpace) -> CGRect { .zero } }
 public struct GeometryReader<Content: View>: _Primitive { public init(@ViewBuilder content: @escaping (GeometryProxy) -> Content) {} }
 public struct NavigationStack<Root: View>: _Primitive { public init(@ViewBuilder root: () -> Root) {} }
 public struct NavigationLink<Label: View, Destination: View>: _Primitive {
@@ -259,11 +279,30 @@ public extension Shape {
     func fill<S: ShapeStyle>(_ style: S) -> some View { _Modified() }
     func stroke<S: ShapeStyle>(_ style: S, lineWidth: CGFloat = 1) -> some View { _Modified() }
 }
-public struct Capsule: Shape, _Primitive { public init() {} }
-public struct Circle: Shape, _Primitive { public init() {} }
-public struct Rectangle: Shape, _Primitive { public init() {} }
-public struct RoundedRectangle: Shape, _Primitive { public init(cornerRadius: CGFloat) {} }
-public struct Path {
+public protocol InsettableShape: Shape {}
+public extension InsettableShape {
+    func strokeBorder<S: ShapeStyle>(_ content: S, lineWidth: CGFloat = 1, antialiased: Bool = true) -> some View { _Modified() }
+    func strokeBorder<S: ShapeStyle>(_ content: S, style: StrokeStyle, antialiased: Bool = true) -> some View { _Modified() }
+}
+public enum CGLineCap: Sendable { case butt, round, square }
+public enum CGLineJoin: Sendable { case miter, round, bevel }
+public struct StrokeStyle: Sendable, Equatable {
+    public init(lineWidth: CGFloat = 1, lineCap: CGLineCap = .butt, lineJoin: CGLineJoin = .miter, miterLimit: CGFloat = 10, dash: [CGFloat] = [], dashPhase: CGFloat = 0) {}
+}
+public struct _TrimmedShape: Shape, _Primitive { init() {} }
+public extension Shape {
+    func stroke<S: ShapeStyle>(_ content: S, style: StrokeStyle) -> some View { _Modified() }
+    func trim(from startFraction: CGFloat = 0, to endFraction: CGFloat = 1) -> some Shape { _TrimmedShape() }
+}
+public struct Capsule: InsettableShape, _Primitive { public init() {} }
+public struct Circle: InsettableShape, _Primitive { public init() {} }
+public struct Rectangle: InsettableShape, _Primitive { public init() {} }
+public struct RoundedRectangle: InsettableShape, _Primitive { public init(cornerRadius: CGFloat) {} }
+public struct UnevenRoundedRectangle: InsettableShape, _Primitive {
+    public init(topLeadingRadius: CGFloat = 0, bottomLeadingRadius: CGFloat = 0, bottomTrailingRadius: CGFloat = 0, topTrailingRadius: CGFloat = 0) {}
+}
+public struct Path: Shape, _Primitive {
+    public init(_ callback: (inout Path) -> Void) {}
     public init() {}
     public init(ellipseIn rect: CGRect) {}
     public init(_ rect: CGRect) {}
@@ -279,7 +318,8 @@ public struct GraphicsContext {
     public func draw(_ text: Text, at point: CGPoint, anchor: UnitPoint = .center) {}
 }
 public struct Canvas: _Primitive { public init(opaque: Bool = false, rendersAsynchronously: Bool = false, renderer: @escaping (inout GraphicsContext, CGSize) -> Void) {} }
-public enum CoordinateSpace: Sendable { case local, global }
+public enum CoordinateSpace { case local, global, named(AnyHashable) }
+public struct NamedCoordinateSpace { public static func named<H: Hashable>(_ name: H) -> NamedCoordinateSpace { NamedCoordinateSpace() } }
 public protocol Gesture { associatedtype Value }
 public extension Gesture {
     func onChanged(_ action: @escaping (Value) -> Void) -> Self { self }
@@ -487,3 +527,100 @@ public struct SafeAreaRegions: OptionSet, Sendable {
     public init(rawValue: UInt) { self.rawValue = rawValue }
     public static let container = SafeAreaRegions(rawValue: 1), keyboard = SafeAreaRegions(rawValue: 2), all = SafeAreaRegions(rawValue: 3)
 }
+
+
+// MARK: - 網頁樣式的畫面（Theme.swift 等）用到的符號（依 iOS 17 SDK 的公開介面手寫）
+public protocol PreferenceKey {
+    associatedtype Value
+    static var defaultValue: Value { get }
+    static func reduce(value: inout Value, nextValue: () -> Value)
+}
+public struct Angle: Sendable, Equatable {
+    public static func degrees(_ degrees: Double) -> Angle { Angle() }
+    public static func radians(_ radians: Double) -> Angle { Angle() }
+    public static let zero = Angle()
+}
+public struct Transaction { public var disablesAnimations = false; public var animation: Animation? = nil; public init() {} }
+public struct ScrollBounceBehavior: Sendable { public static let automatic = ScrollBounceBehavior(), always = ScrollBounceBehavior(), basedOnSize = ScrollBounceBehavior() }
+public struct OpenURLAction {
+    public struct Result { public static let handled = Result(), discarded = Result(), systemAction = Result() }
+    public init(handler: @escaping (URL) -> Result) {}
+    @MainActor public func callAsFunction(_ url: URL) {}
+}
+public extension EnvironmentValues { var openURL: OpenURLAction { get { OpenURLAction { _ in .systemAction } } set {} } }
+public protocol DatePickerStyle {}
+public struct CompactDatePickerStyle: DatePickerStyle {}; public struct GraphicalDatePickerStyle: DatePickerStyle {}; public struct WheelDatePickerStyle: DatePickerStyle {}
+public extension DatePickerStyle where Self == CompactDatePickerStyle { static var compact: CompactDatePickerStyle { .init() } }
+public extension DatePickerStyle where Self == GraphicalDatePickerStyle { static var graphical: GraphicalDatePickerStyle { .init() } }
+public extension DatePickerStyle where Self == WheelDatePickerStyle { static var wheel: WheelDatePickerStyle { .init() } }
+public extension AccessibilityTraits { static let isLink = AccessibilityTraits(rawValue: 16), isImage = AccessibilityTraits(rawValue: 32), updatesFrequently = AccessibilityTraits(rawValue: 64) }
+public extension Image {
+    enum TemplateRenderingMode: Sendable { case template, original }
+    func renderingMode(_ renderingMode: TemplateRenderingMode?) -> Image { self }
+}
+public struct ViewThatFits<Content: View>: _Primitive { public init(in axes: Axis.Set = [.horizontal, .vertical], @ViewBuilder content: () -> Content) {} }
+public struct HStackLayout: Layout {
+    public init(alignment: VerticalAlignment = .center, spacing: CGFloat? = nil) {}
+    public func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { .zero }
+    public func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {}
+}
+public struct VStackLayout: Layout {
+    public init(alignment: HorizontalAlignment = .center, spacing: CGFloat? = nil) {}
+    public func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { .zero }
+    public func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {}
+}
+public struct AnyLayout: Layout {
+    public init<L: Layout>(_ layout: L) {}
+    public func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { .zero }
+    public func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {}
+}
+public extension Font { init(_ font: CTFont) { self = .body } }
+public extension Text {
+    enum LineStyle: Sendable { case single }
+    func tracking(_ tracking: CGFloat) -> Text { self }
+    func kerning(_ kerning: CGFloat) -> Text { self }
+}
+/// 真的 SDK 裡這幾個是 SwiftUI 的文字屬性（AttributeScopes.SwiftUIAttributes）；Linux 的 Foundation 只有 link
+public struct _SwiftUIAttributes { public var font: Font?; public var foregroundColor: Color?; public var backgroundColor: Color?; public var underlineStyle: Text.LineStyle?; public var strikethroughStyle: Text.LineStyle? }
+public extension AttributedString { var swiftUI: _SwiftUIAttributes { get { _SwiftUIAttributes() } set {} } }
+public extension View {
+    func tracking(_ tracking: CGFloat) -> some View { _Modified() }
+    func underline(_ isActive: Bool = true, color: Color? = nil) -> some View { _Modified() }
+    func padding(_ insets: EdgeInsets) -> some View { _Modified() }
+    func zIndex(_ value: Double) -> some View { _Modified() }
+    func shadow(color: Color = .black, radius: CGFloat, x: CGFloat = 0, y: CGFloat = 0) -> some View { _Modified() }
+    func hidden() -> some View { _Modified() }
+    func rotationEffect(_ angle: Angle, anchor: UnitPoint = .center) -> some View { _Modified() }
+    func scaleEffect(_ s: CGFloat, anchor: UnitPoint = .center) -> some View { _Modified() }
+    func scaleEffect(x: CGFloat = 1, y: CGFloat = 1, anchor: UnitPoint = .center) -> some View { _Modified() }
+    func offset(_ offset: CGSize) -> some View { _Modified() }
+    func allowsHitTesting(_ enabled: Bool) -> some View { _Modified() }
+    func datePickerStyle<S: DatePickerStyle>(_ style: S) -> some View { _Modified() }
+    func accessibilityValue(_ value: Text) -> some View { _Modified() }
+    func accessibilityRemoveTraits(_ traits: AccessibilityTraits) -> some View { _Modified() }
+    func environment<V>(_ keyPath: WritableKeyPath<EnvironmentValues, V>, _ value: V) -> some View { _Modified() }
+    func fullScreenCover<Content: View>(isPresented: Binding<Bool>, onDismiss: (() -> Void)? = nil, @ViewBuilder content: @escaping () -> Content) -> some View { _Modified() }
+    func fullScreenCover<Item: Identifiable, Content: View>(item: Binding<Item?>, onDismiss: (() -> Void)? = nil, @ViewBuilder content: @escaping (Item) -> Content) -> some View { _Modified() }
+    func presentationBackground<S: ShapeStyle>(_ style: S) -> some View { _Modified() }
+    func transaction(_ transform: @escaping (inout Transaction) -> Void) -> some View { _Modified() }
+    func preference<K: PreferenceKey>(key: K.Type = K.self, value: K.Value) -> some View { _Modified() }
+    func onPreferenceChange<K: PreferenceKey>(_ key: K.Type = K.self, perform action: @escaping (K.Value) -> Void) -> some View where K.Value: Equatable { _Modified() }
+    func overlayPreferenceValue<K: PreferenceKey, T: View>(_ key: K.Type, alignment: Alignment = .center, @ViewBuilder _ transform: @escaping (K.Value) -> T) -> some View { _Modified() }
+    func backgroundPreferenceValue<K: PreferenceKey, T: View>(_ key: K.Type, alignment: Alignment = .center, @ViewBuilder _ transform: @escaping (K.Value) -> T) -> some View { _Modified() }
+    func coordinateSpace(_ name: NamedCoordinateSpace) -> some View { _Modified() }
+    func scrollBounceBehavior(_ behavior: ScrollBounceBehavior, axes: Axis.Set = [.vertical]) -> some View { _Modified() }
+    func scrollIndicators(_ visibility: Visibility, axes: Axis.Set = [.vertical, .horizontal]) -> some View { _Modified() }
+    func defaultScrollAnchor(_ anchor: UnitPoint?) -> some View { _Modified() }
+    func truncationMode(_ mode: Text.TruncationMode) -> some View { _Modified() }
+}
+public extension Text { enum TruncationMode: Sendable { case head, middle, tail } }
+/// iOS 26 起的固定行高（真的 SDK 裡 LineHeight 宣告在 CoreText 對 Foundation 的延伸）
+public extension AttributedString {
+    struct LineHeight: Hashable, Sendable {
+        public static let normal = LineHeight(), loose = LineHeight(), tight = LineHeight(), variable = LineHeight()
+        public static func exact(points: CGFloat) -> LineHeight { LineHeight() }
+        public static func multiple(factor: CGFloat) -> LineHeight { LineHeight() }
+        public static func leading(increase: CGFloat) -> LineHeight { LineHeight() }
+    }
+}
+public extension View { func lineHeight(_ lineHeight: AttributedString.LineHeight?) -> some View { _Modified() } }

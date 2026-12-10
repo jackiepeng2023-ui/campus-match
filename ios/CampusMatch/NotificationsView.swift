@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 通知中心：申請、邀請、成隊、報名提醒。要回覆的事放在「待處理」（那不是通知，是現在還在等我回覆的事）
+/// 通知中心（Notifications.vue）：申請、邀請、成隊、報名提醒。要回覆的事放在「待處理」（那不是通知，是現在還在等我回覆的事）
 struct NotificationsView: View {
     @EnvironmentObject var app: AppState
     @State private var items: [NotificationItem] = []
@@ -28,29 +28,31 @@ struct NotificationsView: View {
     var body: some View {
         PageScroll {
             PageHeader(title: L("通知中心"), lead: L("申請、邀請、成隊、報名提醒都會出現在這裡。要你回覆的事放在「待處理」。")) { Squirrel(pose: .phone, size: 76) }
-            FlowLayout(spacing: 8) {
-                ForEach(categories) { c in FilterPill(text: c.label, on: category == c.id, badge: c.count) { category = c.id } }
+            HubSide {                                                                                     // .hub-side：類別
+                ForEach(categories) { c in HubButton(text: c.label, on: category == c.id, badge: c.count) { category = c.id } }
+                HubButton(text: L("通知設定 ›")) { Task { await app.open(link: "/account?tab=settings") } }
             }
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(alignment: .center) {
-                    Text(categories.first { $0.id == category }?.label ?? "").font(.title3.weight(.black)).foregroundStyle(Fomo.ink)
-                    Spacer(minLength: 0)
+            .mb(22)
+            VStack(alignment: .leading, spacing: 0) {                                                     // .hub-main
+                let current = categories.first { $0.id == category }
+                FlowLayout(spacing: 10, between: true) {
+                    H2(current?.label ?? "")
                     if category != "todo" && unread > 0 { Button(L("全部標為已讀")) { Task { await readAll() } }.buttonStyle(.fomo(.white, small: true)).disabled(busy) }
                 }
-                Text(categories.first { $0.id == category }?.hint ?? "").font(.footnote).foregroundStyle(Fomo.muted).fixedSize(horizontal: false, vertical: true)
+                SubSmall(current?.hint ?? "").mt(6)
                 if !loaded { LoadingRow() }
                 else if category == "todo" {
                     if todos.isEmpty { EmptyState(title: L("沒有要處理的事"), note: L("有人申請加入你的隊伍，或有隊長邀請你時，會出現在這裡。"), pose: nil) }
-                    ForEach(todos) { t in todoRow(t) }
+                    else { VStack(spacing: 12) { ForEach(todos) { t in todoRow(t) } }.mt(16) }
                 } else {
                     if shown.isEmpty { EmptyState(title: L(category == "unread" ? "沒有未讀的通知" : "這一類還沒有通知"), note: category == "unread" ? L("都看過了。") : "", pose: nil) }
-                    ForEach(shown) { n in noticeRow(n) }
-                    if items.count >= 50 { T("只列最近 50 則。").font(.caption).foregroundStyle(Fomo.muted) }
+                    else { VStack(spacing: 12) { ForEach(shown) { n in noticeRow(n) } }.mt(16) }
+                    if items.count >= 50 { Hint(L("只列最近 50 則。")).mt(14).mb(10) }
                 }
             }
-            .card()
+            .frame(minHeight: 420 - 40, alignment: .top)
+            .hubMain()
         }
-        .navigationTitle(L("通知中心")).navigationBarTitleDisplayMode(.inline)
         .task { await load(); await loadTeams(); if !app.convLoaded { await app.loadConversations() } }
         .task {
             for await event in app.events() {
@@ -64,41 +66,44 @@ struct NotificationsView: View {
         .refreshable { await load(); await loadTeams() }
     }
 
+    /// .nitem.unread：待處理的一件事
     private func todoRow(_ t: TodoItem) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(t.title).font(.subheadline.weight(.heavy)).foregroundStyle(Fomo.ink).fixedSize(horizontal: false, vertical: true)
-            Text(t.body).font(.footnote).foregroundStyle(Fomo.muted).fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 8) {
+        FlowLayout(spacing: 16, lineSpacing: 12, between: true) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(t.title).css(16, 800).mb(4)
+                SubSmall(t.body)
+            }
+            .frame(minWidth: 280, alignment: .leading)
+            FlowLayout(spacing: 7) {
                 if let e = t.engagementId {
                     Button(L("接受")) { Task { await respond(e, "accept") } }.buttonStyle(.fomo(.primary, small: true)).disabled(busy)
                     Button(L("婉拒")) { Task { await respond(e, "decline") } }.buttonStyle(.fomo(.white, small: true)).disabled(busy)
                 }
-                Spacer(minLength: 0)
                 Button(t.go) { Task { await app.open(link: t.link) } }.buttonStyle(.fomo(.white, small: true))
             }
         }
-        .padding(14).frame(maxWidth: .infinity, alignment: .leading)
-        .background(Fomo.cream).clipShape(RoundedRectangle(cornerRadius: 14))
+        .box(fill: Fomo.cream, border: Fomo.lineStrong, width: 1.5, radius: 16, padding: EdgeInsets(v: 15, h: 17))
     }
 
+    /// .nitem：一則通知。沒看過的是淺橘底，標題後面有「未讀」
     private func noticeRow(_ n: NotificationItem) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(S(n.title)).font(.subheadline.weight(.heavy)).foregroundStyle(Fomo.ink).fixedSize(horizontal: false, vertical: true)
-                if n.isUnread { Tag(text: L("未讀"), tone: .yellow) }
-                Spacer(minLength: 0)
+        FlowLayout(spacing: 16, lineSpacing: 12, between: true) {
+            VStack(alignment: .leading, spacing: 0) {
+                FlowLayout(spacing: 6 + 4) {
+                    Text(S(n.title)).css(16, 800)
+                    if n.isUnread { Tag(text: L("未讀"), tone: .yellow) }
+                }
+                .mb(4)
+                SubSmall(S(n.body))
+                SubSmall(n.kindText + " · " + Fmt.time(n.createdAt)).mt(4)
             }
-            Text(S(n.body)).font(.footnote).foregroundStyle(Fomo.muted).fixedSize(horizontal: false, vertical: true)
-            Text(n.kindText + " · " + Fmt.time(n.createdAt)).font(.caption).foregroundStyle(Fomo.muted)
-            HStack(spacing: 8) {
-                Spacer(minLength: 0)
+            .frame(minWidth: 280, alignment: .leading)
+            FlowLayout(spacing: 7) {
                 if n.target != .unknown { Button(L("查看")) { Task { await open(n) } }.buttonStyle(.fomo(.white, small: true)) }
                 if n.isUnread { Button(L("標為已讀")) { Task { await read(n) } }.buttonStyle(.fomo(.white, small: true)).disabled(busy) }
             }
         }
-        .padding(14).frame(maxWidth: .infinity, alignment: .leading)
-        .background(n.isUnread ? Fomo.cream : Fomo.card).clipShape(RoundedRectangle(cornerRadius: 14))
-        .overlay { RoundedRectangle(cornerRadius: 14).stroke(Fomo.line, lineWidth: 1.5) }
+        .box(fill: n.isUnread ? Fomo.cream : Fomo.card, border: n.isUnread ? Fomo.lineStrong : Fomo.line, width: 1.5, radius: 16, padding: EdgeInsets(v: 15, h: 17))
     }
 
     private func load() async {

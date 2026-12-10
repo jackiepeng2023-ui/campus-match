@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 找老師：全部老師依優先順序完整排列（伺服器排好、分頁回傳）。不顯示名次與分數；順序就是結果。
+/// 找老師（Teachers.vue）：全部老師依優先順序完整排列（伺服器排好、分頁回傳）。不顯示名次與分數；順序就是結果。
 struct TeachersView: View {
     @EnvironmentObject var app: AppState
     private struct Option: Identifiable, Hashable { let id: Int; let name: String }
@@ -13,54 +13,70 @@ struct TeachersView: View {
     @State private var otherCompetitions: [Option] = []
     @State private var ready = false
     @State private var sequence = 0
-    private let size = 12
+    @State private var view = ViewToggle.saved("teachers", "list")          // 找老師預設是表列式
+    private var size: Int { ViewToggle.pageSize(view) }
 
     var body: some View {
-        PageScroll {
-            PageHeader(title: L("找老師"), lead: L("列出全部老師，依優先順序排好。資料取自各系所的公開網頁；要聯絡老師，請從系所網頁。")) { Squirrel(pose: .wink, size: 76) }
-            Picker(L("排序依據"), selection: $basis) {
-                if !myCompetitions.isEmpty {
-                    Section(L("我的隊伍的比賽")) { ForEach(myCompetitions) { c in Text(F("排序依據：我的隊伍的比賽（{0}）", c.name)).tag(c.id) } }
+        ScrollViewReader { proxy in
+            PageScroll {
+                Color.clear.frame(height: 0).id("top")
+                PageHeader(title: L("找老師"), lead: L("列出全部老師，依優先順序排好。資料取自各系所的公開網頁；要聯絡老師，請從系所網頁。")) { Squirrel(pose: .wink, size: 100) }
+                VStack(alignment: .leading, spacing: 12) {                                                // .filterbar
+                    SelectBox(options: [], selection: $basis, groups: basisGroups, label: L("排序依據"), small: true).fitWidth(min: 330)
+                    FilterBar {
+                        TextField("", text: $query, prompt: Placeholder(L("搜尋姓名、系所、專長…"), search: true)).autocorrectionDisabled().textInputAutocapitalization(.never).submitLabel(.search)
+                            .searchBox().accessibilityLabel(Text(L("搜尋姓名、系所或專長")))
+                    } trailing: {
+                        SelectBox(options: [(value: 0, label: F("全部系所（{0}）", data?.departments.count ?? 0))] + (data?.departments ?? []).map { (value: $0.id, label: F("{0}（{1}）", S($0.name), $0.count)) },
+                                  selection: $department, label: L("系所")).fitWidth()
+                    }
                 }
-                Section(L("還能報名的比賽")) { ForEach(otherCompetitions) { c in Text(F("排序依據：{0}", c.name)).tag(c.id) } }
-                Section(L("不看比賽")) { Text(L("排序依據：我的系所優先")).tag(0) }
-            }
-            .pickerStyle(.menu).tint(Fomo.ink).frame(maxWidth: .infinity, alignment: .leading).fieldBox()
-            TextField(L("搜尋姓名、系所、專長…"), text: $query).autocorrectionDisabled().textInputAutocapitalization(.never).fieldBox()
-            Picker(L("系所"), selection: $department) {
-                Text(F("全部系所（{0}）", data?.departments.count ?? 0)).tag(0)
-                ForEach(data?.departments ?? []) { d in Text(F("{0}（{1}）", S(d.name), d.count)).tag(d.id) }
-            }
-            .pickerStyle(.menu).tint(Fomo.ink).frame(maxWidth: .infinity, alignment: .leading).fieldBox()
+                .mb(16)
 
-            if let d = data {
-                if let needs = d.needs, !needs.isEmpty {
-                    FlowLayout(spacing: 6) {
-                        T("這場比賽需要").font(.footnote).foregroundStyle(Fomo.muted).padding(.vertical, 4)
-                        ForEach(needs) { n in Tag(text: S(n.name), tone: n.core ? .peach : .cream, mark: n.core ? L("核心") : nil) }
-                    }
-                }
-                Hintbar(text: d.explain)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(d.heading).font(.title3.weight(.black)).foregroundStyle(Fomo.ink)
-                    if !d.rangeText.isEmpty { Text(d.rangeText).font(.footnote).foregroundStyle(Fomo.muted) }
-                }
-                if d.items.isEmpty {
-                    EmptyState(title: L("沒有符合條件的老師"), note: L("換個關鍵字，或把系所改回「全部系所」。")) {
-                        Button(L("清除篩選")) { query = ""; department = 0 }.buttonStyle(.fomo(.white, small: true))
-                    }
-                    .softCard()
-                } else {
-                    LazyVStack(alignment: .leading, spacing: 14) {
-                        ForEach(Array(d.items.enumerated()), id: \.element.teacherId) { i, t in
-                            if i > 0 && t.section != d.items[i - 1].section { Text(d.sectionTitle(t.section)).font(.headline.weight(.heavy)).foregroundStyle(Fomo.ink).padding(.top, 6) }
-                            TeacherCardView(t: t)
+                if let d = data {
+                    if let needs = d.needs, !needs.isEmpty {
+                        FlowLayout(spacing: 8) {
+                            SubSmall(L("這場比賽需要"))
+                            ForEach(needs) { n in Tag(text: S(n.name), tone: n.core ? .peach : .cream, mark: n.core ? L("核心") : nil) }
                         }
+                        .mb(14)
                     }
-                    PagerBar(page: $page, pages: d.pages)
-                }
-                Text(d.footnote).font(.footnote).foregroundStyle(Fomo.muted).fixedSize(horizontal: false, vertical: true)
-            } else { LoadingRow() }
+                    Hintbar(text: d.explain).mb(18)
+                    FlowLayout(spacing: 16, lineSpacing: 10, between: true) {                             // .listbar
+                        FlowLayout(spacing: 14, lineSpacing: 6) { H2(heading(d)); SubSmall(d.rangeText) }
+                        ViewToggle(mode: $view, page: "teachers")
+                    }
+                    .mb(16)
+
+                    if d.items.isEmpty {
+                        EmptyState(title: L("沒有符合條件的老師"), note: L("換個關鍵字，或把系所改回「全部系所」。")) {
+                            Button(L("清除篩選")) { query = ""; department = 0 }.buttonStyle(.fomo(.white, small: true)).mt(14)
+                        }
+                        .softCard(padding: 0)
+                    } else if view == "card" {
+                        LazyVStack(alignment: .leading, spacing: 16) {                                    // .tiles3
+                            ForEach(Array(d.items.enumerated()), id: \.element.teacherId) { i, t in
+                                if i > 0 && t.section != d.items[i - 1].section { H3(d.sectionTitle(t.section)).mt(10) }
+                                TeacherCardView(t: t)
+                            }
+                        }
+                    } else {
+                        VStack(alignment: .leading, spacing: 0) {                                         // .listpanel
+                            ForEach(Array(d.items.enumerated()), id: \.element.teacherId) { i, t in
+                                if t.section != "ALL" && (i == 0 || t.section != d.items[i - 1].section) {
+                                    Text(d.sectionTitle(t.section)).css(14.5, 800).block().padding(.horizontal, 10).padding(.vertical, 8)
+                                        .background(Fomo.cream).clipShape(RoundedRectangle(cornerRadius: 10)).mt(8)
+                                }
+                                TeacherListRow(t: t, showNone: !(d.needs ?? []).isEmpty).ruleBottom(Fomo.line, i == d.items.count - 1 ? 0 : 1.5)
+                            }
+                        }
+                        .listPanel()
+                    }
+                    Pager(page: $page, total: d.filtered, size: size)
+                    SubSmall(d.footnote).mt(22).mb(10)
+                } else { LoadingRow() }
+            }
+            .onChange(of: page) { _, _ in proxy.scrollTo("top", anchor: .top) }
         }
         .task { await start() }
         .task(id: query) {
@@ -71,9 +87,24 @@ struct TeachersView: View {
         }
         .onChange(of: basis) { _, _ in if ready { Task { await changed() } } }
         .onChange(of: department) { _, _ in if ready { Task { await changed() } } }
+        .onChange(of: view) { _, _ in if ready { Task { await changed() } } }
         .onChange(of: page) { _, _ in if ready { Task { await load() } } }
         .onChange(of: app.teacherCompetition) { _, id in if ready, let id = id { adopt(id) } }
         .refreshable { await load() }
+    }
+
+    /// 排序依據的下拉：我的隊伍的比賽、還能報名的比賽、不看比賽
+    private var basisGroups: [(name: String, options: [(value: Int, label: String)])] {
+        var out: [(name: String, options: [(value: Int, label: String)])] = []
+        if !myCompetitions.isEmpty { out.append((name: L("我的隊伍的比賽"), options: myCompetitions.map { (value: $0.id, label: F("排序依據：我的隊伍的比賽（{0}）", $0.name)) })) }
+        out.append((name: L("還能報名的比賽"), options: otherCompetitions.map { (value: $0.id, label: F("排序依據：{0}", $0.name)) }))
+        out.append((name: L("不看比賽"), options: [(value: 0, label: L("排序依據：我的系所優先"))]))
+        return out
+    }
+    /// 標題：依比賽排、而且是框框式的時候，先寫第一段的名稱（專長相符／其他老師）
+    private func heading(_ d: TeacherRanking) -> String {
+        guard let first = d.items.first else { return L("老師") }
+        return d.byCompetition && view == "card" ? d.sectionTitle(first.section) : F("全部老師（{0} 位）", d.filtered)
     }
 
     /// 排序依據或篩選換了：回到第一頁
@@ -119,48 +150,60 @@ struct TeachersView: View {
     }
 }
 
-/// 一位老師：系所、職稱、專長、相符的技能、系所網頁
+/// 框框式的一位老師（.card.tcard）：系所、職稱、專長、相符的技能、系所網頁
 struct TeacherCardView: View {
     let t: TeacherRanking.Teacher
     var body: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                if let d = t.department, !d.isEmpty { Tag(text: S(d), tone: .yellow) }
-                Spacer(minLength: 0)
-                if let title = t.title, !title.isEmpty { Text(S(title)).font(.caption).foregroundStyle(Fomo.muted) }
+        VStack(alignment: .leading, spacing: 11) {
+            FlowLayout(spacing: 12, lineSpacing: 8, between: true) {                                      // .top-line
+                Tag(text: S(t.department ?? ""), tone: .yellow)
+                Text(So(t.title) ?? "").css(12, color: Fomo.muted)
             }
-            Text(t.name).font(.title3.weight(.heavy)).foregroundStyle(Fomo.ink)
-            Text(t.expertiseText).font(.footnote).foregroundStyle(Fomo.muted).fixedSize(horizontal: false, vertical: true)
+            Text(t.name).css(18, 800)
+            Text(t.expertiseText).css(13, color: Fomo.muted)
             if let matched = t.matched, !matched.isEmpty {
-                FlowLayout(spacing: 6) {
-                    T("相符").font(.footnote).foregroundStyle(Fomo.muted).padding(.vertical, 4)
+                FlowLayout(spacing: 8) {
+                    SubSmall(L("相符"))
                     ForEach(matched) { m in Tag(text: S(m.name), tone: .blue) }
                 }
             }
-            if !t.relationLine.isEmpty { Text(t.relationLine).font(.footnote).foregroundStyle(Fomo.muted).fixedSize(horizontal: false, vertical: true) }
-            HStack(alignment: .center, spacing: 8) {
-                T("平台不提供聯絡方式").font(.caption).foregroundStyle(Fomo.muted)
-                Spacer(minLength: 0)
-                if let url = t.link { Link(destination: url) { Label(L("系所網頁"), systemImage: "arrow.up.right.square") }.buttonStyle(.fomo(.primary, small: true)) }
+            Text(t.relationLine).css(13, color: Fomo.muted)
+            FlowLayout(spacing: 8, between: true) {                                                       // .foot
+                Text(L("平台不提供聯絡方式")).css(12, color: Fomo.muted)
+                if let url = t.link { Link(destination: url) { HStack(spacing: 6) { T("系所網頁"); Ico(name: "out", size: 14) } }.buttonStyle(.fomo(.primary, small: true)) }
             }
         }
         .card()
     }
 }
 
-/// 分頁列：上一頁、第幾頁、下一頁
-struct PagerBar: View {
-    @Binding var page: Int
-    let pages: Int
+/// 表列式的一位老師
+struct TeacherListRow: View {
+    let t: TeacherRanking.Teacher
+    /// 有依比賽排的時候，沒有相符的技能要寫「沒有」
+    let showNone: Bool
     var body: some View {
-        if pages > 1 {
-            HStack(spacing: 10) {
-                Button(L("‹ 上一頁")) { if page > 1 { page -= 1 } }.buttonStyle(.fomo(.white, small: true)).disabled(page <= 1)
-                Spacer(minLength: 0)
-                Text(F("第 {0}／{1} 頁", page, pages)).font(.footnote.weight(.heavy)).foregroundStyle(Fomo.ink)
-                Spacer(minLength: 0)
-                Button(L("下一頁 ›")) { if page < pages { page += 1 } }.buttonStyle(.fomo(.white, small: true)).disabled(page >= pages)
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(t.name).css(15.5, 800)
+                SubSmall(So(t.title) ?? "")
+            }
+            .padding(.vertical, 3)
+            ListCell(label: L("系所")) { Text(S(t.department ?? "")).css(14.5) }
+            ListCell(label: L("專長")) { Sub(t.expertise.flatMap { $0.isEmpty ? nil : $0 } ?? L("系所網頁沒有列出")) }
+            if let matched = t.matched, !matched.isEmpty {
+                ListCell(label: L("相符的技能")) { FlowLayout(spacing: 4) { ForEach(matched) { m in Tag(text: S(m.name), tone: .blue) } } }
+            } else if showNone { ListCell(label: L("相符的技能")) { Sub(L("沒有")) } }
+            ListCell(label: L("其他依據")) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(t.relation.flatMap { Labels.relation[$0] }.map { L($0) } ?? "").css(14.5)
+                    if let hit = So(t.coachingHit), !hit.isEmpty { SubSmall(hit) }
+                }
+            }
+            if let url = t.link {
+                Link(destination: url) { HStack(spacing: 6) { T("系所網頁"); Ico(name: "out", size: 14) } }.buttonStyle(.fomo(.primary, small: true)).padding(.top, 8).padding(.bottom, 3)
             }
         }
+        .block().padding(.vertical, 12)
     }
 }

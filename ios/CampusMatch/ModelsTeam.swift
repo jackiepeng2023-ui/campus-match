@@ -159,7 +159,7 @@ struct PendingReviews: Codable {
 /// 我收到的回饋（GET /me/reviews）：只有本人看得到留言
 struct MyReviews: Codable {
     struct Overall: Codable { let n: Int; let tags: [ReviewTag] }
-    struct Case: Codable, Identifiable { let caseId: Int; let title: String; let closedAt: String?; let n: Int; let hidden: Bool; let tags: [ReviewTag]; let comments: [String]; var id: Int { caseId } }
+    struct Case: Codable, Identifiable { let caseId: Int; let title: String; let closedAt: String?; let n: Int; let hidden: Bool; let note: String?; let tags: [ReviewTag]; let comments: [String]; var id: Int { caseId } }
     let overall: Overall; let cases: [Case]
 }
 
@@ -252,6 +252,10 @@ extension WantResult { var message: String { wanted ? F("已加入想參加的�
 extension TeamCard {
     var ownerLine: String { F("隊長 {0}（{1} {2}）", owner.name, S(owner.department), Fmt.grade(owner.degree, owner.year)) }
     var countLine: String { F("目前 {0}／{1} 人 · 缺 {2} 人", members, teamSize, need) + (hoursPerWeek.map { F(" · 每週 {0} 小時", $0) } ?? "") }
+    /// 比賽頁的隊伍列，接在隊名後面的那一行
+    var detailLine: String {
+        F("隊長 {0}（{1} {2}）· 目前 {3}／{4} 人 · 缺 {5} 人", owner.name, S(owner.department), Fmt.grade(owner.degree, owner.year), members, teamSize, need) + (hoursPerWeek.map { F(" · 每週 {0} 小時", $0) } ?? "")
+    }
     var skills: [Skill] { roles.flatMap { $0.skills } }
     var deadlineText: String { joined([competition.applyDeadline.map { F("報名截止 {0}", Fmt.md($0)) }, Fmt.leftText(competition.daysLeft)], " · ") }
     /// 我和這支隊伍之間還在等回覆的申請或邀請
@@ -532,6 +536,12 @@ extension PeoplePage.Person {
         return joined([Labels.relation[relation].map { L($0) }, F("每週可投入 {0} 小時", hoursPerWeek ?? 0) + free], " · ")
     }
     var slotsLine: String { F("可合作時間：{0}", Labels.slotSummary(timeSlots)) }
+    /// 表列式的那一格：8 小時（還能投入 6）
+    var hoursShort: String {
+        var free = ""
+        if let f = freeHours, let h = hoursPerWeek, f < h { free = F("（還能投入 {0}）", f) }
+        return F("{0} 小時", hoursPerWeek ?? 0) + free
+    }
     var pendingLabel: String? { pending.map { L($0.direction == "INVITE" ? "已邀請，去聊聊" : "他申請了，去聊聊") } }
     func inviteIntro(team: String) -> String {
         F("邀請 {0}（{1}）加入「{2}」。送出後會開一個你們兩個人的對話，對方 72 小時內沒回覆會自動失效。", name, who, team)

@@ -1,6 +1,6 @@
 {
  "note": "收到邀請的人：等她回覆",
- "serverTime": "2026-12-08T08:08:12.364712516Z",
+ "serverTime": "2026-12-08T09:33:10.049668538Z",
  "routes": {
   "GET /cases/28": "cases_28.json",
   "GET /cases/wall": "cases_wall.json",
@@ -17,8 +17,9 @@
   "GET /me/notifications": "me_notifications.json",
   "GET /meta": "../a/meta.json",
   "GET /meta/i18n/en": "../a/meta_i18n_en.json",
-  "GET /teachers/ranking": "teachers_ranking_competitionId=6_page=1_size=12.json",
+  "GET /teachers/ranking": "teachers_ranking_competitionId=6_page=1_size=20.json",
   "GET /teachers/ranking?competitionId=6&page=1&size=12": "teachers_ranking_competitionId=6_page=1_size=12.json",
+  "GET /teachers/ranking?competitionId=6&page=1&size=20": "teachers_ranking_competitionId=6_page=1_size=20.json",
   "GET /users/1/resume": "../b/users_1_resume.json",
   "GET /users/11/resume": "users_11_resume.json"
  }

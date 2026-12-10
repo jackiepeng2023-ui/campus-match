@@ -108,17 +108,22 @@ enum DevShots {
         var signedOut: Bool?
         /// 這一步用哪一種語言拍（"en"）；沒寫就是繁體中文
         var lang: String?
-        /// 畫面出現後要打開的東西，例如 "register"、"apply=27"；各畫面用 devOpen 或 DevShots.flag 讀
+        /// 畫面出現後要打開的東西，例如 "register"、"apply=27"；各畫面用 devOpen 或 DevShots.flag 讀。
+        /// 另外三個由這裡處理：list／card（框框式或表列式）、lh=padded／uniform／exact（行高的做法）、metrics=1…3（量字高的畫面）
         var flags: [String]?
         /// 最少等幾秒再拍（預設 1 秒；之後還會等到資料載完、視窗開好）
         var wait: Double?
-        /// 內容比一個畫面長時往下捲、最多拍幾張
+        /// 有寫（大於 1）就是內容比一個畫面長：一次往下捲八成，拍到底
         var pages: Int?
     }
+    /// 一張圖拍的時候，畫面裡那個可以上下捲的區塊在哪裡（x、y、w、h，以視窗為準）、捲到哪裡、內容總共多高。compare.py 用這些把幾張圖接成一整頁
+    struct Shot: Encodable { let file: String; let x: Double, y: Double, w: Double, h: Double, offset: Double, content: Double }
     struct Report: Encodable {
         var shots: [String] = [], missing: [String] = [], blocked: [String] = [], approx: [String] = [], errors: [String] = [], requests: [String] = []
-        var screen = "", finishedAt = ""
+        var geometry: [Shot] = []
+        var screen = "", safeTop = 0.0, safeBottom = 0.0, lineMode = "", finishedAt = ""
     }
+    private static let viewPages = ["competitions", "teams", "people", "teachers"]
 
     @MainActor private static var flags: [String: String] = [:]
     @MainActor static func flag(_ name: String) -> Bool { flags[name] != nil }
@@ -139,10 +144,17 @@ enum DevShots {
         catch { report.errors.append("tour.json：\(error)") }
 
         var persona: String?
+        let usualMode = WebFont.mode
+        report.lineMode = usualMode.rawValue
         for step in steps where only.isEmpty || only.contains(where: { step.name.hasPrefix($0) }) {
             flags = (step.flags ?? []).reduce(into: [:]) { all, f in
                 let parts = f.split(separator: "=", maxSplits: 1).map(String.init)
                 all[parts[0]] = parts.count > 1 ? parts[1] : ""
+            }
+            WebFont.mode = flags["lh"].flatMap { WebFont.Mode(rawValue: $0) } ?? usualMode
+            for page in viewPages {                           // 框框式／表列式：每一步都從預設開始，這一步有指定才改
+                if let mode = ["list", "card"].first(where: { flags[$0] != nil }) { UserDefaults.standard.set(mode, forKey: "fomo.view." + page) }
+                else { UserDefaults.standard.removeObject(forKey: "fomo.view." + page) }
             }
             Fixtures.mark(step.name)
             app.toast = nil
@@ -169,20 +181,29 @@ enum DevShots {
             let before = Fixtures.count
             app.booting = false
             await settle(atLeast: step.wait ?? 1.0, since: step.link == nil ? nil : before)
-            for page in 0..<max(1, step.pages ?? 1) {
+            for page in 0..<((step.pages ?? 1) > 1 ? 40 : 1) {
                 if page > 0 {
                     guard scrollDown() else { break }
                     await settle(atLeast: 0.5)
                 }
                 let file = step.name + (page == 0 ? "" : "-\(page + 1)") + ".png"
-                if snapshot(to: out.appendingPathComponent(file)) { report.shots.append(file) } else { report.errors.append("\(file)：存不了") }
+                if snapshot(to: out.appendingPathComponent(file)) {
+                    report.shots.append(file)
+                    if let s = scroller(overflowing: false) {
+                        let f = s.convert(s.bounds, to: nil)
+                        report.geometry.append(Shot(file: file, x: f.minX, y: f.minY, w: f.width, h: f.height, offset: s.contentOffset.y + s.adjustedContentInset.top,
+                                                    content: s.contentSize.height + s.adjustedContentInset.top + s.adjustedContentInset.bottom))
+                    }
+                } else { report.errors.append("\(file)：存不了") }
             }
         }
 
+        WebFont.mode = usualMode
+        viewPages.forEach { UserDefaults.standard.removeObject(forKey: "fomo.view." + $0) }
         app.booting = false
         let r = Fixtures.report()
         report.missing = r.missing; report.blocked = r.blocked; report.approx = r.approx; report.requests = r.log
-        if let w = window { report.screen = "\(Int(w.bounds.width))×\(Int(w.bounds.height)) pt" }
+        if let w = window { report.screen = "\(Int(w.bounds.width))×\(Int(w.bounds.height)) pt"; report.safeTop = w.safeAreaInsets.top; report.safeBottom = w.safeAreaInsets.bottom }
         report.finishedAt = ISO8601DateFormatter().string(from: Date())
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
@@ -242,19 +263,25 @@ enum DevShots {
         return (try? data.write(to: url)) != nil
     }
 
-    /// 最上層畫面裡最大的那個可以上下捲的區塊往下捲八成；已經到底回傳 false
-    @MainActor private static func scrollDown() -> Bool {
-        guard let w = window else { return false }
+    /// 最上層畫面裡最大的那個上下捲的區塊。overflowing：只找內容比框高、真的捲得動的
+    @MainActor private static func scroller(overflowing: Bool) -> UIScrollView? {
+        guard let w = window else { return nil }
         var top = w.rootViewController
         while let next = top?.presentedViewController { top = next }
         let host: UIView = top?.view ?? w
         var found: [UIScrollView] = []
         func walk(_ v: UIView) {
-            if let s = v as? UIScrollView, !s.isHidden, s.contentSize.height > s.bounds.height + 1 { found.append(s) }
+            if let s = v as? UIScrollView, !s.isHidden, s.bounds.height > 120, s.contentSize.width <= s.bounds.width + 1,
+               !overflowing || s.contentSize.height > s.bounds.height + 1 { found.append(s) }
             v.subviews.forEach(walk)
         }
         walk(host)
-        guard let s = found.max(by: { $0.bounds.width * $0.bounds.height < $1.bounds.width * $1.bounds.height }) else { return false }
+        return found.max(by: { $0.bounds.width * $0.bounds.height < $1.bounds.width * $1.bounds.height })
+    }
+
+    /// 那個區塊往下捲八成；已經到底回傳 false
+    @MainActor private static func scrollDown() -> Bool {
+        guard let s = scroller(overflowing: true) else { return false }
         let bottom = s.contentSize.height + s.adjustedContentInset.bottom - s.bounds.height
         let next = min(bottom, s.contentOffset.y + s.bounds.height * 0.8)
         if next <= s.contentOffset.y + 1 { return false }
@@ -262,7 +289,46 @@ enum DevShots {
         return true
     }
 }
+
+/// 還沒登入時的畫面：平常是登入頁；量字高的那幾步（flags 寫 metrics=1…3）換成 MetricsView
+struct SignedOutRoot: View {
+    var body: some View {
+        if let page = DevShots.value("metrics") { MetricsView(page: page) } else { LoginView() }
+    }
+}
+
+/// 量字的高度：同一段字用幾種做法各排一次，每一格是黃底的文字框、左邊一條藍色標出框的上下緣。
+/// ios/Checks/shots/compare.py 從截圖量出每個框多高、字畫在框裡的哪裡，用來決定網頁的行高在 App 裡用哪一種做法（WebFont.Mode）。
+/// 每一組由上到下：原本的高度、padded、exact、uniform 的原本高度、uniform
+struct MetricsView: View {
+    let page: Int
+    static let zh = "中文字測試", en = "Email 12/23", mix = "FITI 創新創業"
+    static let zhLong = "說出你的目標，我來拆步驟。我會先整理你的技能，再找適合的比賽、互補的隊友和專長相符的老師，每一步都看得到。"
+    static let enLong = "Tell me your goal and I will break it into steps. I first review your skills, then look for competitions and teammates."
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if page == 1 { group(MetricsView.zh, 15, 1.6); group(MetricsView.en, 15, 1.6); group(MetricsView.mix, 15, 1.6) }
+            else if page == 2 { group(MetricsView.zh, 28, 1.2, 900); group(MetricsView.en, 28, 1.2, 900); group(MetricsView.mix, 13, 1.6, 800) }
+            else { group(MetricsView.zhLong, 15, 1.6); group(MetricsView.enLong, 15, 1.6) }
+        }
+        .padding(.leading, 30).padding(.top, 8)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).background(Color.white)
+    }
+    @ViewBuilder private func group(_ s: String, _ size: CGFloat, _ lh: CGFloat, _ weight: Int = 400) -> some View {
+        box(Text(s).font(.px(size, weight, mode: .padded)))
+        box(Text(s).modifier(CSSText(size: size, weight: weight, lh: lh, color: .black, mode: .padded)))
+        box(Text(s).modifier(CSSText(size: size, weight: weight, lh: lh, color: .black, mode: .exact)))
+        box(Text(s).font(.px(size, weight, mode: .uniform)))
+        box(Text(s).modifier(CSSText(size: size, weight: weight, lh: lh, color: .black, mode: .uniform)))
+    }
+    private func box<V: View>(_ text: V) -> some View {
+        text.foregroundStyle(Color.black).frame(width: 300, alignment: .leading).fixedSize(horizontal: false, vertical: true)
+            .background(Color(red: 1, green: 1, blue: 0))
+            .overlay(alignment: .leading) { Color(red: 0, green: 0, blue: 1).frame(width: 12).offset(x: -18) }
+    }
+}
 #else
+struct SignedOutRoot: View { var body: some View { LoginView() } }
 enum DevShots {
     static let active = false
     static func prepare() {}

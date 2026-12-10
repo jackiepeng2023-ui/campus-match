@@ -1,114 +1,278 @@
 import SwiftUI
+import UIKit
+#if canImport(CoreText)
+import CoreText
+#endif
 
-// Fomo鬆 的樣式：米白底、深色粗框、黃色位移陰影、橘色主要按鈕。配色與網頁 style.css 的變數同名、同值；
-// 操作慣例依 iOS（底部分頁列、返回手勢、可點的東西至少 44 點高）。只有淺色一種外觀，和網頁相同。
+// Fomo鬆 的樣式：逐項照網頁 web/src/style.css 在手機寬度（760px 以下）的數值——顏色、字體、字級、行高、框線、圓角、陰影、留白都相同。
+// 每個元件上面寫著它對應的 CSS 類別（.card、.btn、.fpill…）；網頁改了樣式，照同一個名稱找到這裡一起改。
+// 網頁的 1px 在這裡是 1 點。只有淺色一種外觀，和網頁相同。
 
 enum Fomo {
     static let bg = Color(hex: 0xFFF9EF), paper = Color(hex: 0xFFFEFA), card = Color.white
-    static let ink = Color(hex: 0x26211E), muted = Color(hex: 0x6F5F52), faint = Color(hex: 0xA89A8D)
+    static let ink = Color(hex: 0x26211E), muted = Color(hex: 0x6F5F52), faint = Color(hex: 0xA89A8D), hint = Color(hex: 0x7A6A5D)
     static let line = Color(hex: 0xE9D9C7), lineStrong = Color(hex: 0xD9C8B6)
     static let orange = Color(hex: 0xFF642D), orangeDark = Color(hex: 0xB8400F), yellow = Color(hex: 0xFFD447)
     static let cream = Color(hex: 0xFFF1DC), peach = Color(hex: 0xFFE3CF)
     static let greenBg = Color(hex: 0xE1F3DC), green = Color(hex: 0x256B2C), blueBg = Color(hex: 0xDCEBFF), blue = Color(hex: 0x1F4F94)
     static let redBg = Color(hex: 0xFFE3DF), red = Color(hex: 0xB3261E), purpleBg = Color(hex: 0xECE6FF), purple = Color(hex: 0x4B3A9B)
     static let greyBg = Color(hex: 0xF3EEE8), greyText = Color(hex: 0x6B5A4E)
+    /// 頁面左右的留白（.page 的 padding）
+    static let gutter: CGFloat = 14
 }
 extension Color {
-    init(hex: UInt32) { self.init(red: Double((hex >> 16) & 0xFF) / 255, green: Double((hex >> 8) & 0xFF) / 255, blue: Double(hex & 0xFF) / 255) }
+    init(hex: UInt32, alpha: Double = 1) { self.init(red: Double((hex >> 16) & 0xFF) / 255, green: Double((hex >> 8) & 0xFF) / 255, blue: Double(hex & 0xFF) / 255, opacity: alpha) }
 }
 
-/// 介面文字一律經過 L()（見 Models.swift）；T("找比賽") 是 Text(L("找比賽")) 的簡寫
+/// 介面文字一律經過 L()（見 I18n.swift）；T("找比賽") 是 Text(L("找比賽")) 的簡寫
 func T(_ zh: String) -> Text { Text(L(zh)) }
 
-// MARK: - 卡片
+// MARK: - 字體
 
-/// 卡片：白底、深色 2 點框、圓角 20、黃色位移陰影；soft 是淡框、沒有陰影的那一種
-struct CardModifier: ViewModifier {
-    var soft = false
-    var padding: CGFloat = 18
+/// 網頁的字體是 Arial, "Noto Sans TC", "PingFang TC"…：在 Apple 的裝置上，英數是 Arial、中文是蘋方繁體。
+/// 粗細：Arial 只有一般與粗體、蘋方最粗是 Semibold，所以 CSS 的 700／800／900 看起來是同一個粗細。
+enum WebFont {
+    /// 網頁的行高（line-height）在 App 裡怎麼做出來。CSS 的每一行固定是「字級 × 倍數」那麼高，SwiftUI 的一行有多高卻看那一行用到哪些字體
+    /// （有中文的照蘋方，是字級的 1.4 倍；全是英數的照 Arial，1.15 倍），所以有三種做法，用畫面快照量過之後挑一種當預設（見 ios/Checks/README.md）：
+    ///   padded   上下各補一半、行與行之間補足；補多少照這個語言最常見的那一種行高算
+    ///   uniform  主字體換成「拿掉英數的蘋方」，英數照樣落到 Arial，但每一行都照蘋方的高度算，補的量就固定了
+    ///   exact    iOS 26 起系統有固定行高（lineHeight）可以用，直接指定
+    enum Mode: String { case padded, uniform, exact }
+    static var mode: Mode = .padded
+    private static var cache: [String: UIFont] = [:]
+    static func ui(_ size: CGFloat, bold: Bool, mode: Mode = WebFont.mode) -> UIFont {
+        let key = "\(size)|\(bold)|\(mode == .uniform)"
+        if let f = cache[key] { return f }
+        let latin = UIFontDescriptor(fontAttributes: [.name: bold ? "Arial-BoldMT" : "ArialMT"])
+        let han = UIFontDescriptor(fontAttributes: [.name: bold ? "PingFangTC-Semibold" : "PingFangTC-Regular"])
+        let f: UIFont
+        if mode == .uniform {
+            let noLatin = CharacterSet(charactersIn: Unicode.Scalar(0)...Unicode.Scalar(0x24F)!).inverted
+            f = UIFont(descriptor: han.addingAttributes([.characterSet: noLatin, .cascadeList: [latin, han]]), size: size)
+        } else {
+            f = UIFont(descriptor: latin.addingAttributes([.cascadeList: [han]]), size: size)
+        }
+        cache[key] = f
+        return f
+    }
+    /// 一行字原本的高度是字級的幾倍：有中文的那一行照蘋方（1.4），全是英數的照 Arial（1.15）。中文介面幾乎每一行都有中文，英文介面幾乎都是英數
+    static func natural(_ mode: Mode = WebFont.mode) -> CGFloat { mode == .uniform ? 1.4 : I18n.isEn ? 1.15 : 1.4 }
+}
+extension Font {
+    /// 網頁的字級（px）與粗細（CSS 的 400、700、800、900）；跟著系統的字級設定放大縮小
+    static func px(_ size: CGFloat, _ weight: Int = 400, mode: WebFont.Mode = WebFont.mode) -> Font {
+        Font(UIFontMetrics.default.scaledFont(for: WebFont.ui(size, bold: weight >= 600, mode: mode)) as CTFont)
+    }
+}
+/// 網頁的一段文字（css() 的內容）：字級、粗細、行高、顏色、字距
+struct CSSText: ViewModifier {
+    let size: CGFloat
+    var weight = 400
+    var lh: CGFloat = 1.6
+    var color: Color = Fomo.ink
+    var tracking: CGFloat = 0
+    var mode: WebFont.Mode = WebFont.mode
     func body(content: Content) -> some View {
-        content
-            .padding(padding)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background {
-                if soft { RoundedRectangle(cornerRadius: 16).fill(Fomo.card) }
-                else {
-                    RoundedRectangle(cornerRadius: 20).fill(Fomo.yellow).offset(x: 5, y: 6)
-                    RoundedRectangle(cornerRadius: 20).fill(Fomo.card)
-                }
-            }
-            .overlay { RoundedRectangle(cornerRadius: soft ? 16 : 20).stroke(soft ? Fomo.line : Fomo.ink, lineWidth: soft ? 1.5 : 2) }
-            .padding(.trailing, soft ? 0 : 5)
-            .padding(.bottom, soft ? 0 : 6)
+        let base = content.font(.px(size, weight, mode: mode)).tracking(tracking).foregroundStyle(color)
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *), mode == .exact {
+            base.lineHeight(.exact(points: UIFontMetrics.default.scaledValue(for: lh * size))).fixedSize(horizontal: false, vertical: true)
+        } else { padded(base) }
+        #else
+        padded(base)
+        #endif
+    }
+    /// 行高用上下各補一半的方式做出來，區塊之間的距離才會和網頁一樣
+    private func padded<V: View>(_ base: V) -> some View {
+        let extra = (lh - WebFont.natural(mode)) * size
+        return base.lineSpacing(max(0, extra)).padding(.vertical, extra / 2)
+            .frame(minHeight: lh * size)                         // 只有一行、而且全是英數（「Email」「12/23」）的時候，補到和網頁同一個行高
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 extension View {
-    func card(padding: CGFloat = 18) -> some View { modifier(CardModifier(soft: false, padding: padding)) }
-    func softCard(padding: CGFloat = 16) -> some View { modifier(CardModifier(soft: true, padding: padding)) }
-    /// 整頁的底色與左右留白
-    func pageBackground() -> some View { background(Fomo.bg) }
+    /// 網頁的一段文字：字級、粗細、行高倍數（預設 1.6，和 body 相同）、顏色、字距
+    func css(_ size: CGFloat = 15, _ weight: Int = 400, lh: CGFloat = 1.6, color: Color = Fomo.ink, tracking: CGFloat = 0) -> some View {
+        modifier(CSSText(size: size, weight: weight, lh: lh, color: color, tracking: tracking))
+    }
+    /// white-space: nowrap
+    func nowrap() -> some View { lineLimit(1).fixedSize(horizontal: true, vertical: false) }
+    /// margin-bottom、margin-top
+    func mb(_ n: CGFloat) -> some View { padding(.bottom, n) }
+    func mt(_ n: CGFloat) -> some View { padding(.top, n) }
+    /// 區塊元素：佔滿整個寬度、內容靠左
+    func block(_ alignment: Alignment = .leading) -> some View { frame(maxWidth: .infinity, alignment: alignment) }
+    /// width: auto; max-width: 100%：寬度照內容（至少 min），比一整列還寬就佔滿一列。給下拉選單用
+    func fitWidth(min: CGFloat = 0) -> some View {
+        ViewThatFits(in: .horizontal) { self.fixedSize(horizontal: true, vertical: false).frame(minWidth: min, alignment: .leading); self }
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+    /// 在會換行的橫排（FlowLayout）裡自己佔一整列（flex-basis: 100%）
+    func fullRow() -> some View { frame(idealWidth: 100_000, maxWidth: .infinity, alignment: .leading) }
+}
+/// h1（手機 28px）、h2、h3、h4；下面的留白由呼叫的地方用 mb() 給（h1 6、h2 12、h3 8、h4 6）
+func H1(_ text: String) -> some View { Text(text).css(28, 900, lh: 1.2, tracking: -1.2) }
+func H2(_ text: String) -> some View { Text(text).css(22, 900, tracking: -0.3) }
+func H3(_ text: String) -> some View { Text(text).css(17, 800) }
+func H4(_ text: String) -> some View { Text(text).css(15, 800) }
+/// .sub（次要文字 14px）、.sub.small（13px）、.hint（12px）、.lead
+func Sub(_ text: String) -> some View { Text(text).css(14, color: Fomo.muted) }
+func SubSmall(_ text: String) -> some View { Text(text).css(13, color: Fomo.muted) }
+func Hint(_ text: String) -> some View { Text(text).css(12, color: Fomo.muted) }
+func Lead(_ text: String) -> some View { Text(text).css(15, lh: 1.75, color: Fomo.muted) }
+
+// MARK: - 框（.card、.panel、.hub-main、.acard…）
+
+/// 一個有底色、框線、圓角的區塊；CSS 的框線算在寬度裡面，所以內容離外緣是「框線＋padding」。陰影和網頁一樣不佔位置
+struct BoxModifier: ViewModifier {
+    var fill: Color = Fomo.card
+    var border: Color = Fomo.ink
+    var width: CGFloat = 2
+    var radius: CGFloat = 20
+    var padding: EdgeInsets = EdgeInsets(top: 18, leading: 18, bottom: 18, trailing: 18)
+    var shadow: CGSize? = nil
+    var shadowColor: Color = Fomo.yellow
+    var full = true
+    func body(content: Content) -> some View {
+        content
+            .padding(EdgeInsets(top: padding.top + width, leading: padding.leading + width, bottom: padding.bottom + width, trailing: padding.trailing + width))
+            .frame(maxWidth: full ? .infinity : nil, alignment: .leading)
+            .background {
+                if let s = shadow { RoundedRectangle(cornerRadius: radius).fill(shadowColor).offset(x: s.width, y: s.height) }
+                RoundedRectangle(cornerRadius: radius).fill(fill)
+            }
+            .overlay { if width > 0 { RoundedRectangle(cornerRadius: radius).strokeBorder(border, lineWidth: width) } }
+    }
+}
+extension EdgeInsets {
+    init(_ all: CGFloat) { self.init(top: all, leading: all, bottom: all, trailing: all) }
+    init(v: CGFloat, h: CGFloat) { self.init(top: v, leading: h, bottom: v, trailing: h) }
+}
+extension View {
+    func box(fill: Color = Fomo.card, border: Color = Fomo.ink, width: CGFloat = 2, radius: CGFloat = 20, padding: EdgeInsets = EdgeInsets(18), shadow: CGSize? = nil, shadowColor: Color = Fomo.yellow, full: Bool = true) -> some View {
+        modifier(BoxModifier(fill: fill, border: border, width: width, radius: radius, padding: padding, shadow: shadow, shadowColor: shadowColor, full: full))
+    }
+    /// .card：白底、深色 2px 框、圓角 20、黃色位移陰影（5, 6），padding 18
+    func card(padding: CGFloat = 18) -> some View { box(padding: EdgeInsets(padding), shadow: CGSize(width: 5, height: 6)) }
+    /// .card.soft：淡框 1.5px、圓角 16、沒有陰影
+    func softCard(padding: CGFloat = 18) -> some View { box(border: Fomo.line, width: 1.5, radius: 16, padding: EdgeInsets(padding)) }
+    /// .panel（編輯履歷、互評的區塊）：和 .card 相同
+    func panel() -> some View { card(padding: 18) }
+    /// .hub-main（通知中心、個人管理中心的內容）：深色框、圓角 18、沒有陰影
+    func hubMain() -> some View { box(radius: 18, padding: EdgeInsets(18)) }
+    /// .listpanel（表列式的外框）
+    func listPanel() -> some View { box(radius: 16, padding: EdgeInsets(v: 2, h: 14), shadow: CGSize(width: 3, height: 4)) }
+    /// .acard（AI 助理的卡片）
+    func acard() -> some View { box(border: Fomo.line, width: 1.5, radius: 14, padding: EdgeInsets(14)) }
+    /// .listrow
+    func listRow() -> some View { box(border: Fomo.line, width: 1.5, radius: 16, padding: EdgeInsets(v: 16, h: 18)) }
+    /// 一條分隔線（border-top／border-bottom）
+    func ruleTop(_ color: Color = Fomo.line, _ width: CGFloat = 1) -> some View { overlay(alignment: .top) { Rectangle().fill(color).frame(height: width) } }
+    func ruleBottom(_ color: Color = Fomo.line, _ width: CGFloat = 1) -> some View { overlay(alignment: .bottom) { Rectangle().fill(color).frame(height: width) } }
 }
 
-// MARK: - 按鈕
+// MARK: - 按鈕（.btn）
 
-/// 按鈕：圓角 13、深色 2 點框、黃色位移陰影；按下去會往陰影的方向移
+/// .btn：橘底、深色 2px 框、圓角 13、黃色位移陰影；按下去往陰影的方向移。
+/// white（.btn.white／.secondary）、ghost（沒有框、加底線）、danger（白底紅字紅框）；sm、tiny 是小一號與最小的；block 佔滿整列
 struct FomoButtonStyle: ButtonStyle {
     enum Kind { case primary, white, danger, ghost }
+    enum Size { case regular, sm, tiny }
     var kind: Kind = .primary
-    var small = false
+    var size: Size = .regular
     var block = false
     @Environment(\.isEnabled) private var enabled
 
     func makeBody(configuration: Configuration) -> some View {
-        let pressed = configuration.isPressed
-        let shadow: CGSize = kind == .ghost ? .zero : small ? CGSize(width: 2, height: 2) : CGSize(width: 3, height: 4)
+        let pressed = configuration.isPressed && enabled
+        let ghost = kind == .ghost, tiny = size == .tiny
+        let border: CGFloat = tiny ? 1.5 : 2
+        let shadow: CGSize = ghost || tiny ? .zero : size == .sm ? CGSize(width: 2, height: 2) : CGSize(width: 3, height: 4)
+        let radius: CGFloat = tiny ? 10 : 13
+        let h: CGFloat = ghost ? 8 : tiny ? 10 : size == .sm ? 13 : 17, v: CGFloat = tiny ? 3 : size == .sm ? 6 : 9
         return configuration.label
-            .font((small ? Font.footnote : Font.subheadline).weight(.heavy))
-            .foregroundStyle(kind == .danger ? Fomo.red : Fomo.ink)
+            .css(size == .regular ? 15 : size == .sm ? 13 : 12, ghost ? 800 : 900, color: kind == .danger ? Fomo.red : Fomo.ink)
+            .underline(ghost)
             .multilineTextAlignment(.center)
-            .padding(.horizontal, kind == .ghost ? 8 : small ? 13 : 17)
-            .padding(.vertical, small ? 6 : 9)
-            .frame(maxWidth: block ? .infinity : nil, minHeight: 44)
+            .padding(.horizontal, h + border).padding(.vertical, v + border)
+            .frame(maxWidth: block ? .infinity : nil, minHeight: tiny ? 32 : 44)
             .background {
-                if kind != .ghost {
-                    RoundedRectangle(cornerRadius: 13).fill(kind == .danger ? Fomo.redBg : Fomo.yellow)
-                        .offset(x: pressed ? 1 : shadow.width, y: pressed ? 1 : shadow.height)
-                    RoundedRectangle(cornerRadius: 13).fill(kind == .primary ? Fomo.orange : Fomo.card)
+                if !ghost {
+                    if shadow != .zero { RoundedRectangle(cornerRadius: radius).fill(kind == .danger ? Fomo.redBg : Fomo.yellow).offset(x: pressed ? 1 : shadow.width, y: pressed ? 1 : shadow.height) }
+                    RoundedRectangle(cornerRadius: radius).fill(kind == .primary ? Fomo.orange : Fomo.card)
                 }
             }
-            .overlay { if kind != .ghost { RoundedRectangle(cornerRadius: 13).stroke(kind == .danger ? Fomo.red : Fomo.ink, lineWidth: 2) } }
-            .offset(x: pressed && kind != .ghost ? 2 : 0, y: pressed && kind != .ghost ? 3 : 0)
+            .overlay { if !ghost { RoundedRectangle(cornerRadius: radius).strokeBorder(kind == .danger ? Fomo.red : Fomo.ink, lineWidth: border) } }
+            .offset(x: pressed && !ghost ? 2 : 0, y: pressed && !ghost ? 3 : 0)
             .opacity(enabled ? 1 : 0.45)
-            .padding(.trailing, shadow.width)
-            .padding(.bottom, shadow.height)
             .contentShape(Rectangle())
     }
 }
 extension ButtonStyle where Self == FomoButtonStyle {
-    /// 橘色主要按鈕
+    /// 橘色主要按鈕（.btn）
     static var fomo: FomoButtonStyle { FomoButtonStyle() }
-    static func fomo(_ kind: FomoButtonStyle.Kind, small: Bool = false, block: Bool = false) -> FomoButtonStyle { FomoButtonStyle(kind: kind, small: small, block: block) }
+    static func fomo(_ kind: FomoButtonStyle.Kind, small: Bool = false, block: Bool = false) -> FomoButtonStyle { FomoButtonStyle(kind: kind, size: small ? .sm : .regular, block: block) }
+    /// .btn.tiny
+    static func fomoTiny(_ kind: FomoButtonStyle.Kind = .white) -> FomoButtonStyle { FomoButtonStyle(kind: kind, size: .tiny) }
+}
+/// .linkbtn：加底線的文字按鈕（13px 以外的字級由外面決定）
+struct LinkButtonStyle: ButtonStyle {
+    var size: CGFloat = 13
+    var weight = 800
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.css(size, weight, color: configuration.isPressed ? Fomo.orangeDark : Fomo.ink).underline().frame(minHeight: 28).contentShape(Rectangle())
+    }
 }
 
-// MARK: - 標籤、篩選鈕、分段
+/// 文字裡夾著的連結（網頁的 <a>、router-link）：粗體、底線、深色。點了走 App 裡的路徑（和網頁同一套寫法，例如 /competitions/5），
+/// 由最外層接住（AppRoot 的 openURL）；在彈窗裡會先把彈窗關掉
+func LinkText(_ text: String, to link: String, size: CGFloat = 15, weight: Int = 800) -> Text {
+    var a = AttributedString(text)
+    a.swiftUI.font = .px(size, weight); a.swiftUI.underlineStyle = .single; a.swiftUI.foregroundColor = Fomo.ink      // 寫明是 SwiftUI 的屬性：同時引入 UIKit 時，underlineStyle 兩邊都有
+    a.link = AppLinks.url(link)
+    return Text(a)
+}
+/// 文字裡夾著、連到外面網站的連結（網頁的 <a target="_blank">）：底線、深色；點了用系統的瀏覽器開
+func WebLinkText(_ text: String, _ url: URL, size: CGFloat = 13, weight: Int = 400) -> Text {
+    var a = AttributedString(text)
+    a.swiftUI.font = .px(size, weight); a.swiftUI.underlineStyle = .single; a.swiftUI.foregroundColor = Fomo.ink
+    a.link = url
+    return Text(a)
+}
+/// App 裡的路徑和網址互換（fomo://app/teams/3）
+enum AppLinks {
+    static func url(_ link: String) -> URL? { URL(string: "fomo://app" + (link.addingPercentEncoding(withAllowedCharacters: .urlFragmentAllowed) ?? link)) }
+    static func link(_ url: URL) -> String? {
+        guard url.scheme == "fomo" else { return nil }
+        return url.path + (url.query.map { "?" + ($0.removingPercentEncoding ?? $0) } ?? "")
+    }
+}
 
-/// 標籤：圓角膠囊，底色分幾種。required 會在後面加一個紅色的「必」
+/// 網頁同一套線條圖示（web/src/components/Ico.vue）：bell、team、out、back、down、search、trophy、chat、me、spark、cap、grid、rows、expand、gear
+struct Ico: View {
+    let name: String
+    var size: CGFloat = 20
+    var body: some View { Image("ico-" + name).renderingMode(.template).resizable().frame(width: size, height: size).accessibilityHidden(true) }
+}
+
+// MARK: - 標籤、篩選鈕、分頁
+
+/// .tag／.pill：圓角膠囊 12px 粗體，底色分幾種；line 是白底淡框
 struct Tag: View {
     enum Tone { case cream, yellow, green, blue, red, purple, grey, peach, line }
     let text: String
     var tone: Tone = .cream
+    /// 後面那個紅色的小字（「必」「核心」）
     var mark: String? = nil
     var body: some View {
         HStack(spacing: 4) {
             Text(text)
-            if let m = mark { Text(m).font(.caption2.weight(.heavy)).foregroundStyle(Fomo.red) }
+            if let m = mark { Text(m).font(.px(11, 800)).foregroundStyle(Fomo.red) }
         }
-        .font(.caption.weight(.heavy))
-        .foregroundStyle(tone == .grey ? Fomo.greyText : Fomo.ink)
+        .css(12, 800, color: tone == .grey ? Fomo.greyText : Fomo.ink)
         .padding(.horizontal, 11).padding(.vertical, 4)
-        .background(fill)
-        .clipShape(Capsule())
-        .overlay { if tone == .line { Capsule().stroke(Fomo.line, lineWidth: 1.5) } }
+        .background(fill).clipShape(Capsule())
+        .overlay { if tone == .line { Capsule().strokeBorder(Fomo.line, lineWidth: 1.5) } }
     }
     private var fill: Color {
         switch tone {
@@ -124,7 +288,7 @@ struct Tag: View {
         }
     }
 }
-/// 隊伍狀態的標籤底色
+/// 隊伍狀態的標籤底色（store.js 的 statusTag）
 func statusTone(_ status: String) -> Tag.Tone {
     switch status {
     case "OPEN": return .peach
@@ -132,303 +296,926 @@ func statusTone(_ status: String) -> Tag.Tone {
     default: return .grey
     }
 }
+/// 可信狀態的標籤底色（trustColor）：已驗證綠、修課成績藍、自述橘
+func trustTone(_ trust: String?) -> Tag.Tone {
+    switch trust {
+    case "VERIFIED", "已驗證": return .green
+    case "COURSE", "修課成績": return .blue
+    case "SELF", "自述": return .yellow
+    default: return .cream
+    }
+}
+/// .chip：13px、底色淺橘的小標籤（AI 助理卡片上的技能）
+struct Chip<Content: View>: View {
+    var fill: Color = Fomo.cream
+    @ViewBuilder let content: () -> Content
+    var body: some View {
+        HStack(spacing: 6) { content() }.css(13, 700).padding(.horizontal, 11).padding(.vertical, 4).background(fill).clipShape(Capsule())
+    }
+}
 
-/// 篩選鈕：選到的是黃底深色框
+/// .fpill：篩選鈕，選到的是黃底深色框。small 是登入頁示範帳號那一排（13px）、tiny 是訊息頁的分類（12px）
 struct FilterPill: View {
     let text: String
     let on: Bool
     var badge: Int = 0
+    var fontSize: CGFloat = 15
+    var padding = EdgeInsets(v: 9, h: 16)
     let action: () -> Void
     var body: some View {
         Button(action: action) {
             HStack(spacing: 6) {
-                Text(text).font(.subheadline.weight(.heavy)).foregroundStyle(Fomo.ink)
-                if badge > 0 { CountBadge(count: badge) }
+                Text(text).css(fontSize, 800)
+                if badge > 0 { CountBadge(count: badge, ring: .white) }
             }
-            .padding(.horizontal, 16).frame(minHeight: 44)
-            .background(on ? Fomo.yellow : Fomo.card)
-            .clipShape(Capsule())
-            .overlay { Capsule().stroke(on ? Fomo.ink : Fomo.line, lineWidth: 1.5) }
+            .padding(EdgeInsets(top: padding.top + 1.5, leading: padding.leading + 1.5, bottom: padding.bottom + 1.5, trailing: padding.trailing + 1.5))
+            .frame(minHeight: 44)
+            .background(on ? Fomo.yellow : Fomo.card).clipShape(Capsule())
+            .overlay { Capsule().strokeBorder(on ? Fomo.ink : Fomo.line, lineWidth: 1.5) }
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 
-/// 分段切換（找隊伍／找同學、履歷總覽／編輯履歷／成長方向）
-struct SegmentBar<Value: Hashable>: View {
+/// .subtabs：頁面裡的子分頁（找隊伍／找同學、履歷總覽／編輯履歷／成長方向）。選到的是橘底，右下有一塊深色的位移陰影
+struct SubTabs<Value: Hashable>: View {
     let options: [(value: Value, label: String)]
     @Binding var selection: Value
     var body: some View {
-        HStack(spacing: 0) {
+        HStack(spacing: 8) {
             ForEach(options, id: \.value) { o in
                 Button(action: { selection = o.value }) {
-                    Text(o.label).font(.subheadline.weight(.heavy)).foregroundStyle(Fomo.ink)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .background { if selection == o.value { RoundedRectangle(cornerRadius: 12).fill(Fomo.orange) } }
-                        .overlay { if selection == o.value { RoundedRectangle(cornerRadius: 12).stroke(Fomo.ink, lineWidth: 2) } }
+                    Text(o.label).css(15, 800).multilineTextAlignment(.center)
+                        .padding(.horizontal, 8).padding(.vertical, 10).frame(maxWidth: .infinity, minHeight: 44)
+                        .background {
+                            if selection == o.value {
+                                RoundedRectangle(cornerRadius: 12).fill(Fomo.ink).offset(x: 3, y: 3)
+                                RoundedRectangle(cornerRadius: 12).fill(Fomo.orange)
+                            }
+                        }
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(selection == o.value ? .isSelected : [])
             }
         }
-        .padding(4)
-        .background(Fomo.cream)
-        .clipShape(RoundedRectangle(cornerRadius: 16))
-        .overlay { RoundedRectangle(cornerRadius: 16).stroke(Fomo.line, lineWidth: 1.5) }
+        .padding(5 + 1)
+        .background(Fomo.cream).clipShape(RoundedRectangle(cornerRadius: 16))
+        .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(Fomo.line, lineWidth: 1) }
+    }
+}
+/// .segment：小的分段切換（登入／註冊、語言、證照／作品集）。膠囊形，選到的是黃底加一圈深色線
+struct Segment<Value: Hashable>: View {
+    let options: [(value: Value, label: String)]
+    @Binding var selection: Value
+    var minWidth: CGFloat? = nil
+    /// 放不下的時候換行（.segment 的 flex-wrap）
+    var wraps = false
+    var body: some View {
+        let layout = wraps ? AnyLayout(FlowLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
+        layout {
+            ForEach(options, id: \.value) { o in
+                Button(action: { selection = o.value }) {
+                    Text(o.label).css(13, 800, color: selection == o.value ? Fomo.ink : Fomo.muted)
+                        .padding(.horizontal, 15).padding(.vertical, 7).frame(minWidth: minWidth, minHeight: 44)
+                        .background { if selection == o.value { Capsule().fill(Fomo.yellow) } }
+                        .overlay { if selection == o.value { Capsule().strokeBorder(Fomo.ink, lineWidth: 1.5) } }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selection == o.value ? .isSelected : [])
+            }
+        }
+        .padding(3 + 1.5)
+        .background(Fomo.cream).clipShape(RoundedRectangle(cornerRadius: 40))
+        .overlay { RoundedRectangle(cornerRadius: 40).strokeBorder(Fomo.line, lineWidth: 1.5) }
+    }
+}
+/// 舊名稱：頁面裡的子分頁
+typealias SegmentBar = SubTabs
+
+/// .vt：框框式／表列式的切換。選擇記在這台裝置（每一頁各記一個）
+struct ViewToggle: View {
+    /// "card" 或 "list"
+    @Binding var mode: String
+    /// 記選擇用的名稱：competitions、teams、people、teachers
+    let page: String
+    var body: some View {
+        HStack(spacing: 6) {
+            button("card", "grid", L("框框式"))
+            button("list", "rows", L("表列式"))
+        }
+        .accessibilityElement(children: .contain).accessibilityLabel(Text(L("顯示方式")))
+    }
+    private func button(_ value: String, _ icon: String, _ label: String) -> some View {
+        Button(action: { if mode != value { mode = value; UserDefaults.standard.set(value, forKey: "fomo.view." + page) } }) {
+            HStack(spacing: 6) { Ico(name: icon, size: 16); Text(label) }
+                .css(13, 800).nowrap()
+                .padding(.horizontal, 13 + 1.5).padding(.vertical, 6 + 1.5).frame(minHeight: 44)
+                .background(mode == value ? Fomo.yellow : Fomo.card).clipShape(Capsule())
+                .overlay { Capsule().strokeBorder(mode == value ? Fomo.ink : Fomo.line, lineWidth: 1.5) }
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(mode == value ? .isSelected : [])
+    }
+    /// 上次的選擇；沒有就用 fallback
+    static func saved(_ page: String, _ fallback: String = "card") -> String {
+        let v = UserDefaults.standard.string(forKey: "fomo.view." + page)
+        return v == "card" || v == "list" ? v! : fallback
+    }
+    /// 每頁筆數：框框式 12、表列式 20
+    static func pageSize(_ mode: String) -> Int { mode == "list" ? 20 : 12 }
+}
+
+/// .badge：未讀數的小圓點（橘底、外面一圈白或米白）
+struct CountBadge: View {
+    let count: Int
+    var ring: Color = Fomo.paper
+    var body: some View {
+        Text(count > 99 ? "99+" : String(count))
+            .font(.px(10, 900)).foregroundStyle(Fomo.ink)
+            .padding(.horizontal, 5).padding(.vertical, 2).frame(minWidth: 18)
+            .background(Fomo.orange).clipShape(Capsule())
+            .padding(2).background(ring).clipShape(Capsule())
     }
 }
 
-/// 未讀數的小圓點
-struct CountBadge: View {
-    let count: Int
+/// .pager：分頁列。第一頁、最後一頁、目前頁的前後各一頁，中間用 … 省略
+struct Pager: View {
+    @Binding var page: Int
+    let total: Int
+    let size: Int
+    private var pages: Int { max(1, Int((Double(total) / Double(max(1, size))).rounded(.up))) }
+    private var shown: [Int] {
+        let keep = Set([1, 2, pages - 1, pages, page - 1, page, page + 1].filter { $0 >= 1 && $0 <= pages })
+        var out: [Int] = [], prev = 0
+        for p in keep.sorted() { if p - prev > 1 { out.append(0) }; out.append(p); prev = p }
+        return out
+    }
     var body: some View {
-        Text(count > 99 ? "99+" : String(count))
-            .font(.caption2.weight(.black)).foregroundStyle(Fomo.ink)
-            .padding(.horizontal, 5).frame(minWidth: 18, minHeight: 18)
-            .background(Fomo.orange).clipShape(Capsule())
+        if pages > 1 {
+            FlowLayout(spacing: 6, alignment: .center) {
+                pg(L("‹ 上一頁"), on: false, disabled: page <= 1) { page -= 1 }
+                ForEach(Array(shown.enumerated()), id: \.offset) { _, p in
+                    if p == 0 { Text("…").css(15, color: Fomo.muted) }
+                    else { pg(String(p), on: p == page, disabled: false) { page = p }.accessibilityLabel(Text(F("第 {0} 頁", p))) }
+                }
+                pg(L("下一頁 ›"), on: false, disabled: page >= pages) { page += 1 }
+            }
+            .block(.center).mt(24)
+        }
+    }
+    private func pg(_ label: String, on: Bool, disabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(label).css(15, 800).nowrap().padding(.horizontal, 14 + 1.5).padding(.vertical, 6 + 1.5).frame(minWidth: 44, minHeight: 44)
+                .background(on ? Fomo.yellow : Fomo.card).clipShape(Capsule())
+                .overlay { Capsule().strokeBorder(on ? Fomo.ink : Fomo.line, lineWidth: 1.5) }
+        }
+        .buttonStyle(.plain).disabled(disabled).opacity(disabled ? 0.45 : 1)
+    }
+}
+
+// MARK: - 類別選單（.hub-side）
+
+/// .hub-side：通知中心、個人管理中心、編輯履歷上面那一塊類別選單——白底深色框，裡面的鈕會換行
+struct HubSide<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+    var body: some View {
+        FlowLayout(spacing: 5) { content() }.box(radius: 18, padding: EdgeInsets(8))
+    }
+}
+/// .hub-side button：粗體，選到的是淺橘底；後面可以帶未讀數，或一行淡色的小字（編輯履歷的「3 項」）
+struct HubButton: View {
+    let text: String
+    var on = false
+    var badge = 0
+    var note: String? = nil
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Text(text).css(15, 900)
+                if let n = note, !n.isEmpty { Text(n).css(13, color: Fomo.muted).nowrap() }
+                if badge > 0 { CountBadge(count: badge, ring: .white) }
+            }
+            .padding(.horizontal, 12).padding(.vertical, 9).frame(minHeight: 44)
+            .background(on ? Fomo.peach : Color.clear).clipShape(RoundedRectangle(cornerRadius: 12))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+// MARK: - 表格（table、.tablewrap）
+
+/// .tablewrap：網頁的 table 放在這裡面——表格至少和外框一樣寬；欄位排不下的時候（minWidth 比外框寬）可以左右捲
+struct TableWrap<Content: View>: View {
+    var minWidth: CGFloat = 0
+    @ViewBuilder let content: () -> Content
+    @State private var width: CGFloat = 0
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            content().frame(width: width > 0 ? max(width, minWidth) : nil, alignment: .leading)
+        }
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background { GeometryReader { g in Color.clear.preference(key: TableWidthKey.self, value: g.size.width) } }
+        .onPreferenceChange(TableWidthKey.self) { width = $0 }
+    }
+}
+/// 表格外框有多寬（泛型的型別裡不能放 static 的變數，所以寫在外面）
+private struct TableWidthKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+/// 表格列和列之間的線（td 的 border-bottom）；表頭下面那一條粗一點
+struct TableRule: View {
+    var strong = false
+    var body: some View { Rectangle().fill(Fomo.line).frame(height: strong ? 1.5 : 1) }
+}
+/// th：表頭的一格（12px 粗體、次要色）。width 是固定寬度；沒給而且 flex 是 true 就佔掉剩下的寬度
+func Th(_ text: String, width: CGFloat? = nil, flex: Bool = false) -> some View {
+    Text(text).css(12, 700, color: Fomo.muted).padding(.horizontal, 8).padding(.vertical, 6)
+        .frame(width: width, alignment: .leading).frame(maxWidth: flex ? .infinity : nil, alignment: .leading)
+}
+extension View {
+    /// td：表格的一格（padding 9 8、靠上靠左）
+    func td(width: CGFloat? = nil, flex: Bool = false) -> some View {
+        padding(.horizontal, 8).padding(.vertical, 9).frame(width: width, alignment: .topLeading).frame(maxWidth: flex ? .infinity : nil, alignment: .topLeading)
     }
 }
 
 // MARK: - 文字與區塊
 
-/// 每一頁最上面的大標題與一句說明；右邊可以放松鼠
+/// .head.art：每一頁最上面的大標題與一句說明，右邊放松鼠（手機是 76 的圓形貼圖）
 struct PageHeader<Accessory: View>: View {
     let title: String
     let lead: String
     @ViewBuilder let accessory: () -> Accessory
     var body: some View {
-        HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(title).font(.largeTitle.weight(.black)).foregroundStyle(Fomo.ink)
-                Text(lead).font(.subheadline).foregroundStyle(Fomo.muted).fixedSize(horizontal: false, vertical: true)
+        HStack(alignment: .center, spacing: 18) {
+            VStack(alignment: .leading, spacing: 0) {
+                H1(title).mb(6)
+                if !lead.isEmpty { Lead(lead) }
             }
-            Spacer(minLength: 0)
+            .block()
             accessory()
         }
+        .mb(22)
     }
 }
 extension PageHeader where Accessory == EmptyView {
     init(title: String, lead: String) { self.init(title: title, lead: lead) { EmptyView() } }
 }
 
-/// 提示條：左邊一條橘線、淺橘底
+/// .hintbar：左邊一條橘線、淺橘底
 struct Hintbar: View {
     let text: String
     var body: some View {
-        Text(text).font(.footnote).foregroundStyle(Fomo.ink).fixedSize(horizontal: false, vertical: true)
-            .padding(.vertical, 12).padding(.horizontal, 14)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        Text(text).css(13, lh: 1.7)
+            .padding(.vertical, 13).padding(.leading, 16 + 4).padding(.trailing, 16)
+            .block()
             .background(Fomo.cream)
             .overlay(alignment: .leading) { Rectangle().fill(Fomo.orange).frame(width: 4) }
             .clipShape(RoundedRectangle(cornerRadius: 9))
     }
 }
 
-/// 沒有資料時的畫面：松鼠、一句粗體、一句說明、可以放按鈕
+/// .empty：沒有資料時的畫面——松鼠、一句粗體、一句說明，下面可以放按鈕
 struct EmptyState<Actions: View>: View {
     let title: String
     var note: String = ""
     var pose: Squirrel.Pose? = .stand
+    var size: CGFloat = 120
     @ViewBuilder let actions: () -> Actions
     var body: some View {
-        VStack(spacing: 8) {
-            if let p = pose { Squirrel(pose: p, size: 120) }
-            Text(title).font(.headline.weight(.heavy)).foregroundStyle(Fomo.ink).multilineTextAlignment(.center)
-            if !note.isEmpty { Text(note).font(.subheadline).foregroundStyle(Fomo.muted).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true) }
+        VStack(spacing: 0) {
+            if let p = pose { Squirrel(pose: p, size: size).mb(14) }
+            Text(title).css(17, 700).multilineTextAlignment(.center).mb(4)
+            if !note.isEmpty { Text(note).css(15, color: Fomo.muted).multilineTextAlignment(.center) }
             actions()
         }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 12)
+        .block(.center)
+        .padding(.vertical, 30).padding(.horizontal, 12)
     }
 }
 extension EmptyState where Actions == EmptyView {
-    init(title: String, note: String = "", pose: Squirrel.Pose? = .stand) { self.init(title: title, note: note, pose: pose) { EmptyView() } }
+    init(title: String, note: String = "", pose: Squirrel.Pose? = .stand, size: CGFloat = 120) { self.init(title: title, note: note, pose: pose, size: size) { EmptyView() } }
 }
 
 /// 載入中
 struct LoadingRow: View {
     var body: some View {
-        HStack(spacing: 8) { ProgressView(); T("載入中…").font(.subheadline).foregroundStyle(Fomo.muted) }
-            .frame(maxWidth: .infinity).padding(.vertical, 30)
+        T("載入中…").css(14, color: Fomo.muted).block(.center).padding(.vertical, 30)
     }
 }
 
-/// 小方塊的數字（報名截止、每隊人數、指導老師）
+/// .tile：小方塊的數字（報名截止、每隊人數、指導老師）
 struct Tile: View {
     let key: String
     let value: String
     var note: String = ""
     var urgent = false
     var body: some View {
-        VStack(spacing: 2) {
-            Text(key).font(.caption).foregroundStyle(Fomo.muted)
-            Text(value).font(.title3.weight(.black)).foregroundStyle(Fomo.ink).lineLimit(1).minimumScaleFactor(0.6)
-            if !note.isEmpty { Text(note).font(.caption).foregroundStyle(urgent ? Fomo.orangeDark : Fomo.ink).fontWeight(urgent ? .heavy : .regular).lineLimit(1).minimumScaleFactor(0.7) }
+        VStack(spacing: 0) {
+            Text(key).css(12, color: Fomo.muted)
+            Text(value).css(17, 900, lh: 1.3, tracking: -0.5).lineLimit(1).minimumScaleFactor(0.6)
+            if !note.isEmpty { Text(note).css(12, urgent ? 800 : 400, color: urgent ? Fomo.orangeDark : Fomo.ink).lineLimit(1).minimumScaleFactor(0.7) }
         }
-        .frame(maxWidth: .infinity).padding(.vertical, 12).padding(.horizontal, 8)
+        .multilineTextAlignment(.center)
+        .block(.center).padding(.vertical, 12).padding(.horizontal, 10)
         .background(Fomo.cream).clipShape(RoundedRectangle(cornerRadius: 14))
     }
 }
 
-/// 履歷與設定頁的小節標題：橘色字、下面一條線
+/// .cv-section h2：履歷的小節標題（13px、字距 2、底下一條淺橘線）
 struct SectionTitle: View {
     let text: String
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(text).font(.subheadline.weight(.black)).foregroundStyle(Fomo.orangeDark)
-            Rectangle().fill(Fomo.orange.opacity(0.55)).frame(height: 1.5)
+        Text(text).css(13, 900, color: Color(hex: 0x8F4317), tracking: 2).block()
+            .padding(.bottom, 11).ruleBottom(Color(hex: 0xEFC89E), 2).mb(15)
+    }
+}
+
+// MARK: - 表單
+
+/// input、textarea：白底、淡框 1.5px、圓角 12、padding 10 13。一般的欄位 15px、高 47；
+/// search 是篩選列裡的搜尋框——網頁把它包在 label 裡，字跟著 label 變成 13px 粗體，高 44
+struct FieldBox: ViewModifier {
+    var search = false
+    @FocusState private var focused: Bool
+    func body(content: Content) -> some View {
+        content.font(.px(search ? 13 : 15, search ? 800 : 400)).foregroundStyle(Fomo.ink).tint(Fomo.orange)
+            .focused($focused)
+            .padding(.horizontal, 13 + 1.5).padding(.vertical, search ? 0 : 10 + 1.5).frame(minHeight: search ? 44 : 47)
+            .background(Fomo.card).clipShape(RoundedRectangle(cornerRadius: 12))
+            .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(focused ? Fomo.ink : Fomo.lineStrong, lineWidth: 1.5) }
+            .background { if focused { RoundedRectangle(cornerRadius: 15).fill(Fomo.yellow).padding(-3) } }          // 聚焦時外面一圈 3px 的黃色
+    }
+}
+extension View {
+    func fieldBox() -> some View { modifier(FieldBox()) }
+    /// 篩選列裡的搜尋框
+    func searchBox() -> some View { modifier(FieldBox(search: true)) }
+}
+
+/// 輸入框裡的提示字（::placeholder）；search 是篩選列的搜尋框
+func Placeholder(_ text: String, search: Bool = false) -> Text { Text(text).font(.px(search ? 13 : 15, search ? 800 : 400)).foregroundColor(Fomo.hint) }
+
+/// .filterbar：搜尋框加右邊的東西（按鈕或下拉）。放得下就同一列（搜尋框至少 260 寬），放不下右邊的換到下一列
+struct FilterBar<Field: View, Trailing: View>: View {
+    @ViewBuilder let field: () -> Field
+    @ViewBuilder let trailing: () -> Trailing
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) { field().frame(minWidth: 260, idealWidth: 260, maxWidth: .infinity); trailing().fixedSize() }
+            VStack(alignment: .leading, spacing: 12) { field(); trailing().fixedSize() }
         }
     }
 }
 
-/// 輸入框：白底、淡框、圓角 12
-struct FieldBox: ViewModifier {
-    func body(content: Content) -> some View {
-        content.font(.body).foregroundStyle(Fomo.ink)
-            .padding(.horizontal, 12).frame(minHeight: 44)
-            .background(Fomo.card).clipShape(RoundedRectangle(cornerRadius: 12))
-            .overlay { RoundedRectangle(cornerRadius: 12).stroke(Fomo.lineStrong, lineWidth: 1.5) }
-    }
-}
-extension View { func fieldBox() -> some View { modifier(FieldBox()) } }
-
-/// 有標題的一欄輸入
+/// .field：一欄輸入——上面是標題（label 13px 粗體），下面可以有一行說明（.hint）
 struct LabeledField<Content: View>: View {
     let label: String
     var hint: String = ""
     @ViewBuilder let content: () -> Content
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text(label).font(.footnote.weight(.heavy)).foregroundStyle(Fomo.ink)
+        VStack(alignment: .leading, spacing: 0) {
+            Text(label).css(13, 800).mb(5)
             content()
-            if !hint.isEmpty { Text(hint).font(.caption).foregroundStyle(Fomo.muted).fixedSize(horizontal: false, vertical: true) }
+            if !hint.isEmpty { Hint(hint).mt(4) }
         }
+        .block()
+    }
+}
+
+/// select：白底淡框、高 44，右邊一個向下的箭頭；點了用系統的選單選。
+/// 寬度和網頁一樣照最長的那個選項算（外面加 fixedSize() 就是 width: auto）；small 是包在 label 裡的（13px 粗體）
+struct SelectBox<Value: Hashable>: View {
+    let options: [(value: Value, label: String)]
+    @Binding var selection: Value
+    /// 分組（optgroup）：每一組的名稱和它的選項；options 裡的排在最前面、不分組
+    var groups: [(name: String, options: [(value: Value, label: String)])] = []
+    var placeholder: String = ""
+    var label: String = ""
+    var small = false
+    var disabled = false
+    /// 不能選的選項（照樣列出來，灰掉）
+    var off: Set<Value> = []
+    private var all: [(value: Value, label: String)] { options + groups.flatMap { $0.options } }
+    private var current: String { all.first { $0.value == selection }?.label ?? placeholder }
+    var body: some View {
+        Menu {
+            Picker(label, selection: $selection) {
+                ForEach(options, id: \.value) { o in Text(o.label).tag(o.value).disabled(off.contains(o.value)) }
+                ForEach(groups, id: \.name) { g in Section(g.name) { ForEach(g.options, id: \.value) { o in Text(o.label).tag(o.value).disabled(off.contains(o.value)) } } }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                ZStack(alignment: .leading) {
+                    ForEach(Array(all.enumerated()), id: \.offset) { _, o in Text(o.label).lineLimit(1).hidden() }      // 只用來撐出寬度
+                    Text(current).foregroundStyle(Fomo.ink).lineLimit(1)
+                }
+                .font(.px(small ? 13 : 15, small ? 800 : 400))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Ico(name: "down", size: 14).foregroundStyle(Fomo.ink)
+            }
+            .padding(.horizontal, 13 + 1.5).frame(height: 44)
+            .background(Fomo.card).clipShape(RoundedRectangle(cornerRadius: 12))
+            .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Fomo.lineStrong, lineWidth: 1.5) }
+            .contentShape(Rectangle())
+        }
+        .disabled(disabled).opacity(disabled ? 0.55 : 1)
+        .accessibilityLabel(Text(label.isEmpty ? current : label + P("：") + current))
+    }
+}
+
+/// textarea：至少 84 高（rows 給了就照行數算），字打多了往下長。limit 是最多幾個字
+struct TextArea: View {
+    @Binding var text: String
+    var placeholder: String = ""
+    var limit: Int? = nil
+    var rows = 2
+    /// 等寬字（Prompt 的內容）
+    var mono = false
+    var size: CGFloat = 15
+    @FocusState private var focused: Bool
+    var body: some View {
+        let extra = (1.6 - WebFont.natural()) * size
+        let side: CGFloat = 13 + 1.5, top: CGFloat = 10 + 1.5 + extra / 2
+        let least: CGFloat = max(84, CGFloat(rows) * size * 1.6 + 23)
+        TextField("", text: $text, prompt: Placeholder(placeholder), axis: .vertical)
+            .lineLimit(rows...14)
+            .font(mono ? .system(size: size, design: .monospaced) : .px(size)).foregroundStyle(Fomo.ink).tint(Fomo.orange)
+            .lineSpacing(max(0, extra))
+            .focused($focused)
+            .padding(.horizontal, side).padding(.vertical, top)
+            .frame(minHeight: least, alignment: .topLeading)
+            .background(Fomo.card).clipShape(RoundedRectangle(cornerRadius: 12))
+            .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(focused ? Fomo.ink : Fomo.lineStrong, lineWidth: 1.5) }
+            .background { if focused { RoundedRectangle(cornerRadius: 15).fill(Fomo.yellow).padding(-3) } }
+            .contentShape(Rectangle()).onTapGesture { focused = true }
+            .onChange(of: text) { _, new in if let n = limit, new.count > n { text = String(new.prefix(n)) } }
+    }
+}
+
+/// input[type=date]：看起來和輸入框一樣，右邊一個月曆；點了用系統的日期選擇器選。date 是 nil 就顯示提示字（可以不填的日期右邊有一個 × 清掉）
+struct DateField: View {
+    @Binding var date: Date?
+    var label: String = ""
+    var optional = true
+    private static let show: DateFormatter = { let f = DateFormatter(); f.calendar = Calendar(identifier: .gregorian); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy/MM/dd"; return f }()
+    var body: some View {
+        HStack(spacing: 8) {
+            Group {
+                if let d = date { Text(DateField.show.string(from: d)).foregroundStyle(Fomo.ink) } else { Text(L("年/月/日")).foregroundStyle(Fomo.hint) }
+            }
+            .font(.px(15)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+            Image(systemName: "calendar").font(.system(size: 15)).foregroundStyle(Fomo.ink)
+        }
+        .padding(.horizontal, 13 + 1.5).frame(height: 47)
+        .background(Fomo.card).clipShape(RoundedRectangle(cornerRadius: 12))
+        .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Fomo.lineStrong, lineWidth: 1.5) }
+        .overlay {
+            DatePicker(label, selection: Binding(get: { date ?? Date() }, set: { date = $0 }), displayedComponents: .date).labelsHidden().datePickerStyle(.compact)
+                .scaleEffect(x: 4, y: 1.6).opacity(0.02)          // 整個框都點得到；看得到的是下面那行字
+                .frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
+        }
+        .overlay(alignment: .trailing) {
+            if optional && date != nil {
+                Button(action: { date = nil }) { Text("×").font(.px(18)).foregroundStyle(Fomo.muted).frame(width: 36, height: 44).background(Fomo.card) }
+                    .buttonStyle(.plain).padding(.trailing, 34).accessibilityLabel(Text(L("不填")))
+            }
+        }
+        .accessibilityElement(children: .contain).accessibilityLabel(Text(label))
+    }
+}
+
+/// input[type=number]：只能打數字的輸入框
+struct NumberField: View {
+    @Binding var value: Int
+    var range: ClosedRange<Int> = 0...999
+    var placeholder: String = ""
+    var disabled = false
+    @State private var text = ""
+    var body: some View {
+        TextField("", text: $text, prompt: Placeholder(placeholder))
+            .keyboardType(.numberPad).disabled(disabled).opacity(disabled ? 0.55 : 1)
+            .fieldBox()
+            .onAppear { text = String(value) }
+            .onChange(of: value) { _, v in if Int(text) != v { text = String(v) } }
+            .onChange(of: text) { _, t in
+                let digits = t.filter { $0.isASCII && $0.isNumber }
+                if digits != t { text = digits; return }
+                if let n = Int(digits) { let c = min(max(n, range.lowerBound), range.upperBound); if c != value { value = c } }
+            }
+    }
+}
+/// 可以留空的數字欄位（每隊人數上下限、入學學年度）
+struct OptionalNumberField: View {
+    @Binding var value: Int?
+    var range: ClosedRange<Int> = 0...999
+    var placeholder: String = ""
+    @State private var text = ""
+    var body: some View {
+        TextField("", text: $text, prompt: Placeholder(placeholder))
+            .keyboardType(.numberPad).fieldBox()
+            .onAppear { text = value.map { String($0) } ?? "" }
+            .onChange(of: value) { _, v in if Int(text) != v { text = v.map { String($0) } ?? "" } }
+            .onChange(of: text) { _, t in
+                let digits = t.filter { $0.isASCII && $0.isNumber }
+                if digits != t { text = digits; return }
+                let n = Int(digits).map { min($0, range.upperBound) }
+                if n != value { value = n }
+            }
+    }
+}
+
+/// input[type=checkbox]／radio：18×18，勾起來是橘色（accent-color）
+struct CheckMark: View {
+    let on: Bool
+    var radio = false
+    var accent: Color = Fomo.orange
+    var body: some View {
+        ZStack {
+            if radio {
+                Circle().fill(Fomo.card)
+                Circle().strokeBorder(on ? accent : Color(hex: 0x767676), lineWidth: on ? 2 : 1.5)
+                if on { Circle().fill(accent).frame(width: 9, height: 9) }
+            } else {
+                RoundedRectangle(cornerRadius: 3).fill(on ? accent : Fomo.card)
+                if !on { RoundedRectangle(cornerRadius: 3).strokeBorder(Color(hex: 0x767676), lineWidth: 1.5) }
+                if on { Image(systemName: "checkmark").font(.system(size: 11, weight: .black)).foregroundStyle(.white) }
+            }
+        }
+        .frame(width: 18, height: 18)
+        .accessibilityHidden(true)
+    }
+}
+/// .pick：可以勾選的膠囊（想找的技能）。選到的是黃底深色框；plain 是 AI 成長建議那一排——勾了也不變色、比較矮
+struct PickChip: View {
+    let text: String
+    let on: Bool
+    var check = true
+    var plain = false
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: plain ? 6 : 7) {
+                if check { CheckMark(on: on) }
+                Text(text).css(13, plain ? 600 : 800)
+            }
+            .padding(.horizontal, 14 + 1.5).padding(.vertical, 8 + 1.5).frame(minHeight: plain ? 32 : 44)
+            .background(on && !plain ? Fomo.yellow : Fomo.card).clipShape(Capsule())
+            .overlay { Capsule().strokeBorder(on && !plain ? Fomo.ink : Fomo.line, lineWidth: 1.5) }
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+/// .choices label：一格可以勾的選項（互評的標籤、註冊的「開放被邀請」）。淡框圓角 12，選到的是黃底深色框
+struct ChoiceBox: View {
+    let text: String
+    let on: Bool
+    var radio = false
+    var disabled = false
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            HStack(alignment: .center, spacing: 8) {
+                CheckMark(on: on, radio: radio)
+                Text(text).css(14, 800).multilineTextAlignment(.leading)
+            }
+            .padding(.horizontal, 12 + 1.5).padding(.vertical, 10 + 1.5).frame(maxWidth: .infinity, minHeight: 44, maxHeight: .infinity, alignment: .leading)      // 同一列的格子一樣高
+            .background(on ? Fomo.yellow : Fomo.paper).clipShape(RoundedRectangle(cornerRadius: 12))
+            .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(on ? Fomo.ink : Fomo.line, lineWidth: 1.5) }
+        }
+        .buttonStyle(.plain).disabled(disabled).opacity(disabled ? 0.45 : 1)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+/// .switch：56×30 的開關，深色框；開的時候是橘色
+struct FomoSwitch: View {
+    let on: Bool
+    var disabled = false
+    let label: String
+    let change: (Bool) -> Void
+    var body: some View {
+        Button(action: { change(!on) }) {
+            ZStack(alignment: on ? .trailing : .leading) {
+                Capsule().fill(on ? Fomo.orange : Color(hex: 0xDDDDDD))
+                Capsule().strokeBorder(Fomo.ink, lineWidth: 2)
+                Circle().fill(.white).frame(width: 20, height: 20).padding(.horizontal, 5)
+            }
+            .frame(width: 56, height: 30)
+            .padding(.vertical, 9).padding(.horizontal, 4).contentShape(Rectangle())          // 看起來是 56×30，可以點的範圍放大到 44 以上
+            .animation(.easeInOut(duration: 0.2), value: on)
+        }
+        .buttonStyle(.plain).disabled(disabled).opacity(disabled ? 0.45 : 1)
+        .padding(.vertical, -9).padding(.horizontal, -4)
+        .accessibilityLabel(Text(label)).accessibilityValue(Text(L(on ? "已開啟" : "已關閉"))).accessibilityAddTraits(.isButton)
+    }
+}
+/// .switchrow：一列說明加右邊的開關（淡框、圓角 15、底色是 paper）
+struct SwitchRow: View {
+    let title: String
+    let note: String
+    let on: Bool
+    var disabled = false
+    let change: (Bool) -> Void
+    var body: some View {
+        HStack(alignment: .center, spacing: 16) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(title).css(15, 700)
+                if !note.isEmpty { SubSmall(note) }
+            }
+            .block()
+            FomoSwitch(on: on, disabled: disabled, label: title, change: change)
+        }
+        .box(fill: Fomo.paper, border: Fomo.line, width: 1.5, radius: 15, padding: EdgeInsets(15))
     }
 }
 
 // MARK: - 頭像與松鼠
 
 /// 品牌松鼠圖（圖檔由同學提供）。都是裝飾用，不帶替代文字。
-/// stand：去背站姿。head、wink：去背半身，放進圓框。phone、cheer：方形貼圖，用圓框顯示。size 是高度，圓形的就是直徑。
+/// stand：去背站姿（.mascot）。head、wink：去背半身，放進圓框（.sq-frame）。phone、cheer：圓形貼圖，有黃色位移陰影（.sticker）。size 是高度，圓形的就是直徑。
 struct Squirrel: View {
     enum Pose: String { case stand, head, wink, phone, cheer }
     var pose: Pose = .stand
     var size: CGFloat = 110
+    /// 圓框要不要畫框線（頁首的 AI 助理按鈕外面已經有一圈，裡面就不畫）
+    var framed = true
     var body: some View {
         Group {
             switch pose {
             case .stand:
-                Image("squirrel-stand").resizable().scaledToFit().frame(height: size)
+                Image("squirrel-stand").resizable().scaledToFit().frame(width: size * 345 / 464, height: size)
             case .head, .wink:
                 Image(pose == .head ? "squirrel-head" : "squirrel-wink").resizable().scaledToFill()
-                    .frame(width: size, height: size).background(Fomo.card).clipShape(Circle())
-                    .overlay { Circle().stroke(Fomo.ink, lineWidth: 2) }
+                    .frame(width: size, height: size, alignment: .bottom).background(Fomo.card).clipShape(Circle())
+                    .overlay { if framed { Circle().strokeBorder(Fomo.ink, lineWidth: 2) } }
             case .phone, .cheer:
                 Image(pose == .phone ? "sticker-phone" : "sticker-cheer").resizable().scaledToFill()
-                    .frame(width: size, height: size).clipShape(Circle())
-                    .overlay { Circle().stroke(Fomo.ink, lineWidth: 2) }
+                    .frame(width: size, height: size).background(Fomo.cream).clipShape(Circle())
+                    .overlay { Circle().strokeBorder(Fomo.ink, lineWidth: 2) }
+                    .background { Circle().fill(Fomo.yellow).offset(x: 3, y: 4) }
             }
         }
         .accessibilityHidden(true)
     }
 }
 
-/// 頭像：選了松鼠就顯示那一張，沒選用姓名的第一個字。不開放上傳照片。
+/// .ava（Avatar.vue）：圓角方塊的頭像，深色 2px 框。選了松鼠就顯示那一張，沒選用姓名的第一個字。不開放上傳照片。
 struct AvatarView: View {
     let name: String?
     var avatar: String? = nil
-    var size: CGFloat = 44
-    /// ring：圓形、淡框（對話列表）；否則是圓角方塊、深色框（履歷）
-    var ring = false
-    private static let images = ["head": "squirrel-head", "wink": "squirrel-wink", "phone": "sticker-phone", "cheer": "sticker-cheer"]
+    var size: CGFloat = 52
+    static let images = ["head": "squirrel-head", "wink": "squirrel-wink", "phone": "sticker-phone", "cheer": "sticker-cheer"]
     var body: some View {
-        Group {
+        let radius = (size * 0.32).rounded()
+        return Group {
             if let a = avatar, let image = AvatarView.images[a] {
-                Image(image).resizable().scaledToFill().frame(width: size, height: size)
+                Image(image).resizable().scaledToFill().frame(width: size, height: size, alignment: .top)
             } else {
-                Text(Fmt.initial(name)).font(.system(size: size * 0.4, weight: .black)).foregroundStyle(Fomo.ink).frame(width: size, height: size)
+                Text(Fmt.initial(name)).font(.px((size * 0.4).rounded(), 900)).foregroundStyle(Fomo.ink).frame(width: size, height: size)
             }
         }
-        .background(ring ? Fomo.peach : Fomo.cream)
-        .clipShape(RoundedRectangle(cornerRadius: ring ? size / 2 : size * 0.32))
-        .overlay { RoundedRectangle(cornerRadius: ring ? size / 2 : size * 0.32).stroke(Fomo.ink, lineWidth: ring ? 1.5 : 2) }
+        .background(Fomo.cream).clipShape(RoundedRectangle(cornerRadius: radius))
+        .overlay { RoundedRectangle(cornerRadius: radius).strokeBorder(Fomo.ink, lineWidth: 2) }
         .accessibilityHidden(true)
     }
 }
-
-/// 隊伍群組的頭像：黃底、兩個人的圖示
-struct TeamAvatar: View {
-    var size: CGFloat = 44
+/// .avatar：圓形的小頭像（訊息頁）。一般 40、sm 30；team 是黃底深色框的隊伍圖示，ring 是加一圈深色框
+struct AvatarDot: View {
+    var name: String? = nil
+    var small = false
+    var team = false
+    var ring = false
     var body: some View {
-        Image(systemName: "person.2").font(.system(size: size * 0.42, weight: .bold)).foregroundStyle(Fomo.ink)
-            .frame(width: size, height: size).background(Fomo.yellow).clipShape(Circle())
-            .overlay { Circle().stroke(Fomo.ink, lineWidth: 1.5) }
-            .accessibilityHidden(true)
+        let d: CGFloat = small ? 30 : 40
+        return Group {
+            if team { Ico(name: "team", size: small ? 15 : 18).foregroundStyle(Fomo.ink) }
+            else { Text(Fmt.initial(name)).font(.px(small ? 12 : 15, 900)).foregroundStyle(Fomo.ink) }
+        }
+        .frame(width: d, height: d)
+        .background(team ? Fomo.yellow : Fomo.peach).clipShape(Circle())
+        .overlay { if team || ring { Circle().strokeBorder(Fomo.ink, lineWidth: 1.5) } }
+        .accessibilityHidden(true)
     }
+}
+/// 舊名稱：隊伍群組的頭像
+struct TeamAvatar: View {
+    var size: CGFloat = 40
+    var body: some View { AvatarDot(small: size < 36, team: true) }
 }
 
 // MARK: - 排版
 
-/// 簡單的流式排版（標籤、篩選鈕換行用）
+/// 會換行的橫排（.row、.tags、.fpills）：gap 是項目之間的距離，橫的直的相同
 struct FlowLayout: Layout {
     var spacing: CGFloat = 8
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let width = proposal.width ?? 320
-        var x: CGFloat = 0, y: CGFloat = 0, rowH: CGFloat = 0
-        for s in subviews {
-            let sz = s.sizeThatFits(.unspecified)
-            if x + sz.width > width && x > 0 { x = 0; y += rowH + spacing; rowH = 0 }
-            x += sz.width + spacing; rowH = max(rowH, sz.height)
+    /// 列和列之間的距離（row-gap）；沒給就和 spacing 一樣
+    var lineSpacing: CGFloat? = nil
+    var alignment: Alignment = .leading
+    /// 同一列的項目對齊中線（align-items: center）
+    var centered = true
+    /// justify-content: space-between：同一列有兩個以上的項目時，多出來的寬度平均放在項目之間
+    var between = false
+    /// 每個項目 flex: 1：同一列的項目平分整列的寬度（一個項目自己一列就佔滿）
+    var fill = false
+    /// 最後一個項目靠右（margin-left: auto）
+    var pushLast = false
+
+    private func rows(_ width: CGFloat, _ subviews: Subviews) -> [(items: [(index: Int, size: CGSize)], width: CGFloat, height: CGFloat)] {
+        var out: [(items: [(index: Int, size: CGSize)], width: CGFloat, height: CGFloat)] = []
+        var cur: [(index: Int, size: CGSize)] = [], x: CGFloat = 0, h: CGFloat = 0
+        for (i, s) in subviews.enumerated() {
+            var sz = s.sizeThatFits(.unspecified)
+            if sz.width > width { sz = s.sizeThatFits(ProposedViewSize(width: width, height: nil)) }          // 比一整列還寬的（很長的文字）：讓它在這個寬度裡換行
+            if !cur.isEmpty, x + spacing + sz.width > width + 0.5 { out.append((cur, x, h)); cur = []; x = 0; h = 0 }
+            x += (cur.isEmpty ? 0 : spacing) + sz.width; h = max(h, sz.height)
+            cur.append((i, sz))
         }
-        return CGSize(width: width, height: y + rowH)
+        if !cur.isEmpty { out.append((cur, x, h)) }
+        return out
+    }
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? 10_000
+        let r = rows(width, subviews)
+        let height = r.reduce(0) { $0 + $1.height } + (lineSpacing ?? spacing) * CGFloat(max(0, r.count - 1))
+        return CGSize(width: proposal.width ?? (r.map { $0.width }.max() ?? 0), height: height)
     }
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var x = bounds.minX, y = bounds.minY, rowH: CGFloat = 0
-        for s in subviews {
-            let sz = s.sizeThatFits(.unspecified)
-            if x + sz.width > bounds.maxX && x > bounds.minX { x = bounds.minX; y += rowH + spacing; rowH = 0 }
-            s.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(sz))
-            x += sz.width + spacing; rowH = max(rowH, sz.height)
+        var y = bounds.minY
+        for row in rows(bounds.width, subviews) {
+            let spread = between && row.items.count > 1
+            var x = bounds.minX + (spread || fill ? 0 : alignment == .center ? (bounds.width - row.width) / 2 : alignment == .trailing ? bounds.width - row.width : 0)
+            let gap = spread ? spacing + max(0, bounds.width - row.width) / CGFloat(row.items.count - 1) : spacing
+            let share = (bounds.width - spacing * CGFloat(row.items.count - 1)) / CGFloat(row.items.count)
+            let extra = max(0, bounds.width - row.width) / CGFloat(row.items.count)
+            for item in row.items {
+                var size = item.size
+                if fill { size.width = row.items.allSatisfy({ $0.size.width <= share + 0.5 }) ? share : item.size.width + extra }      // 平分；有人比平分的寬度還寬，就各自多拿一樣多
+                if pushLast && item.index == subviews.count - 1 { x = max(x, bounds.maxX - size.width) }
+                subviews[item.index].place(at: CGPoint(x: x, y: y + (centered ? (row.height - size.height) / 2 : 0)), proposal: ProposedViewSize(size))
+                x += size.width + gap
+            }
+            y += row.height + (lineSpacing ?? spacing)
         }
     }
 }
 
-/// 一頁的捲動容器：米白底、左右 16 點、區塊之間 18 點
+/// .page：一頁的捲動容器。米白底，padding 20 14；最下面多留一段，內容不會被底部選單遮住。裡面的區塊自己用 mb() 留白
 struct PageScroll<Content: View>: View {
     @ViewBuilder let content: () -> Content
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) { content() }
-                .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 28)
+            VStack(alignment: .leading, spacing: 0) { content() }
+                .padding(.horizontal, Fomo.gutter).padding(.top, 20).padding(.bottom, 52)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(Fomo.bg)
-        .scrollDismissesKeyboard(.immediately)
+        .scrollDismissesKeyboard(.interactively)
+    }
+}
+/// .stack：直排，區塊之間 18
+struct Stack<Content: View>: View {
+    var spacing: CGFloat = 18
+    @ViewBuilder let content: () -> Content
+    var body: some View { VStack(alignment: .leading, spacing: spacing) { content() }.block() }
+}
+/// .crumb：內頁最上面那一行（找比賽 ／ 比賽名稱）。前面那一段可以點，回上一層
+struct Crumb: View {
+    let parent: String
+    var current: String = ""
+    let back: () -> Void
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
+            Button(action: back) { Text(parent).css(13, 800).underline() }.buttonStyle(.plain)
+            if !current.isEmpty { Text("　／　" + current).css(13, color: Fomo.muted).lineLimit(2) }
+        }
+        .block().mb(14)
     }
 }
 
-/// 畫面上方跳出來的一行訊息（成功、失敗、新通知），3.5 秒後自己消失
+// MARK: - 彈窗（.overlay、.modal）
+
+/// 網頁的彈窗：整個畫面蓋一層半透明的深色，下面浮一個白底、深色 3px 框、黃色位移陰影的框；右上角是圓形的 ×。點外面或按 × 關閉。
+/// footer 是固定在框底的一列（送出前確認的那兩顆按鈕，內容捲到哪裡都按得到）
+struct ModalFrame<Head: View, Content: View, Footer: View>: View {
+    @EnvironmentObject var app: AppState
+    let close: () -> Void
+    @ViewBuilder let head: () -> Head
+    @ViewBuilder let content: () -> Content
+    @ViewBuilder let footer: () -> Footer
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .bottom) {
+                Color(hex: 0x1D160E, alpha: Double(0x88) / 255).ignoresSafeArea().contentShape(Rectangle()).onTapGesture(perform: close)
+                    .accessibilityLabel(Text(L("關閉"))).accessibilityAddTraits(.isButton)
+                VStack(spacing: 0) {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 0) {
+                            HStack(alignment: .top, spacing: 15) {
+                                head().block()
+                                Button(action: close) {
+                                    Text("×").font(.px(22)).foregroundStyle(Fomo.ink).frame(width: 44, height: 44).background(Fomo.greyBg).clipShape(Circle())
+                                }
+                                .buttonStyle(.plain).accessibilityLabel(Text(L("關閉")))
+                            }
+                            .mb(14)
+                            content()
+                        }
+                        .padding(18 + 3)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .scrollDismissesKeyboard(.interactively)
+                    if Footer.self != EmptyView.self {
+                        footer().block().padding(.horizontal, 18 + 3).padding(.top, 12 + 1.5).padding(.bottom, 18 + 3).background(Fomo.card).ruleTop(Fomo.line, 1.5)
+                    }
+                }
+                .frame(maxHeight: geo.size.height * 0.88)
+                .fixedSize(horizontal: false, vertical: true)
+                .background(Fomo.card)
+                .clipShape(RoundedRectangle(cornerRadius: 20))
+                .background { RoundedRectangle(cornerRadius: 20).fill(Fomo.yellow).offset(x: 4, y: 5) }
+                .overlay { RoundedRectangle(cornerRadius: 20).strokeBorder(Fomo.ink, lineWidth: 3) }
+                .padding(10)
+                if let t = app.toast { ToastView(toast: t).padding(.bottom, 84).onTapGesture { app.toast = nil } }      // 彈窗開著的時候，提示訊息要畫在彈窗上面
+            }
+        }
+        .tint(Fomo.ink)
+        .environment(\.openURL, OpenURLAction { url in
+            guard let link = AppLinks.link(url) else { return .systemAction }
+            close(); Task { await app.open(link: link) }
+            return .handled
+        })
+        .animation(.default, value: app.toast)
+    }
+}
+extension View {
+    /// 開一個網頁樣式的彈窗（Modal.vue）。title 是左上角的標題
+    func fomoModal<Content: View>(isPresented: Binding<Bool>, title: String, @ViewBuilder content: @escaping () -> Content) -> some View {
+        fullScreenCover(isPresented: isPresented) {
+            ModalFrame(close: { isPresented.wrappedValue = false }, head: { H2(title) }, content: content, footer: { EmptyView() })
+                .presentationBackground(.clear)
+        }
+        .transaction { $0.disablesAnimations = true }
+    }
+    /// 依一筆資料開彈窗（資料變成 nil 就關掉）；標題的位置放自己的內容
+    func fomoModal<Item: Identifiable, Head: View, Content: View>(item: Binding<Item?>, @ViewBuilder head: @escaping (Item) -> Head, @ViewBuilder content: @escaping (Item) -> Content) -> some View {
+        fomoModal(item: item, head: head, content: content, footer: { _ in EmptyView() })
+    }
+    /// 同上，框底多一列固定的按鈕
+    func fomoModal<Item: Identifiable, Head: View, Content: View, Footer: View>(item: Binding<Item?>, @ViewBuilder head: @escaping (Item) -> Head, @ViewBuilder content: @escaping (Item) -> Content,
+                                                                                @ViewBuilder footer: @escaping (Item) -> Footer) -> some View {
+        fullScreenCover(item: item) { value in
+            ModalFrame(close: { item.wrappedValue = nil }, head: { head(value) }, content: { content(value) }, footer: { footer(value) })
+                .presentationBackground(.clear)
+        }
+        .transaction { $0.disablesAnimations = true }
+    }
+}
+
+// MARK: - 提示訊息與語言切換
+
+/// .toast：畫面下方（底部選單上面）跳出來的一行訊息，深色底白字；成功是綠底、失敗是紅底。3.5 秒後自己消失
 struct ToastView: View {
     let toast: Toast
     var body: some View {
-        Text(toast.message).font(.subheadline.weight(.heavy)).foregroundStyle(Fomo.ink)
-            .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, 16).padding(.vertical, 12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(toast.kind == .error ? Fomo.redBg : toast.kind == .success ? Fomo.greenBg : Fomo.card)
-            .clipShape(RoundedRectangle(cornerRadius: 14))
-            .overlay { RoundedRectangle(cornerRadius: 14).stroke(toast.kind == .error ? Fomo.red : Fomo.ink, lineWidth: 2) }
-            .padding(.horizontal, 16)
+        Text(toast.message).css(14, 700, color: .white).multilineTextAlignment(.leading)
+            .padding(.horizontal, 18).padding(.vertical, 11)
+            .background {
+                RoundedRectangle(cornerRadius: 13).fill(Fomo.yellow).offset(x: 4, y: 5)
+                RoundedRectangle(cornerRadius: 13).fill(toast.kind == .error ? Fomo.red : toast.kind == .success ? Fomo.green : Fomo.ink)
+            }
+            .padding(.horizontal, 20)
             .accessibilityAddTraits(.isStaticText)
     }
 }
 
-/// 語言切換：每個選項用那個語言自己的寫法，不論現在是哪一種語言都看得懂。按下去整個畫面用新的語言重畫；登入中會把選擇存進帳號
+/// 語言切換（LangSwitch.vue）：每個選項用那個語言自己的寫法，不論現在是哪一種語言都看得懂。按下去整個畫面用新的語言重畫；登入中會把選擇存進帳號
 struct LangSwitch: View {
     @EnvironmentObject var app: AppState
     var body: some View {
-        SegmentBar(options: I18n.locales.map { (value: $0.code, label: $0.label) }, selection: Binding(get: { app.lang }, set: { app.setLanguage($0) }))
+        Segment(options: I18n.locales.map { (value: $0.code, label: $0.label) }, selection: Binding(get: { app.lang }, set: { app.setLanguage($0) }), minWidth: 84)
             .accessibilityElement(children: .contain).accessibilityLabel(Text("語言 / Language"))          // 兩種語言並列，不經過字典
     }
+}
+
+/// 鍵盤有沒有開著：開著的時候把底部選單收起來（網頁上鍵盤會蓋住底部選單）
+final class KeyboardWatcher: ObservableObject {
+    @Published var up = false
+    private var tokens: [NSObjectProtocol] = []
+    init() {
+        let nc = NotificationCenter.default
+        tokens.append(nc.addObserver(forName: UIResponder.keyboardWillShowNotification, object: nil, queue: .main) { [weak self] _ in self?.up = true })
+        tokens.append(nc.addObserver(forName: UIResponder.keyboardWillHideNotification, object: nil, queue: .main) { [weak self] _ in self?.up = false })
+    }
+    deinit { tokens.forEach { NotificationCenter.default.removeObserver($0) } }
 }

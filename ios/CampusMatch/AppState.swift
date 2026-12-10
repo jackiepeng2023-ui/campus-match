@@ -15,10 +15,10 @@ enum AppTab: String, Hashable, CaseIterable {
     var icon: String {
         switch self {
         case .competitions: return "trophy"
-        case .teams: return "person.2"
-        case .teachers: return "graduationcap"
-        case .messages: return "bubble.left"
-        case .profile: return "person"
+        case .teams: return "team"
+        case .teachers: return "cap"
+        case .messages: return "chat"
+        case .profile: return "me"
         }
     }
 }

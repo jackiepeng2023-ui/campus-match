@@ -1,17 +1,22 @@
 import SwiftUI
 
-/// 最外層：啟動中、沒登入、學生的主畫面、管理員的說明，四選一；畫面上方的連線提示與跳出訊息也放在這裡
+/// 最外層：啟動中、沒登入、學生的主畫面、管理員的說明，四選一；跳出來的提示訊息（.toast）也放在這裡
 struct AppRoot: View {
     @EnvironmentObject var app: AppState
     var body: some View {
         Group {
             if app.booting { ZStack { Fomo.bg.ignoresSafeArea(); Squirrel(pose: .stand, size: 150) } }
             else if let me = app.me { if me.isAdmin { AdminNoticeView() } else { RootTabView() } }
-            else { LoginView() }
+            else { SignedOutRoot() }
         }
-        .safeAreaInset(edge: .top, spacing: 0) { if app.me != nil && app.online == .polling { OfflineBar() } }
-        .overlay(alignment: .top) { if let t = app.toast { ToastView(toast: t).padding(.top, 6).onTapGesture { app.toast = nil } } }
+        .overlay(alignment: .bottom) { if let t = app.toast { ToastView(toast: t).padding(.bottom, app.me == nil ? 28 : 84).onTapGesture { app.toast = nil } } }      // 網頁：登入後在底部選單上面（bottom 84），登入前 28
         .animation(.default, value: app.toast)
+        .tint(Fomo.ink)
+        .environment(\.openURL, OpenURLAction { url in                                                 // 文字裡的連結（LinkText）：App 裡的路徑自己處理，其餘交給系統開
+            guard let link = AppLinks.link(url) else { return .systemAction }
+            Task { await app.open(link: link) }
+            return .handled
+        })
     }
 }
 
@@ -21,13 +26,14 @@ struct AdminNoticeView: View {
     var body: some View {
         PageScroll {
             EmptyState(title: L("管理後台在網頁版"), note: L("App 是給同學用的：找比賽、找隊友、聊天、報名追蹤。管理比賽、老師資料與參數請用網頁。"), pose: .wink) {
-                Button(L("登出")) { app.logout() }.buttonStyle(.fomo(.white, small: true))
+                Button(L("登出")) { app.logout() }.buttonStyle(.fomo(.white, small: true)).mt(14)
             }
             .softCard()
         }
     }
 }
 
+/// 登入與註冊（Login.vue）
 struct LoginView: View {
     enum Mode: Hashable { case login, register }
     @EnvironmentObject var app: AppState
@@ -42,57 +48,64 @@ struct LoginView: View {
     /// 示範帳號（點一下帶入帳號；密碼是部署時設定的示範密碼，App 不內建）
     private let demos: [(account: String, label: String)] = [
         ("student001@example.edu", "企管三・江筱涵"), ("student038@example.edu", "外文四・張俊傑（隊長）"), ("student005@example.edu", "創設二・王子軒（隊長）"),
-        ("student008@example.edu", "資工博三・蕭婉婷（隊長）"), ("student004@example.edu", "統計三・郭昱辰"),
+        ("student008@example.edu", "資工博三・蕭婉婷（隊長）"), ("student004@example.edu", "統計三・郭昱辰"), ("admin@example.edu", "管理員"),
     ]
 
     var body: some View {
-        PageScroll {
-            HStack { Spacer(minLength: 0); LangSwitch().frame(maxWidth: 240) }
-            HStack(alignment: .bottom, spacing: 12) {
-                Squirrel(pose: .stand, size: 132)
-                VStack(alignment: .leading, spacing: 4) {
-                    (Text("FOMO").foregroundStyle(Fomo.ink) + Text("鬆").foregroundStyle(Fomo.orange)).font(.system(size: 38, weight: .black))      // 品牌名稱，不翻譯
-                    T("找隊友打比賽").font(.headline.weight(.heavy)).foregroundStyle(Fomo.ink)
-                    T("選比賽、開隊或找隊、聊一聊、成隊、報名。").font(.footnote).foregroundStyle(Fomo.muted).fixedSize(horizontal: false, vertical: true)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack { Spacer(minLength: 0); LangSwitch() }.mb(4)                                   // .login-lang
+                HStack(alignment: .bottom, spacing: 12) {                                               // .login-brand
+                    Squirrel(pose: .stand, size: 140)
+                    VStack(alignment: .leading, spacing: 0) {
+                        (Text("FOMO").foregroundColor(Fomo.ink) + Text("鬆").foregroundColor(Fomo.orange)).css(38, 900, lh: 1.15, tracking: -2)      // 品牌名稱，不翻譯
+                            .accessibilityLabel(Text("Fomo鬆"))
+                        T("找隊友打比賽").css(15, 800).mt(4)
+                        T("選比賽、開隊或找隊、聊一聊、成隊、報名。").css(13, color: Fomo.muted).mt(4)
+                    }
+                    .padding(.bottom, 22)
                 }
-                .padding(.bottom, 10)
+                .padding(.horizontal, 4).padding(.bottom, -9).zIndex(1)
+                VStack(alignment: .leading, spacing: 0) {
+                    Segment(options: [(value: Mode.login, label: L("登入")), (value: Mode.register, label: L("註冊"))], selection: $mode).mb(18)
+                    if mode == .login { loginForm } else { RegisterFields(form: $form, meta: app.meta, busy: busy) { Task { await submit() } } }
+                    if !error.isEmpty { Text(error).css(13, 800, color: Fomo.orangeDark).mt(12) }
+                }
+                .card()
+                Button(L("API 伺服器設定")) { showServer = true }.buttonStyle(LinkButtonStyle()).block(.center).mt(18)      // App 才有：要連哪一台伺服器
             }
-            VStack(alignment: .leading, spacing: 16) {
-                SegmentBar(options: [(Mode.login, L("登入")), (Mode.register, L("註冊"))], selection: $mode)
-                if mode == .login { loginForm } else { RegisterFields(form: $form, meta: app.meta) }
-                if !error.isEmpty { Text(error).font(.footnote.weight(.heavy)).foregroundStyle(Fomo.orangeDark).fixedSize(horizontal: false, vertical: true) }
-                Button(action: { Task { await submit() } }) { Text(busy ? L("處理中…") : mode == .login ? L("登入") : L("建立帳號")) }
-                    .buttonStyle(.fomo(.primary, block: true)).disabled(busy)
-                if mode == .login, app.meta?.demo == true { demoAccounts }
-            }
-            .card()
-            Button(action: { showServer = true }) { T("API 伺服器設定").font(.footnote.weight(.heavy)).underline() }
-                .buttonStyle(.fomo(.ghost, small: true)).frame(maxWidth: .infinity)
+            .padding(.horizontal, 16).padding(.top, 18).padding(.bottom, 60)
+            .frame(maxWidth: 470).frame(maxWidth: .infinity)
         }
+        .background(Fomo.bg)
+        .scrollDismissesKeyboard(.interactively)
         .onChange(of: mode) { _, _ in error = "" }
-        .sheet(isPresented: $showServer) { ServerSettingsView() }
+        .fomoModal(isPresented: $showServer, title: L("API 伺服器設定")) { ServerSettingsView { showServer = false } }
         .devOpen("server", $showServer)
         .onAppear { if DevShots.flag("register") { mode = .register } }
     }
 
     private var loginForm: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 0) {
             LabeledField(label: L("Email 或學號")) {
                 TextField("", text: $account).textInputAutocapitalization(.never).keyboardType(.emailAddress).autocorrectionDisabled().textContentType(.username).fieldBox()
             }
+            .mb(14)
             LabeledField(label: L("密碼")) {
                 SecureField("", text: $password).textContentType(.password).fieldBox().onSubmit { Task { await submit() } }
             }
-        }
-    }
-
-    private var demoAccounts: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            T("示範帳號（點一下帶入帳號，密碼是部署時設定的示範密碼）").font(.footnote.weight(.heavy)).foregroundStyle(Fomo.ink).fixedSize(horizontal: false, vertical: true)
-            FlowLayout(spacing: 8) {
-                ForEach(demos, id: \.account) { d in FilterPill(text: L(d.label), on: account == d.account) { account = d.account } }
+            .mb(14)
+            Button(action: { Task { await submit() } }) { T("登入") }.buttonStyle(.fomo(.primary, block: true)).disabled(busy)
+            if app.meta?.demo == true {
+                VStack(alignment: .leading, spacing: 0) {
+                    T("示範帳號（點一下帶入帳號，密碼是部署時設定的示範密碼）").css(13, 800).mb(8)
+                    FlowLayout(spacing: 8) {
+                        ForEach(demos, id: \.account) { d in FilterPill(text: L(d.label), on: false, fontSize: 13, padding: EdgeInsets(v: 6, h: 13)) { account = d.account } }
+                    }
+                    Hint(demoNote).mt(8)
+                }
+                .mt(18)
             }
-            Text(demoNote).font(.caption).foregroundStyle(Fomo.muted).fixedSize(horizontal: false, vertical: true)
         }
     }
     /// 示範模式：系統日期從基準日起算（伺服器開著跨了日、或管理員快轉之後會往後走），所以顯示伺服器現在的日期
@@ -151,75 +164,77 @@ struct RegisterForm {
     }
 }
 
+/// 註冊表單（Login.vue 的註冊那一半）：手機寬度時每一欄各佔一列
 struct RegisterFields: View {
     @Binding var form: RegisterForm
     let meta: Meta?
+    let busy: Bool
+    let submit: () -> Void
     /// 英文介面時，同意內容改看中文原文
     @State private var zhTerms = false
 
     private var colleges: [College] { College.group(meta?.departments ?? []) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 12) {
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 12) {
                 LabeledField(label: L("學號")) { TextField("", text: $form.studentNo).textInputAutocapitalization(.characters).autocorrectionDisabled().fieldBox() }
                 LabeledField(label: L("姓名")) { TextField("", text: $form.name).textContentType(.name).fieldBox() }
-            }
-            LabeledField(label: "Email") { TextField("", text: $form.email).textInputAutocapitalization(.never).keyboardType(.emailAddress).autocorrectionDisabled().textContentType(.username).fieldBox() }
-            LabeledField(label: L("密碼")) { SecureField("", text: $form.password).textContentType(.newPassword).fieldBox() }
-            HStack(alignment: .top, spacing: 12) {
+                LabeledField(label: "Email") { TextField("", text: $form.email).textInputAutocapitalization(.never).keyboardType(.emailAddress).autocorrectionDisabled().textContentType(.username).fieldBox() }
+                LabeledField(label: L("密碼")) { SecureField("", text: $form.password).textContentType(.newPassword).fieldBox() }
                 LabeledField(label: L("學制")) {
-                    Picker(L("學制"), selection: $form.degree) { ForEach(["BACHELOR", "MASTER", "PHD"], id: \.self) { Text(L(Labels.degree[$0] ?? $0)).tag($0) } }
-                        .pickerStyle(.menu).tint(Fomo.ink).frame(maxWidth: .infinity, alignment: .leading).fieldBox()
+                    SelectBox(options: ["BACHELOR", "MASTER", "PHD"].map { (value: $0, label: L(Labels.degree[$0] ?? $0)) }, selection: $form.degree, label: L("學制"))
                 }
-                LabeledField(label: L("年級")) {
-                    Stepper(value: $form.year, in: 1...7) { Text(String(form.year)).font(.body.weight(.heavy)) }.fieldBox()
+                LabeledField(label: L("年級")) { NumberField(value: $form.year, range: 1...7) }
+                LabeledField(label: L("系所")) {
+                    SelectBox(options: [], selection: $form.departmentId, groups: colleges.map { c in (name: S(c.name), options: c.departments.map { (value: $0.id, label: S($0.name)) }) }, label: L("系所"))
                 }
-            }
-            LabeledField(label: L("系所")) {
-                Picker(L("系所"), selection: $form.departmentId) {
-                    ForEach(colleges) { c in
-                        Section(S(c.name)) { ForEach(c.departments) { d in Text(S(d.name)).tag(d.id) } }
-                    }
-                }
-                .pickerStyle(.menu).tint(Fomo.ink).frame(maxWidth: .infinity, alignment: .leading).fieldBox()
-            }
-            HStack(alignment: .top, spacing: 12) {
                 LabeledField(label: L("入學學年度"), hint: L("決定你的科目表")) {
-                    TextField(L("例如 115"), text: Binding(get: { form.entryYear }, set: { form.entryYear = $0; form.entryTouched = true })).keyboardType(.numberPad).fieldBox()
+                    TextField("", text: Binding(get: { form.entryYear }, set: { form.entryYear = $0.filter { $0.isASCII && $0.isNumber }; form.entryTouched = true }), prompt: Placeholder(L("例如 115")))
+                        .keyboardType(.numberPad).fieldBox()
                 }
-                LabeledField(label: L("預計畢業年月")) {
-                    DatePicker("", selection: $form.graduation, displayedComponents: .date).labelsHidden().frame(maxWidth: .infinity, alignment: .leading).frame(minHeight: 44)
+                LabeledField(label: L("預計畢業年月")) { DateField(date: Binding(get: { form.graduation }, set: { if let d = $0 { form.graduation = d } }), label: L("預計畢業年月"), optional: false) }
+                LabeledField(label: L("每週可以投入幾小時")) { NumberField(value: $form.hoursPerWeek, range: 0...80) }
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                T("要不要開放被邀請？（必選，之後可以在個人頁改）").css(13, 800).mb(6)
+                HStack(alignment: .top, spacing: 9) {
+                    ChoiceBox(text: L("開放：隊長找得到我、可以邀請我"), on: form.openToInvite == true, radio: true) { form.openToInvite = true }
+                    ChoiceBox(text: L("先不要：我自己找隊伍申請"), on: form.openToInvite == false, radio: true) { form.openToInvite = false }
                 }
+                .fixedSize(horizontal: false, vertical: true)
+                Hint(Terms.openToInvite).mt(4).mb(10)
             }
-            LabeledField(label: L("每週可以投入幾小時")) {
-                Stepper(value: $form.hoursPerWeek, in: 0...80) { Text(F("{0} 小時", form.hoursPerWeek)).font(.body.weight(.heavy)) }.fieldBox()
+            .mt(14)
+            VStack(alignment: .leading, spacing: 12) {                                               // #terms
+                termsRow(on: $form.consent) { terms { Text(L("必要")).font(.px(13, 700)) + Text(P("｜") + Terms.required(mail: meta?.mailEnabled == true, version: meta?.termsVersion ?? "")) } }
+                termsRow(on: $form.aiConsent) { terms { Text(L("選填")).font(.px(13, 700)) + Text(P("｜") + Terms.aiBefore) + Text(Terms.aiUnderlined).underline() + Text(Terms.aiAfter) } }
             }
-            VStack(alignment: .leading, spacing: 8) {
-                T("要不要開放被邀請？（必選，之後可以在個人頁改）").font(.footnote.weight(.heavy)).foregroundStyle(Fomo.ink).fixedSize(horizontal: false, vertical: true)
-                ChoiceRow(text: L("開放：隊長找得到我、可以邀請我"), on: form.openToInvite == true) { form.openToInvite = true }
-                ChoiceRow(text: L("先不要：我自己找隊伍申請"), on: form.openToInvite == false) { form.openToInvite = false }
-                Text(Terms.openToInvite).font(.caption).foregroundStyle(Fomo.muted).fixedSize(horizontal: false, vertical: true)
-            }
-            VStack(alignment: .leading, spacing: 12) {
-                CheckRow(on: $form.consent) {
-                    terms { Text(L("必要")).fontWeight(.heavy) + Text(P("｜") + Terms.required(mail: meta?.mailEnabled == true, version: meta?.termsVersion ?? "")) }
-                }
-                CheckRow(on: $form.aiConsent) {
-                    terms { Text(L("選填")).fontWeight(.heavy) + Text(P("｜") + Terms.aiBefore) + Text(Terms.aiUnderlined).underline() + Text(Terms.aiAfter) }
-                }
-            }
-            .padding(14).background(Fomo.bg).clipShape(RoundedRectangle(cornerRadius: 14))
+            .padding(14).block().background(Fomo.bg).clipShape(RoundedRectangle(cornerRadius: 14)).padding(.vertical, 14)
             if I18n.isEn {                                       // 英文是參考用的翻譯，以中文版為準：可以在同一個位置切回中文原文來看（D116）
-                VStack(alignment: .leading, spacing: 4) {
-                    T("這兩段同意內容的英文是參考用的翻譯，以繁體中文版為準。").font(.caption).foregroundStyle(Fomo.muted).fixedSize(horizontal: false, vertical: true)
-                    Button(zhTerms ? "Show the English translation" : "查看中文原文") { zhTerms.toggle() }.buttonStyle(.fomo(.ghost, small: true))      // 兩種寫法都固定，不經過字典
+                FlowLayout(spacing: 4) {
+                    Hint(L("這兩段同意內容的英文是參考用的翻譯，以繁體中文版為準。"))
+                    Button(zhTerms ? "Show the English translation" : "查看中文原文") { zhTerms.toggle() }.buttonStyle(LinkButtonStyle(size: 12))      // 兩種寫法都固定，不經過字典
                 }
+                .mt(-4).mb(14)
             }
+            Button(action: submit) { T("建立帳號") }.buttonStyle(.fomo(.primary, block: true)).disabled(busy)
         }
         .onAppear { if form.departmentId == 0 { form.departmentId = meta?.departments.first?.id ?? 1 }; syncEntryYear() }
         .onChange(of: form.year) { _, _ in syncEntryYear() }
         .onChange(of: meta?.currentAcademicYear) { _, _ in if form.departmentId == 0 { form.departmentId = meta?.departments.first?.id ?? 1 }; syncEntryYear() }
+    }
+    /// 同意內容的一列：左邊方框，右邊文字（13px，行高 1.6），整列都可以點
+    private func termsRow(on: Binding<Bool>, label: () -> Text) -> some View {
+        let text = label()
+        return Button(action: { on.wrappedValue.toggle() }) {
+            HStack(alignment: .top, spacing: 9) {
+                CheckMark(on: on.wrappedValue).padding(.top, 3)
+                text.css(13).multilineTextAlignment(.leading).block()
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on.wrappedValue ? .isSelected : [])
     }
     /// 同意內容：按了「查看中文原文」就用中文原文組字
     private func terms(_ build: () -> Text) -> Text { zhTerms ? I18n.withChinese(build) : build() }
@@ -230,67 +245,26 @@ struct RegisterFields: View {
     }
 }
 
-/// 二選一的一列（開放被邀請）
-struct ChoiceRow: View {
-    let text: String
-    let on: Bool
-    let action: () -> Void
-    var body: some View {
-        Button(action: action) {
-            HStack(alignment: .top, spacing: 9) {
-                Image(systemName: on ? "largecircle.fill.circle" : "circle").foregroundStyle(on ? Fomo.orangeDark : Fomo.muted)
-                Text(text).font(.subheadline.weight(.heavy)).foregroundStyle(Fomo.ink).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 12).padding(.vertical, 11).frame(minHeight: 44)
-            .background(on ? Fomo.cream : Fomo.card).clipShape(RoundedRectangle(cornerRadius: 12))
-            .overlay { RoundedRectangle(cornerRadius: 12).stroke(on ? Fomo.ink : Fomo.line, lineWidth: 1.5) }
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(on ? .isSelected : [])
-    }
-}
-
-/// 打勾的一列（同意內容）：整列都可以點
-struct CheckRow: View {
-    @Binding var on: Bool
-    let label: () -> Text
-    var body: some View {
-        Button(action: { on.toggle() }) {
-            HStack(alignment: .top, spacing: 9) {
-                Image(systemName: on ? "checkmark.square.fill" : "square").font(.title3).foregroundStyle(on ? Fomo.orangeDark : Fomo.muted)
-                label().font(.footnote).foregroundStyle(Fomo.ink).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-            }
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(on ? .isSelected : [])
-    }
-}
-
-/// API 伺服器的網址：模擬器用 http://localhost:8080；實機用 Mac 的區網 IP 或部署的網址
+/// API 伺服器的網址（App 才有）：模擬器用 http://localhost:8080；實機用 Mac 的區網 IP 或部署的網址
 struct ServerSettingsView: View {
     @EnvironmentObject var app: AppState
-    @Environment(\.dismiss) private var dismiss
+    let close: () -> Void
     @State private var base = APIClient.shared.baseURL
     var body: some View {
-        NavigationStack {
-            PageScroll {
-                VStack(alignment: .leading, spacing: 12) {
-                    LabeledField(label: L("API 伺服器的網址"), hint: L("模擬器用 http://localhost:8080；實機用 Mac 的區網 IP 或部署的網址。")) {
-                        TextField("http://localhost:8080", text: $base).textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL).fieldBox()
-                    }
-                    Button(L("儲存")) {
-                        APIClient.shared.baseURL = base
-                        Task { app.meta = try? await app.api.get("/meta", as: Meta.self) }
-                        dismiss()
-                    }
-                    .buttonStyle(.fomo(.primary, block: true))
-                }
-                .card()
+        VStack(alignment: .leading, spacing: 0) {
+            LabeledField(label: L("API 伺服器的網址"), hint: L("模擬器用 http://localhost:8080；實機用 Mac 的區網 IP 或部署的網址。")) {
+                TextField("", text: $base, prompt: Placeholder("http://localhost:8080")).textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL).fieldBox()
             }
-            .navigationTitle(L("API 伺服器設定")).navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(L("取消")) { dismiss() } } }
+            .mb(14)
+            HStack(spacing: 10) {
+                Button(L("儲存")) {
+                    APIClient.shared.baseURL = base
+                    Task { app.meta = try? await app.api.get("/meta", as: Meta.self) }
+                    close()
+                }
+                .buttonStyle(.fomo)
+                Button(L("取消"), action: close).buttonStyle(.fomo(.white))
+            }
         }
     }
 }

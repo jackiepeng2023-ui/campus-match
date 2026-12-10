@@ -12,13 +12,19 @@
 
 用法（會先重置示範資料，只能對 Demo 模式的環境執行；密碼讀環境變數，不會印出來）：
 
-    APP_DEMO_PASSWORD=… python3 ios/Checks/shots/capture.py [http://localhost:8080]
+    APP_DEMO_PASSWORD=… python3 ios/Checks/shots/capture.py [http://localhost:8080] [--web <資料夾>]
+
+加上 --web <資料夾>：同一份資料、同一步，把網頁版在手機寬度也拍一張（見 web.py），拿來和 App 的畫面逐頁對照。
 
 App 這一邊怎麼用這些檔案，見 ios/CampusMatch/DevShots.swift 與 ios/Checks/README.md。
 """
 import json, os, re, shutil, sys, time, urllib.error, urllib.parse, urllib.request
 
-BASE = (sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8080").rstrip("/") + "/api/v1"
+ARGS = [a for a in sys.argv[1:] if not a.startswith("--")]
+ORIGIN = (ARGS[0] if ARGS else "http://localhost:8080").rstrip("/")
+BASE = ORIGIN + "/api/v1"
+WEB_DIR = sys.argv[sys.argv.index("--web") + 1] if "--web" in sys.argv and sys.argv.index("--web") + 1 < len(sys.argv) else None
+if WEB_DIR in ARGS: ARGS.remove(WEB_DIR); ORIGIN = (ARGS[0] if ARGS else "http://localhost:8080").rstrip("/"); BASE = ORIGIN + "/api/v1"
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "fixtures")
 PW = os.environ.get("APP_DEMO_PASSWORD") or sys.exit("請先設定環境變數 APP_DEMO_PASSWORD（示範帳號的密碼）")
@@ -159,7 +165,8 @@ def tabs(p, competition=None):
     mine = p.get("/cases/wall?mine=true")
     p.get("/cases?member=true")
     basis = competition or (mine[0]["competition"]["id"] if mine else None)
-    p.get("/teachers/ranking?page=1&size=12" + (f"&competitionId={basis}" if basis else ""), bare=True, scrub=teachers)
+    for size in (12, 20):                                    # 框框式一頁 12 筆、表列式 20 筆（找老師預設是表列式）
+        p.get(f"/teachers/ranking?page=1&size={size}" + (f"&competitionId={basis}" if basis else ""), bare=size == 20, scrub=teachers)
     p.get(f"/users/{p.me['id']}/resume")
     return comps, wall, mine
 
@@ -169,16 +176,40 @@ def competition_page(p, cid):
     return p.get(f"/cases/wall?competitionId={cid}")
 
 
+SAMPLE = {"goal": "畢業後成為前端工程師", "question": "下學期該補什麼、該參加哪種比賽？", "team": "太陽能小隊", "intro": "想認真打進決賽，每週固定討論一次。"}      # 和 DevShots.swift 的 sample… 相同
+
+
 def main():
     if os.path.isdir(OUT): shutil.rmtree(OUT)
     os.makedirs(OUT)
     admin = login("admin@example.edu")
     call("POST", "/admin/reset", {}, admin, expect=200)
     tour = [
+        {"name": "00-metrics-1", "signedOut": True, "flags": ["metrics=1"]},      # 量字的高度（只有 App 拍；見 DevShots.swift 的 MetricsView）
+        {"name": "00-metrics-2", "signedOut": True, "flags": ["metrics=2"]},
+        {"name": "00-metrics-3", "signedOut": True, "flags": ["metrics=3"]},
         {"name": "01-login", "signedOut": True},
         {"name": "02-register", "signedOut": True, "flags": ["register"], "pages": 3},
         {"name": "03-server", "signedOut": True, "flags": ["server"]},
+        {"name": "90-en-login", "signedOut": True, "lang": "en"},
+        {"name": "91-en-register", "signedOut": True, "lang": "en", "flags": ["register"], "pages": 4},
     ]
+    web = None
+    if WEB_DIR:
+        sys.path.insert(0, HERE)
+        from web import Web
+        web = Web(ORIGIN, WEB_DIR)
+
+    def web_shots(name, token):
+        """這個角色的資料現在就是伺服器上的樣子：把還沒拍的那幾步在網頁上拍下來"""
+        if not web: return
+        info = dict(SAMPLE)
+        if token:
+            info["titles"] = {t["id"]: t["title"] for t in call("GET", "/cases/wall", None, token, expect=200)[1]}
+            info["sessions"] = [x["id"] for x in call("GET", "/assistant/sessions", None, token, expect=200)[1]]
+        for step in tour:
+            if step.get("persona") == name or (name is None and step.get("signedOut")): web.shoot(step, token, info)
+    web_shots(None, None)
 
     # ---- a：江筱涵剛登入（示範資料的起點：收到一筆邀請、有一支結束的隊伍等她給回饋）----
     A = login(1)
@@ -209,7 +240,8 @@ def main():
     if group: a.chat(group)
     someone = talk["peer"]["id"]
     if joinable: a.get(f"/cases/{joinable['id']}")
-    a.get("/people?page=1&size=20", bare=True)
+    a.get("/people?page=1&size=20")
+    a.get("/people?page=1&size=12", bare=True)
     # 個人頁：編輯履歷（收到的互評、科目清單）、成長方向（想參加的比賽、系統推薦、AI 成長建議）
     a.get("/me/reviews")
     dep, deg = a.me["departmentId"], a.me["degree"]
@@ -236,10 +268,13 @@ def main():
     a.get(f"/assistant/sessions/{session}", scrub=assistant)
     tour += [
         {"name": "10-competitions", "persona": "a", "link": "/competitions", "pages": 3},
+        {"name": "10-competitions-list", "persona": "a", "link": "/competitions", "flags": ["list"], "pages": 3},
         {"name": "11-competition", "persona": "a", "link": f"/competitions/{target['id']}", "pages": 3},
         {"name": "12-competition-teams", "persona": "a", "link": f"/competitions/{busy['id']}", "pages": 3},
         {"name": "20-teams", "persona": "a", "link": "/teams", "pages": 3},
+        {"name": "20-teams-list", "persona": "a", "link": "/teams", "flags": ["list"], "pages": 3},
         {"name": "30-teachers", "persona": "a", "link": "/teachers", "pages": 2},
+        {"name": "30-teachers-card", "persona": "a", "link": "/teachers", "flags": ["card"], "pages": 2},
         {"name": "40-messages", "persona": "a", "link": "/messages"},
         {"name": "41-chat-invited", "persona": "a", "link": f"/messages/{other}"},
         {"name": "50-notifications", "persona": "a", "link": "/notifications"},
@@ -259,8 +294,6 @@ def main():
         {"name": "71-account-settings", "persona": "a", "link": "/account?tab=settings", "pages": 3},
         {"name": "80-assistant", "persona": "a", "link": "/assistant"},
         {"name": "81-assistant-session", "persona": "a", "link": "/assistant", "flags": [f"session={session}"], "pages": 12},
-        {"name": "81-assistant-session-end", "persona": "a", "link": "/assistant", "flags": [f"session={session}", "end"]},
-        {"name": "82-assistant-history", "persona": "a", "link": "/assistant", "flags": ["history"]},
     ]
     if ended: tour.append({"name": "73-review", "persona": "a", "link": f"/cases/{ended['id']}/review", "pages": 3})
     if advice["available"]:
@@ -275,6 +308,22 @@ def main():
         {"name": "29-people-no-team", "persona": "a", "link": "/teams?tab=people", "pages": 2},
     ]
     if group: tour.append({"name": "42-chat-team-ended", "persona": "a", "link": f"/messages/{group}"})
+    # 英文介面：挑幾頁用英文再拍一次
+    tour += [
+        {"name": "92-en-competitions", "persona": "a", "lang": "en", "link": "/competitions", "pages": 2},
+        {"name": "95-en-profile", "persona": "a", "lang": "en", "link": "/profile", "pages": 3},
+    ]
+    # 行高的三種做法各拍一次（lh=padded／uniform／exact，見 Theme.swift 的 WebFont.Mode），和網頁對照之後挑一種當預設；只有 App 拍
+    tour += [{"name": f"{base}-lh-{mode}", "persona": "a", "link": link, "flags": [f"lh={mode}"], "pages": 2, **({"lang": "en"} if "-en-" in base else {})}
+             for base, link in (("10-competitions", "/competitions"), ("60-profile", "/profile"), ("92-en-competitions", "/competitions"), ("95-en-profile", "/profile"))
+             for mode in ("padded", "uniform", "exact")]
+    tour += [
+        {"name": "96-en-edit-skills", "persona": "a", "lang": "en", "link": "/profile?tab=edit&sec=skills", "flags": ["evidence"], "pages": 2},
+        {"name": "97-en-growth", "persona": "a", "lang": "en", "link": "/profile?tab=growth", "pages": 3},
+        {"name": "98-en-account-settings", "persona": "a", "lang": "en", "link": "/account?tab=settings", "pages": 3},
+        {"name": "99-en-assistant", "persona": "a", "lang": "en", "link": "/assistant", "flags": [f"session={session}"], "pages": 5},
+    ]
+    web_shots("a", a.token)
     a.close()
 
     # ---- 主線：江筱涵開隊，一位同學申請、一位收到邀請、一位已經加入 ----
@@ -318,14 +367,16 @@ def main():
     o.get(f"/cases/{team['id']}")
     o.get(f"/cases/{team['id']}/conversation")
     o.get(f"/roles/{role}/recommendations")
-    o.get("/people?page=1&size=20", bare=True)
-    o.get(f"/people?page=1&size=20&caseId={team['id']}")
+    for size in (20, 12):
+        o.get(f"/people?page=1&size={size}", bare=size == 12)
+        o.get(f"/people?page=1&size={size}&caseId={team['id']}")
     o.get("/me/engagements")
     o.chat(talkAB)
     o.chat(groupA)
     tour += [
         {"name": "21-teams-mine", "persona": "o", "link": "/teams", "pages": 2},
         {"name": "28-people", "persona": "o", "link": "/teams?tab=people", "pages": 4},
+        {"name": "28-people-list", "persona": "o", "link": "/teams?tab=people", "flags": ["list"], "pages": 3},
         {"name": "28-people-invite", "persona": "o", "link": "/teams?tab=people", "flags": ["invite"]},
         {"name": "22-team-owner", "persona": "o", "link": f"/teams/{team['id']}", "pages": 4},
         {"name": "43-messages-owner", "persona": "o", "link": "/messages"},
@@ -334,6 +385,11 @@ def main():
         {"name": "51-notifications-owner", "persona": "o", "link": "/notifications"},
         {"name": "72-account-owner", "persona": "o", "link": "/account", "pages": 2},
     ]
+    tour += [
+        {"name": "93-en-team-owner", "persona": "o", "lang": "en", "link": f"/teams/{team['id']}", "pages": 3},
+        {"name": "99-en-notifications", "persona": "o", "lang": "en", "link": "/notifications"},
+    ]
+    web_shots("o", o.token)
     o.close()
 
     # ---- b：申請的人（等隊長回覆）----
@@ -347,6 +403,7 @@ def main():
         {"name": "23-team-applicant", "persona": "b", "link": f"/teams/{team['id']}", "pages": 3},
         {"name": "46-chat-applied", "persona": "b", "link": f"/messages?e={applied['id']}"},
     ]
+    web_shots("b", b.token)
     b.close()
 
     # ---- c：收到邀請的人（等她回覆）----
@@ -360,6 +417,7 @@ def main():
         {"name": "47-chat-invited-new", "persona": "c", "link": f"/messages?e={invitedC['id']}"},
         {"name": "52-notifications-invited", "persona": "c", "link": "/notifications"},
     ]
+    web_shots("c", c.token)
     c.close()
 
     # ---- v：通過條件、還沒申請的人看隊伍頁；x：不能申請的人看隊伍頁 ----
@@ -369,6 +427,7 @@ def main():
         q.get(f"/cases/wall?competitionId={target['id']}")
         q.get(f"/cases/{team['id']}")
         tour.append({"name": f"24-team-{'visitor' if name == 'v' else 'blocked'}", "persona": name, "link": f"/teams/{team['id']}", "pages": 3})
+        web_shots(name, token)
         q.close()
 
     # ---- 成隊：接受申請、人數確認、提前成隊；指導老師已找到、還沒標記報名 ----
@@ -388,6 +447,8 @@ def main():
         {"name": "25-team-formed", "persona": "r", "link": f"/teams/{team['id']}", "pages": 4},
         {"name": "48-chat-team-track", "persona": "r", "link": f"/messages/{groupA}", "flags": ["track"]},
     ]
+    tour += [{"name": "94-en-chat-team", "persona": "r", "lang": "en", "link": f"/messages/{groupA}", "flags": ["track"]}]
+    web_shots("r", r.token)
     r.close()
 
     # ---- m：隊員（已成隊）----
@@ -398,6 +459,7 @@ def main():
     m.get("/me/engagements")
     m.chat(next(x["id"] for x in m.conversations if x["kind"] == "TEAM" and x["team"]["id"] == team["id"]))
     tour += [{"name": "26-team-member", "persona": "m", "link": f"/teams/{team['id']}", "pages": 3}]
+    web_shots("m", m.token)
     m.close()
 
     # ---- z：隊長標記已報名（名單鎖定）----
@@ -411,22 +473,9 @@ def main():
         {"name": "25-team-registered", "persona": "z", "link": f"/teams/{team['id']}", "pages": 3},
         {"name": "49-chat-team-registered", "persona": "z", "link": f"/messages/{groupA}", "flags": ["track"]},
     ]
+    web_shots("z", z.token)
     z.close()
 
-    # ---- 英文介面：挑幾頁用英文再拍一次（排在最後，語言只切換一次）----
-    tour += [
-        {"name": "90-en-login", "signedOut": True, "lang": "en"},
-        {"name": "91-en-register", "signedOut": True, "lang": "en", "flags": ["register"], "pages": 4},
-        {"name": "92-en-competitions", "persona": "a", "lang": "en", "link": "/competitions", "pages": 2},
-        {"name": "93-en-team-owner", "persona": "o", "lang": "en", "link": f"/teams/{team['id']}", "pages": 3},
-        {"name": "94-en-chat-team", "persona": "r", "lang": "en", "link": f"/messages/{groupA}", "flags": ["track"]},
-        {"name": "95-en-profile", "persona": "a", "lang": "en", "link": "/profile", "pages": 3},
-        {"name": "96-en-edit-skills", "persona": "a", "lang": "en", "link": "/profile?tab=edit&sec=skills", "flags": ["evidence"], "pages": 2},
-        {"name": "97-en-growth", "persona": "a", "lang": "en", "link": "/profile?tab=growth", "pages": 3},
-        {"name": "98-en-account-settings", "persona": "a", "lang": "en", "link": "/account?tab=settings", "pages": 3},
-        {"name": "99-en-assistant", "persona": "a", "lang": "en", "link": "/assistant", "flags": [f"session={session}"], "pages": 5},
-        {"name": "99-en-notifications", "persona": "o", "lang": "en", "link": "/notifications"},
-    ]
     tour.sort(key=lambda s: s["name"])
     with open(os.path.join(HERE, "tour.json"), "w", encoding="utf-8") as f:
         f.write("[\n" + ",\n".join(" " + json.dumps(s, ensure_ascii=False) for s in tour) + "\n]\n")
@@ -438,6 +487,9 @@ def main():
     files = sum(len(fs) for _, _, fs in os.walk(OUT))
     size = sum(os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(OUT) for f in fs)
     print(f"示範資料：{len(os.listdir(OUT))} 個角色、{files} 個檔案、{size // 1024} KB；要拍的畫面 {len(tour)} 步")
+    if web:
+        web.close()
+        print(f"網頁對照：拍了 {len(web.done)} 步，放在 {WEB_DIR}" + ("；沒拍到的：" + "；".join(web.problems) if web.problems else ""))
 
 
 if __name__ == "__main__":

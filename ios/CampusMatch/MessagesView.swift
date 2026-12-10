@@ -1,6 +1,21 @@
 import SwiftUI
 
-/// 訊息中心：申請、邀請和隊伍群組都在這裡，新訊息會即時出現
+/// .im：訊息頁那一張大卡片——白底、深色框、圓角 16、黃色位移陰影，高度佔滿頁首和底部選單之間（網頁用 100dvh 算，這裡直接填滿）
+struct ImCard<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+    var body: some View {
+        VStack(spacing: 0) { content() }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .background(Fomo.card)
+            .clipShape(RoundedRectangle(cornerRadius: 14))
+            .padding(2)
+            .background { RoundedRectangle(cornerRadius: 16).fill(Fomo.yellow).offset(x: 3, y: 4) }
+            .background { RoundedRectangle(cornerRadius: 16).fill(Fomo.card) }
+            .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(Fomo.ink, lineWidth: 2) }
+    }
+}
+
+/// 訊息中心（Messages.vue 的列表）：申請、邀請和隊伍群組都在這裡，新訊息會即時出現
 struct MessagesView: View {
     @EnvironmentObject var app: AppState
     @State private var keyword = ""
@@ -11,75 +26,88 @@ struct MessagesView: View {
     private var visible: [Conversation] { app.conversations.filter { (category == "all" || $0.kind == category) && $0.matches(keyword) } }
 
     var body: some View {
-        PageScroll {
-            PageHeader(title: L("訊息中心"), lead: L("申請、邀請和隊伍群組都在這裡，新訊息會即時出現。"))
-            VStack(alignment: .leading, spacing: 12) {
-                TextField(L("搜尋對話或成員"), text: $keyword).autocorrectionDisabled().textInputAutocapitalization(.never).fieldBox()
-                FlowLayout(spacing: 8) {
-                    FilterPill(text: L("全部"), on: category == "all") { category = "all" }
-                    FilterPill(text: L("洽談"), on: category == "TALK", badge: unread("TALK")) { category = "TALK" }
-                    FilterPill(text: L("隊伍群組"), on: category == "TEAM", badge: unread("TEAM")) { category = "TEAM" }
-                }
-                if !app.convLoaded { LoadingRow() }
-                else if app.conversations.isEmpty {
-                    EmptyState(title: L("還沒有對話"), note: L("申請加入一隊、開隊，或收到邀請之後，對話會出現在這裡。"), pose: .phone) {
-                        Button(L("去找隊友")) { app.tab = .teams }.buttonStyle(.fomo(.primary, small: true))
-                    }
-                } else {
-                    let all = visible
-                    group(L("我的隊伍"), all.filter { $0.isTeam && !$0.readOnly })
-                    group(L("洽談中"), all.filter { !$0.isTeam && !$0.readOnly })
-                    let ended = all.filter { $0.readOnly }
-                    if !ended.isEmpty {
-                        Button(action: { showEnded.toggle() }) {
-                            HStack {
-                                Text(F("已結束的對話（{0}）", ended.count)).font(.footnote.weight(.heavy)).foregroundStyle(Fomo.ink)
-                                Spacer(minLength: 0)
-                                Image(systemName: showEnded ? "chevron.up" : "chevron.down").font(.footnote.weight(.bold)).foregroundStyle(Fomo.ink)
-                            }
-                            .frame(minHeight: 44).contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .overlay(alignment: .top) { Rectangle().fill(Fomo.line).frame(height: 1.5) }
-                        if showEnded { ForEach(ended) { c in row(c) } }
-                    }
-                }
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 0) {                                                     // .head
+                H1(L("訊息中心")).mb(6)
+                Lead(L("申請、邀請和隊伍群組都在這裡，新訊息會即時出現。"))
             }
-            .card(padding: 14)
+            .mb(10)
+            ImCard {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) { list }.padding(14).frame(maxWidth: .infinity, alignment: .leading)   // .im-list
+                }
+                .scrollDismissesKeyboard(.interactively)
+                .refreshable { await app.loadConversations() }
+            }
         }
+        .padding(.horizontal, 10).padding(.top, 14).padding(.bottom, 12)
+        .background(Fomo.bg)
         .task { if !app.convLoaded { await app.loadConversations() } }
-        .refreshable { await app.loadConversations() }
+    }
+
+    @ViewBuilder private var list: some View {
+        TextField("", text: $keyword, prompt: Placeholder(L("搜尋對話或成員"), search: true)).autocorrectionDisabled().textInputAutocapitalization(.never).submitLabel(.search).searchBox()
+        FlowLayout(spacing: 6) {                                                                          // .im-cats
+            FilterPill(text: L("全部"), on: category == "all", fontSize: 12, padding: EdgeInsets(v: 5, h: 12)) { category = "all" }
+            FilterPill(text: L("洽談"), on: category == "TALK", badge: unread("TALK"), fontSize: 12, padding: EdgeInsets(v: 5, h: 12)) { category = "TALK" }
+            FilterPill(text: L("隊伍群組"), on: category == "TEAM", badge: unread("TEAM"), fontSize: 12, padding: EdgeInsets(v: 5, h: 12)) { category = "TEAM" }
+        }
+        .mt(10).mb(2)
+        if !app.convLoaded { LoadingRow() }
+        else if app.conversations.isEmpty {
+            EmptyState(title: L("還沒有對話"), note: L("申請加入一隊、開隊，或收到邀請之後，對話會出現在這裡。"), pose: .phone, size: 124) {
+                Button(L("去找隊友")) { app.go(.teams) }.buttonStyle(.fomo(.primary, small: true)).mt(12)
+            }
+        } else {
+            let all = visible
+            group(L("我的隊伍"), all.filter { $0.isTeam && !$0.readOnly })
+            group(L("洽談中"), all.filter { !$0.isTeam && !$0.readOnly })
+            let ended = all.filter { $0.readOnly }
+            if !ended.isEmpty {
+                Button(action: { showEnded.toggle() }) {
+                    HStack(alignment: .center, spacing: 10) {
+                        Text(F("已結束的對話（{0}）", ended.count)).css(13, 800).block()
+                        Ico(name: "down", size: 18).foregroundStyle(Fomo.ink).rotationEffect(.degrees(showEnded ? 180 : 0))
+                    }
+                    .padding(.horizontal, 10).padding(.vertical, 11).padding(.top, 1.5).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).ruleTop(Fomo.line, 1.5).mt(10)
+                .accessibilityAddTraits(showEnded ? .isSelected : [])
+                if showEnded { ForEach(ended) { c in row(c) } }
+            }
+        }
     }
 
     @ViewBuilder private func group(_ title: String, _ items: [Conversation]) -> some View {
         if !items.isEmpty {
-            Text(title).font(.footnote.weight(.heavy)).foregroundStyle(Fomo.muted).padding(.top, 4)
+            Text(title).css(12, 800, color: Fomo.muted).padding(.horizontal, 4).mt(14).mb(6)                 // .im-list h4
             ForEach(items) { c in row(c) }
         }
     }
 
+    /// .im-item：頭像、對話名稱、一行說明、最後一則訊息；右邊是時間和未讀數
     private func row(_ c: Conversation) -> some View {
         Button(action: { app.push(.chat(c.id)) }) {
-            HStack(alignment: .top, spacing: 12) {
-                if c.isTeam { TeamAvatar(size: 42) } else { AvatarView(name: c.peer?.name, size: 42, ring: true) }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(c.title).font(.subheadline.weight(.heavy)).foregroundStyle(Fomo.ink).lineLimit(1)
-                    Text(c.subtitle).font(.caption).foregroundStyle(Fomo.muted).lineLimit(1)
-                    Text(c.preview(myId: app.me?.id)).font(.footnote).foregroundStyle(Fomo.ink).lineLimit(1)
+            HStack(alignment: .top, spacing: 10) {
+                if c.isTeam { AvatarDot(team: true) } else { AvatarDot(name: c.peer?.name, ring: true) }
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(c.title).css(15, 800).lineLimit(1)
+                    Text(c.subtitle).css(12, color: Fomo.muted).lineLimit(1)
+                    Text(c.preview(myId: app.me?.id)).css(13).lineLimit(1)
                 }
-                Spacer(minLength: 0)
+                .block()
                 VStack(alignment: .trailing, spacing: 4) {
-                    Text(Fmt.shortTime(c.lastMessageAt)).font(.caption).foregroundStyle(Fomo.muted)
-                    if c.unread > 0 { CountBadge(count: c.unread) }
+                    Text(Fmt.shortTime(c.lastMessageAt)).css(12, color: Fomo.muted).nowrap()
+                    if c.unread > 0 { CountBadge(count: c.unread, ring: .white) }
                 }
             }
-            .padding(.vertical, 6).contentShape(Rectangle())
+            .padding(.horizontal, 10).padding(.vertical, 11).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
 }
 
-/// 一個對話：洽談（申請或邀請的兩個人）或隊伍群組
+/// 一個對話（Messages.vue 打開對話的樣子）：洽談（申請或邀請的兩個人）或隊伍群組
 struct ChatView: View {
     @EnvironmentObject var app: AppState
     let conversationId: Int
@@ -91,140 +119,140 @@ struct ChatView: View {
     @State private var loadingOld = false
     @State private var draft = ""
     @State private var busy = false
-    @State private var asking: String?
     @FocusState private var typing: Bool
     private let pageSize = 50
 
     var body: some View {
-        VStack(spacing: 0) {
+        ImCard {
             if let c = conv {
                 header(c)
-                if c.isTeam, let t = team, t.isMember, t.active { RegistrationTrackView(team: t) { team = $0 } }
+                if c.isTeam, let t = team, t.active { RegistrationTrackView(team: t) { team = $0 } }
+                if !c.isTeam, let p = c.peer { strip(c, p) }
                 ScrollViewReader { proxy in
                     ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 10) {
-                            if hasMore { Button(L("看更早的訊息")) { Task { await loadOlder(proxy) } }.buttonStyle(.fomo(.white, small: true)).disabled(loadingOld).frame(maxWidth: .infinity) }
+                        LazyVStack(alignment: .leading, spacing: 10) {                                    // .im-body
+                            if hasMore { Button(L("看更早的訊息")) { Task { await loadOlder(proxy) } }.buttonStyle(.fomoTiny()).disabled(loadingOld).block(.center) }
                             ForEach(log.display) { entry in
                                 switch entry {
                                 case .day(let label, _): SystemLine(text: label, time: "")
                                 case .row(let r): row(r)
                                 }
                             }
-                            if log.rows.isEmpty { T("還沒有訊息，打個招呼吧。").font(.subheadline).foregroundStyle(Fomo.muted).frame(maxWidth: .infinity).padding(.vertical, 30) }
-                            Color.clear.frame(height: 1).id("bottom")
+                            if log.rows.isEmpty { Text(L("還沒有訊息，打個招呼吧。")).css(15, color: Fomo.muted).block(.center).padding(.vertical, 30) }
+                            Color.clear.frame(height: 0).id("bottom")
                         }
-                        .padding(.horizontal, 14).padding(.vertical, 12)
+                        .padding(12)
                     }
-                    .background(Fomo.bg)
                     .scrollDismissesKeyboard(.interactively)
                     .onChange(of: log.rows.last?.id) { _, _ in withAnimation { proxy.scrollTo("bottom", anchor: .bottom) } }
+                    .onChange(of: typing) { _, on in if on { DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { withAnimation { proxy.scrollTo("bottom", anchor: .bottom) } } } }
                     .onAppear { proxy.scrollTo("bottom", anchor: .bottom) }
                 }
-                if !c.noteText.isEmpty {
-                    Text(c.noteText).font(.caption).foregroundStyle(Fomo.muted).fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14).padding(.vertical, 8).background(Fomo.cream)
-                }
+                if !c.noteText.isEmpty { Text(c.noteText).css(12, color: Fomo.muted).multilineTextAlignment(.center).block(.center).padding(.top, 2).padding(.bottom, 6) }      // .im-note
                 if !c.readOnly { composer }
             } else {
-                LoadingRow().frame(maxHeight: .infinity).background(Fomo.bg)
+                LoadingRow().frame(maxHeight: .infinity)
             }
         }
+        .padding(.horizontal, 10).padding(.top, 14).padding(.bottom, 14)
         .background(Fomo.bg)
-        .navigationTitle(conv?.title ?? L("訊息")).navigationBarTitleDisplayMode(.inline)
-        .toolbar(.hidden, for: .tabBar)
         .task { await open() }
         .task {
             for await event in app.events() { await handle(event) }
         }
         .onDisappear { if app.activeConversation == conversationId { app.activeConversation = nil } }
-        .confirmationDialog(asking == "decline" ? L("婉拒後這個對話會改成唯讀。") : (conv?.withdrawText.question ?? ""), isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }), titleVisibility: .visible) {
-            if asking == "decline" { Button(L("婉拒"), role: .destructive) { Task { await respond("decline") } } }
-            else { Button(conv?.withdrawText.button ?? "", role: .destructive) { Task { await respond("withdraw") } } }
-            Button(L("取消"), role: .cancel) {}
-        }
     }
 
     // MARK: 上面那一塊：這是誰、可以做什麼
 
+    /// .im-head
     @ViewBuilder private func header(_ c: Conversation) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if c.isTeam {
-                FlowLayout(spacing: 6) {
-                    if let comp = c.competition { Tag(text: comp.name, tone: .yellow) }
+        FlowLayout(spacing: 14, lineSpacing: 10, between: true) {
+            FlowLayout(spacing: 10) {                                                                     // .who
+                Button(action: { app.back() }) { Ico(name: "back", size: 16) }.buttonStyle(.fomoTiny()).accessibilityLabel(Text(L("回對話列表")))
+                if c.isTeam {
+                    AvatarDot(team: true)
+                    Text(c.team.title).css(17, 700)
                     if let t = team { Tag(text: Labels.statusName(t.status) + (t.status == "OPEN" ? F(" · 還缺 {0} 人", t.need) : ""), tone: statusTone(t.status)) }
+                } else {
+                    AvatarDot(name: c.peer?.name, ring: true)
+                    Text(c.peer?.name ?? "").css(17, 700)
+                    Tag(text: c.contextText, tone: .peach)
                 }
-                HStack(spacing: 8) {
-                    HStack(spacing: -6) { ForEach((c.members ?? []).prefix(4)) { m in AvatarView(name: m.name, size: 28, ring: true) } }
-                    Text(F("{0} 人", "\((c.members ?? []).count)" + (team.map { F("／{0}", $0.teamSize) } ?? ""))).font(.footnote.weight(.heavy)).foregroundStyle(Fomo.ink)
-                    Spacer(minLength: 0)
+            }
+            FlowLayout(spacing: 10) {                                                                     // .row
+                if c.isTeam {
+                    HStack(spacing: 4) { ForEach((c.members ?? []).prefix(4)) { m in AvatarDot(name: m.name, small: true, ring: true) } }
+                    Text(F("{0} 人", "\((c.members ?? []).count)" + (team.map { F("／{0}", $0.teamSize) } ?? ""))).css(13, 800)
                     Button(L("成員與邀請")) { app.push(.team(c.team.id), on: .teams) }.buttonStyle(.fomo(.white, small: true))
-                }
-            } else {
-                Tag(text: c.contextText, tone: .peach)
-                if let p = c.peer {
-                    FlowLayout(spacing: 6) {
-                        Text(p.whoLine).font(.footnote.weight(.heavy)).foregroundStyle(Fomo.ink).padding(.vertical, 4)
-                        ForEach((peer?.skills ?? []).prefix(4)) { s in Tag(text: S(s.name) + " " + S(s.tier), tone: .line) }
-                    }
-                }
-                HStack(spacing: 8) {
+                } else {
                     if c.awaitingMe {
                         Button(L("接受")) { Task { await respond("accept") } }.buttonStyle(.fomo(.primary, small: true)).disabled(busy)
-                        Button(L("婉拒")) { asking = "decline" }.buttonStyle(.fomo(.white, small: true)).disabled(busy)
-                    } else if c.awaitingPeer {
-                        Button(c.withdrawText.button) { asking = "withdraw" }.buttonStyle(.fomo(.white, small: true)).disabled(busy)
+                        ConfirmButton(title: L("婉拒"), question: L("婉拒後這個對話會改成唯讀。"), yes: L("婉拒")) { Task { await respond("decline") } }.disabled(busy)
+                    } else if c.engagement?.status == "PENDING" {
+                        ConfirmButton(title: c.withdrawText.button, question: c.withdrawText.question, yes: c.withdrawText.button) { Task { await respond("withdraw") } }.disabled(busy)
                     }
-                    Spacer(minLength: 0)
-                    if let p = c.peer { Button(L("看履歷")) { app.push(.resume(p.id)) }.buttonStyle(.fomo(.ghost, small: true)) }
                     Button(L("看隊伍")) { app.push(.team(c.team.id), on: .teams) }.buttonStyle(.fomo(.white, small: true))
                 }
             }
         }
-        .padding(.horizontal, 14).padding(.vertical, 10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Fomo.paper)
-        .overlay(alignment: .bottom) { Rectangle().fill(Fomo.ink).frame(height: 2) }
+        .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 10 + 1.5)
+        .block().ruleBottom(Fomo.line, 1.5)
+    }
+
+    /// .im-strip：洽談對象的系級與幾項技能，右邊可以看履歷
+    private func strip(_ c: Conversation, _ p: Conversation.Peer) -> some View {
+        FlowLayout(spacing: 8, pushLast: true) {
+            Text(p.whoLine).css(13, 800)
+            ForEach((peer?.skills ?? []).prefix(4)) { s in Tag(text: S(s.name) + " " + S(s.tier), tone: .line) }
+            Button(action: { app.push(.resume(p.id)) }) { Text(L("看履歷")).css(13, 800).underline() }.buttonStyle(.plain)
+        }
+        .padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 8 + 1.5)
+        .block().background(Fomo.cream).ruleBottom(Fomo.line, 1.5)
     }
 
     // MARK: 訊息
 
+    /// .im-msg：上面一行「誰 · 幾點」，下面是泡泡。自己的靠右、淺橘底
     @ViewBuilder private func row(_ r: ChatRow) -> some View {
         let m = r.message
         if m.kind == "SYSTEM" { SystemLine(text: S(m.body), time: Fmt.clock(m.createdAt)) }
         else {
             let mine = m.senderId == app.me?.id
             VStack(alignment: mine ? .trailing : .leading, spacing: 3) {
-                Text((mine ? L("你") : (m.senderName ?? "")) + " · " + (r.state == .sending ? L("傳送中") : r.state == .failed ? L("沒有送出") : Fmt.clock(m.createdAt)))
-                    .font(.caption2).foregroundStyle(Fomo.muted)
+                Text((mine ? L("你") : (m.senderName ?? "")) + " · " + (r.state == .sending ? L("傳送中") : r.state == .failed ? L("沒有送出") : Fmt.clock(m.createdAt))).css(12, color: Fomo.muted)
                 // 同學打的字照原文顯示，不翻譯
-                Text(m.deleted == true ? L("（這則訊息已過保存期限）") : m.body)
-                    .font(.subheadline).foregroundStyle(Fomo.ink).multilineTextAlignment(.leading).textSelection(.enabled)
-                    .padding(.horizontal, 13).padding(.vertical, 9)
-                    .background(mine ? Fomo.peach : Fomo.card)
+                Text(m.deleted == true ? L("（這則訊息已過保存期限）") : m.body).css(15).multilineTextAlignment(.leading).textSelection(.enabled)
+                    .padding(.horizontal, 14).padding(.vertical, 10)
+                    .background(r.state == .failed ? Fomo.redBg : mine ? Fomo.peach : Fomo.greyBg)
                     .clipShape(RoundedRectangle(cornerRadius: 16))
-                    .overlay { RoundedRectangle(cornerRadius: 16).stroke(mine ? Fomo.ink : Fomo.line, lineWidth: 1.5) }
                     .opacity(r.state == .sending ? 0.6 : 1)
                 if r.state == .failed {
-                    HStack(spacing: 6) {
-                        Text(r.error ?? "").font(.caption.weight(.heavy)).foregroundStyle(Fomo.orangeDark)
-                        Button(L("再送一次")) { resend(r) }.buttonStyle(.fomo(.white, small: true))
-                        Button(L("刪掉")) { log.drop(r.id) }.buttonStyle(.fomo(.ghost, small: true))
+                    FlowLayout(spacing: 6) {
+                        Text(r.error ?? "").css(13, 800, color: Fomo.orangeDark)
+                        Button(L("再送一次")) { resend(r) }.buttonStyle(.fomoTiny())
+                        Button(L("刪掉")) { log.drop(r.id) }.buttonStyle(.fomoTiny())
                     }
                 }
             }
             .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading)
-            .padding(mine ? .leading : .trailing, 44)
+            .padding(mine ? .leading : .trailing, 35)                                                          // .im-msg 的 max-width: 90%
         }
     }
 
+    /// .im-foot：輸入框（字跟著外面的 label，13px 粗體）和「傳送」
     private var composer: some View {
         HStack(alignment: .bottom, spacing: 10) {
-            TextField(L("輸入訊息…"), text: $draft, axis: .vertical).lineLimit(1...5).focused($typing).padding(.vertical, 10).fieldBox()
+            TextField("", text: $draft, prompt: Placeholder(L("輸入訊息…"), search: true), axis: .vertical).lineLimit(1...5).focused($typing)
+                .font(.px(13, 800)).foregroundStyle(Fomo.ink).tint(Fomo.orange)
+                .padding(.horizontal, 13 + 1.5).padding(.vertical, 10 + 1.5).frame(minHeight: 44)
+                .background(Fomo.card).clipShape(RoundedRectangle(cornerRadius: 12))
+                .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(typing ? Fomo.ink : Fomo.lineStrong, lineWidth: 1.5) }
+                .background { if typing { RoundedRectangle(cornerRadius: 15).fill(Fomo.yellow).padding(-3) } }
+                .accessibilityLabel(Text(L("輸入訊息")))
             Button(L("傳送")) { send() }.buttonStyle(.fomo).disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
-        .padding(.horizontal, 14).padding(.vertical, 10)
-        .background(Fomo.paper)
-        .overlay(alignment: .top) { Rectangle().fill(Fomo.ink).frame(height: 2) }
+        .padding(10).padding(.top, 1.5).ruleTop(Fomo.line, 1.5)
         .onChange(of: draft) { _, new in if new.count > 2000 { draft = String(new.prefix(2000)) } }
     }
 
@@ -339,15 +367,15 @@ struct ChatView: View {
     }
 }
 
-/// 對話中間的一行：日期，或系統訊息
+/// .im-sys：對話中間的一行——日期，或系統訊息（後面接時間）
 struct SystemLine: View {
     let text: String
     let time: String
     var body: some View {
-        (Text(text) + Text(time.isEmpty ? "" : P("　") + time).foregroundStyle(Fomo.faint))
-            .font(.caption).foregroundStyle(Fomo.muted).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, 12).padding(.vertical, 5)
-            .background(Fomo.cream).clipShape(Capsule())
-            .frame(maxWidth: .infinity)
+        (Text(text) + Text(time.isEmpty ? "" : "  " + time))
+            .css(12, color: Fomo.muted).multilineTextAlignment(.center)
+            .padding(.horizontal, 13).padding(.vertical, 5)
+            .background(Fomo.greyBg).clipShape(RoundedRectangle(cornerRadius: 20))
+            .block(.center).padding(.horizontal, 14)
     }
 }

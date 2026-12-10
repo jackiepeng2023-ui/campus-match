@@ -55,3 +55,41 @@ public final class UIGraphicsImageRenderer {
 public struct UITextContentType: Hashable, Sendable {
     public static let username = UITextContentType(), password = UITextContentType(), newPassword = UITextContentType(), name = UITextContentType(), emailAddress = UITextContentType(), oneTimeCode = UITextContentType()
 }
+
+// 以下是網頁樣式的畫面（Theme.swift、RootTabView.swift）用到的部分：字體、鍵盤通知
+public final class UIFontDescriptor: @unchecked Sendable {
+    public struct AttributeName: Hashable, Sendable { public static let name = AttributeName(), cascadeList = AttributeName(), family = AttributeName(), size = AttributeName(), characterSet = AttributeName(); let id = UUID() }
+    public init(fontAttributes attributes: [AttributeName: Any] = [:]) {}
+    public func addingAttributes(_ attributes: [AttributeName: Any] = [:]) -> UIFontDescriptor { self }
+}
+public final class UIFont: @unchecked Sendable {
+    public init(descriptor: UIFontDescriptor, size pointSize: CGFloat) {}
+    public var lineHeight: CGFloat { 0 }
+    public var ascender: CGFloat { 0 }
+    public var descender: CGFloat { 0 }
+    public var leading: CGFloat { 0 }
+    public var pointSize: CGFloat { 0 }
+    public var fontName: String { "" }
+}
+/// 真的 SDK 裡 UIFont 可以直接轉成 CTFont（toll-free bridging）
+public typealias CTFont = UIFont
+public final class UIFontMetrics: @unchecked Sendable {
+    public static let `default` = UIFontMetrics()
+    public func scaledFont(for font: UIFont) -> UIFont { font }
+    public func scaledValue(for value: CGFloat) -> CGFloat { value }
+}
+public extension UIResponder {
+    nonisolated static var keyboardWillShowNotification: Notification.Name { Notification.Name("UIKeyboardWillShowNotification") }
+    nonisolated static var keyboardWillHideNotification: Notification.Name { Notification.Name("UIKeyboardWillHideNotification") }
+}
+public extension UIScrollView {
+    var adjustedContentInsetTop: CGFloat { 0 }
+}
+public extension UIView {
+    var window: UIWindow? { nil }
+    func convert(_ rect: CGRect, to view: UIView?) -> CGRect { rect }
+    var superview: UIView? { nil }
+    func layoutIfNeeded() {}
+    func sizeThatFits(_ size: CGSize) -> CGSize { size }
+}
+public extension UIWindow { var safeAreaInsets: UIEdgeInsets { UIEdgeInsets() } }

@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// 個人頁的「成長方向」：想參加的比賽還缺哪些技能（固定規則計算，不經過 AI），加上 AI 成長建議
+/// 個人頁的「成長方向」（Profile.vue 的成長分頁）：想參加的比賽還缺哪些技能（固定規則計算，不經過 AI），加上 AI 成長建議
 struct GrowthView: View {
     @EnvironmentObject var app: AppState
     @State private var wanted: [Competition]?
@@ -14,56 +14,56 @@ struct GrowthView: View {
     private var recs: [Competition] { (gaps ?? []).filter { c in !(wanted ?? []).contains { $0.id == c.id } } }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            VStack(alignment: .leading, spacing: 12) {
-                T("想參加的比賽，還缺哪些技能").font(.title3.weight(.black)).foregroundStyle(Fomo.ink)
-                small(L("拿比賽需要的技能和你的技能階級比對，由固定規則計算，不經過 AI。先列你自己選的比賽；還沒選的時候，列系統推薦的幾場。"))
+        VStack(alignment: .leading, spacing: 22) {
+            VStack(alignment: .leading, spacing: 0) {                                                     // .panel
+                H2(L("想參加的比賽，還缺哪些技能")).mb(6)
+                SubSmall(L("拿比賽需要的技能和你的技能階級比對，由固定規則計算，不經過 AI。先列你自己選的比賽；還沒選的時候，列系統推薦的幾場。")).mb(10)
                 if let mine = wanted, gaps != nil {
-                    if mine.isEmpty { small(L("你還沒有選想參加的比賽，所以先列系統推薦的。看到想參加的按「想參加」，之後這裡就先列你選的。")) }
+                    if mine.isEmpty { SubSmall(L("你還沒有選想參加的比賽，所以先列系統推薦的。看到想參加的按「想參加」，之後這裡就先列你選的。")).mb(10) }
                     else {
-                        small(F("這 {0} 場是你自己選的（最多 {1} 場），照報名截止日排，近的在前；已經截止的排最後。在「找比賽」或比賽頁按「想參加」可以再加。", mine.count, limit))
-                        ForEach(mine) { c in item(c, mine: true) }
-                        Button(L(showRec ? "收起系統推薦的比賽" : "看系統推薦的比賽")) { showRec.toggle() }.buttonStyle(.fomo(.white, small: true))
+                        SubSmall(F("這 {0} 場是你自己選的（最多 {1} 場），照報名截止日排，近的在前；已經截止的排最後。在「找比賽」或比賽頁按「想參加」可以再加。", mine.count, limit)).mb(10)
+                        ForEach(Array(mine.enumerated()), id: \.element.id) { i, c in item(c, mine: true, first: i == 0) }
+                        Button(L(showRec ? "收起系統推薦的比賽" : "看系統推薦的比賽")) { showRec.toggle() }.buttonStyle(.fomo(.white, small: true)).mt(14)
                     }
                     if mine.isEmpty || showRec { recommended(hasMine: !mine.isEmpty) }
-                } else { T("整理中…").font(.footnote).foregroundStyle(Fomo.muted).padding(.vertical, 8) }
+                } else { Text(L("整理中…")).css(15, color: Fomo.muted).block(.center).padding(.vertical, 30) }
             }
-            .card()
+            .panel()
             GrowthPromptView()
         }
         .task { await load() }
     }
 
-    private func small(_ text: String) -> some View { Text(text).font(.caption).foregroundStyle(Fomo.muted).fixedSize(horizontal: false, vertical: true) }
-
     @ViewBuilder private func recommended(hasMine: Bool) -> some View {
-        if hasMine { T("系統推薦的比賽").font(.headline.weight(.heavy)).foregroundStyle(Fomo.ink).padding(.top, 4) }
-        small(L("排序依據：和你的技能越相符的排越前面；一樣相符的，報名截止日近的在前；再一樣就照名稱。學制不符、報名已截止、和你的技能沒有重疊的比賽不列。"))
+        if hasMine { H3(L("系統推薦的比賽")).mt(18) }
+        SubSmall(L("排序依據：和你的技能越相符的排越前面；一樣相符的，報名截止日近的在前；再一樣就照名稱。學制不符、報名已截止、和你的技能沒有重疊的比賽不列。")).mb(10)
         if recs.isEmpty {
             let any = !(gaps ?? []).isEmpty
-            EmptyState(title: L(any ? "推薦的幾場你都選了" : "目前沒有可以比對的比賽"), note: L(any ? "到「找比賽」可以看全部的比賽。" : "先到「編輯履歷」做技能自評，或到「找比賽」看看。"), pose: nil).softCard()
+            EmptyState(title: L(any ? "推薦的幾場你都選了" : "目前沒有可以比對的比賽"), note: L(any ? "到「找比賽」可以看全部的比賽。" : "先到「編輯履歷」做技能自評，或到「找比賽」看看。"), pose: nil)
         }
-        ForEach(recs) { c in item(c, mine: false) }
+        ForEach(Array(recs.enumerated()), id: \.element.id) { i, c in item(c, mine: false, first: i == 0 && !hasMine) }
     }
 
-    /// 一場比賽：已具備、還缺，可以找隊友或看比賽
-    @ViewBuilder private func item(_ c: Competition, mine: Bool) -> some View {
+    /// .gap-item：一場比賽——已具備、還缺，可以找隊友或看比賽。每一場上面一條線（第一場沒有）
+    @ViewBuilder private func item(_ c: Competition, mine: Bool, first: Bool) -> some View {
         let lacking = c.lacking
-        VStack(alignment: .leading, spacing: 9) {
-            Text(c.displayName).font(.headline.weight(.heavy)).foregroundStyle(Fomo.ink).fixedSize(horizontal: false, vertical: true)
-            Text(c.growthDeadline).font(.caption).foregroundStyle(c.urgent ? Fomo.orangeDark : Fomo.muted)
-            if mine, let w = c.growthWarning { Text(w).font(.caption.weight(.heavy)).foregroundStyle(Fomo.orangeDark).fixedSize(horizontal: false, vertical: true) }
-            FlowLayout(spacing: 6) {
-                T("已具備").font(.caption).foregroundStyle(Fomo.muted).padding(.vertical, 4)
-                ForEach(c.strengths ?? []) { s in Tag(text: S(s.name), tone: .green) }
-                if (c.strengths ?? []).isEmpty { T("還沒有").font(.caption).foregroundStyle(Fomo.muted).padding(.vertical, 4) }
+        VStack(alignment: .leading, spacing: 10) {
+            FlowLayout(spacing: 10, between: true) {
+                H3(c.displayName)
+                SubSmall(c.growthDeadline)
             }
-            FlowLayout(spacing: 6) {
-                T("還缺").font(.caption).foregroundStyle(Fomo.muted).padding(.vertical, 4)
-                ForEach(lacking) { s in Tag(text: s.lackText, tone: .peach) }
-                if lacking.isEmpty { T("都具備了").font(.caption).foregroundStyle(Fomo.muted).padding(.vertical, 4) }
+            if mine, let w = c.growthWarning { Text(w).css(13, 800, color: Fomo.orangeDark) }
+            FlowLayout(spacing: 8) {
+                SubSmall(L("已具備"))
+                ForEach(c.strengths ?? []) { s in Tag(text: S(s.name), tone: .green) }
+                if (c.strengths ?? []).isEmpty { SubSmall(L("還沒有")) }
             }
             FlowLayout(spacing: 8) {
+                SubSmall(L("還缺"))
+                ForEach(lacking) { s in Tag(text: s.lackText, tone: .peach) }
+                if lacking.isEmpty { SubSmall(L("都具備了")) }
+            }
+            FlowLayout(spacing: 10) {
                 if !mine { Button(L("想參加")) { Task { await setWant(c, true) } }.buttonStyle(.fomo(.primary, small: true)).disabled(busy) }
                 if let first = lacking.first {
                     Button(F("找會「{0}」的隊友", S(first.name))) { Task { await app.open(link: "/teams?tab=people&skill=\(first.skillId)") } }.buttonStyle(.fomo(mine ? .primary : .white, small: true))
@@ -72,9 +72,7 @@ struct GrowthView: View {
                 if mine { Button(L("不想參加了")) { Task { await setWant(c, false) } }.buttonStyle(.fomo(.ghost, small: true)).disabled(busy) }
             }
         }
-        .padding(14).frame(maxWidth: .infinity, alignment: .leading)
-        .background(mine ? Fomo.cream : Fomo.paper).clipShape(RoundedRectangle(cornerRadius: 14))
-        .overlay { RoundedRectangle(cornerRadius: 14).stroke(mine ? Fomo.lineStrong : Fomo.line, lineWidth: 1.5) }
+        .block().padding(.top, first ? 6 : 16 + 1.5).padding(.bottom, 16).ruleTop(Fomo.line, first ? 0 : 1.5)
     }
 
     private func load() async {
@@ -113,30 +111,28 @@ struct GrowthPromptView: View {
     @State private var prompt = ""
     @State private var notice = ""
     @State private var fallback = ""
-    /// 確認視窗裡要講的話（視窗開著的時候，底下的提示看不到）
-    @State private var sheetNote = ""
     @State private var busy = false
 
     private var ready: Bool { !goal.trimmingCharacters(in: .whitespaces).isEmpty && !question.trimmingCharacters(in: .whitespaces).isEmpty }
     private var request: AdviceBody { AdviceBody(goal: goal, question: question, sections: (status?.sections ?? []).map { $0.key }.filter { picked.contains($0) }) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            T("AI 成長建議").font(.title3.weight(.black)).foregroundStyle(Fomo.ink)
-            small(L("先填成長目標與想問的問題，再選一種方式。兩種方式平台都不保存內容與回答。"))
-            LabeledField(label: L("成長目標")) {
-                TextField(L("例：畢業後成為前端工程師"), text: $goal, axis: .vertical).lineLimit(1...3).padding(.vertical, 10).fieldBox()
-                    .onChange(of: goal) { _, new in let m = status?.maxGoal ?? 200; if new.count > m { goal = String(new.prefix(m)) } }
+        VStack(alignment: .leading, spacing: 0) {                                                         // section.card
+            H3(L("AI 成長建議")).mb(8)
+            SubSmall(L("先填成長目標與想問的問題，再選一種方式。兩種方式平台都不保存內容與回答。")).mb(10)
+            VStack(alignment: .leading, spacing: 12) {
+                LabeledField(label: L("成長目標")) {
+                    TextField("", text: $goal, prompt: Placeholder(L("例：畢業後成為前端工程師"))).fieldBox()
+                        .onChange(of: goal) { _, new in let m = status?.maxGoal ?? 200; if new.count > m { goal = String(new.prefix(m)) } }
+                }
+                LabeledField(label: L("我想問的問題")) {
+                    TextField("", text: $question, prompt: Placeholder(L("例：下學期該補什麼、該參加哪種比賽？"))).fieldBox()
+                        .onChange(of: question) { _, new in let m = status?.maxQuestion ?? 500; if new.count > m { question = String(new.prefix(m)) } }
+                }
             }
-            LabeledField(label: L("我想問的問題")) {
-                TextField(L("例：下學期該補什麼、該參加哪種比賽？"), text: $question, axis: .vertical).lineLimit(1...4).padding(.vertical, 10).fieldBox()
-                    .onChange(of: question) { _, new in let m = status?.maxQuestion ?? 500; if new.count > m { question = String(new.prefix(m)) } }
-            }
-            if !ready { small(L("兩格都填了才能繼續。請不要寫別人的姓名或聯絡方式。")) }
-            Rectangle().fill(Fomo.line).frame(height: 1.5)
-            wayOne
-            Rectangle().fill(Fomo.line).frame(height: 1.5)
-            wayTwo
+            if !ready { Hint(L("兩格都填了才能繼續。請不要寫別人的姓名或聯絡方式。")).mt(4).mb(10) }
+            VStack(alignment: .leading, spacing: 8) { wayOne }.block().padding(.top, 16 + 1.5).ruleTop(Fomo.line, 1.5).mt(18)      // .way
+            VStack(alignment: .leading, spacing: 8) { wayTwo }.block().padding(.top, 16 + 1.5).ruleTop(Fomo.line, 1.5).mt(18)
         }
         .card()
         .task {
@@ -147,107 +143,101 @@ struct GrowthPromptView: View {
                 if DevShots.flag("answer"), let p = confirm { await send(p) }
             }
         }
-        .sheet(item: $confirm) { p in confirmSheet(p) }
+        .fomoModal(item: $confirm, head: { _ in H2(L("送出前請確認")) }, content: { p in confirmBody(p) }, footer: { p in
+            FlowLayout(spacing: 10) {
+                Button(action: { Task { await send(p) } }) { Text(sending ? L("AI 回答中，請稍等…") : L("同意並送出")) }.buttonStyle(.fomo).disabled(sending)
+                Button(L("取消")) { if !sending { confirm = nil } }.buttonStyle(.fomo(.white)).disabled(sending)
+            }
+        })
     }
 
-    private func small(_ text: String) -> some View { Text(text).font(.caption).foregroundStyle(Fomo.muted).fixedSize(horizontal: false, vertical: true) }
-    private func urgent(_ text: String) -> some View { Text(text).font(.caption.weight(.heavy)).foregroundStyle(Fomo.orangeDark).fixedSize(horizontal: false, vertical: true) }
+    private func urgent(_ text: String) -> some View { Text(text).css(13, 800, color: Fomo.orangeDark) }
 
     // MARK: 方式一：請 AI 回答
 
     @ViewBuilder private var wayOne: some View {
-        HStack(spacing: 8) {
-            T("方式一：請 AI 回答").font(.headline.weight(.heavy)).foregroundStyle(Fomo.ink)
-            Spacer(minLength: 0)
+        FlowLayout(spacing: 10, between: true) {
+            H4(L("方式一：請 AI 回答"))
             if let s = status, s.available { Tag(text: s.leftText) }
         }
         if let s = status {
-            if let off = s.offText {
-                small(off)
-                if s.reason == "NO_CONSENT" { Button(L("到帳號設定")) { Task { await app.open(link: "/account?tab=settings") } }.buttonStyle(.fomo(.white, small: true)) }
-            } else {
-                small(L("系統只送「階級版」的資料：不含姓名、學號、Email、技能分數與修課成績。按下按鈕後會先列出這一次要送出的全部內容，你按「同意並送出」才會送。"))
-                T("要帶哪些資料（目標與問題一定會帶）").font(.footnote.weight(.heavy)).foregroundStyle(Fomo.ink)
-                FlowLayout(spacing: 8) {
-                    ForEach(s.sections) { sec in
-                        PickChip(text: S(sec.label), on: picked.contains(sec.key)) { if picked.contains(sec.key) { picked.remove(sec.key) } else { picked.insert(sec.key) } }
+            if s.reason == "NO_CONSENT" {
+                (Text(L("你還沒開啟「AI 助理使用外部語言模型」的同意，所以這裡不會把資料送到外部的 AI。要用的話先到")) + LinkText(L("帳號設定"), to: "/account?tab=settings", size: 13, weight: 400)
+                 + Text(L("開啟；不開啟也可以用方式二自己複製去貼。"))).css(13, color: Fomo.muted)
+            } else if let off = s.offText { SubSmall(off) }
+            else {
+                SubSmall(L("系統只送「階級版」的資料：不含姓名、學號、Email、技能分數與修課成績。按下按鈕後會先列出這一次要送出的全部內容，你按「同意並送出」才會送。"))
+                VStack(alignment: .leading, spacing: 0) {                                                 // fieldset.picks
+                    Text(L("要帶哪些資料（目標與問題一定會帶）")).css(13, 800).mb(6)
+                    FlowLayout(spacing: 18, lineSpacing: 6) {
+                        ForEach(s.sections) { sec in
+                            PickChip(text: S(sec.label), on: picked.contains(sec.key), plain: true) { if picked.contains(sec.key) { picked.remove(sec.key) } else { picked.insert(sec.key) } }
+                        }
                     }
                 }
-                Button(L("請 AI 回答")) { Task { await ask() } }.buttonStyle(.fomo(.primary, small: true)).disabled(busy || !ready || s.left <= 0)
-                if s.left <= 0 { small(s.usedUpText) }
+                .mt(4)
+                FlowLayout(spacing: 10) {
+                    Button(L("請 AI 回答")) { Task { await ask() } }.buttonStyle(.fomo(.primary, small: true)).disabled(busy || !ready || s.left <= 0)
+                    if s.left <= 0 { Hint(s.usedUpText) }
+                }
+                .mt(2)
             }
-        } else { small(L("確認中…")) }
+        } else { SubSmall(L("確認中…")) }
         if let a = answer {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
+            VStack(alignment: .leading, spacing: 0) {                                                     // .answer-box
+                FlowLayout(spacing: 10, between: true) {
                     Tag(text: S(a.label), tone: .yellow)
-                    Spacer(minLength: 0)
                     Button(L("複製回答")) { copy(a.answer, L("回答已複製")) }.buttonStyle(.fomo(.white, small: true))
                 }
-                Text(a.answer).font(.subheadline).foregroundStyle(Fomo.ink).lineSpacing(4).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-                if a.truncated { urgent(L("回答太長，後面被截斷了。可以把問題問得更具體再問一次。")) }
-                small(L("這段回答沒有保存，離開這一頁就不見了；需要的話先複製起來。AI 不會更動你的任何資料。"))
+                Text(a.answer).css(15, lh: 1.7).textSelection(.enabled).mt(8)
+                if a.truncated { urgent(L("回答太長，後面被截斷了。可以把問題問得更具體再問一次。")).mt(8) }
+                SubSmall(L("這段回答沒有保存，離開這一頁就不見了；需要的話先複製起來。AI 不會更動你的任何資料。")).mt(8)
             }
-            .padding(14).frame(maxWidth: .infinity, alignment: .leading).background(Fomo.paper).clipShape(RoundedRectangle(cornerRadius: 15))
-            .overlay { RoundedRectangle(cornerRadius: 15).stroke(Fomo.line, lineWidth: 1.5) }
+            .box(fill: Fomo.paper, border: Fomo.line, width: 1.5, radius: 15, padding: EdgeInsets(v: 14, h: 16))
         }
     }
 
     // MARK: 方式二：自己複製去貼
 
     @ViewBuilder private var wayTwo: some View {
-        T("方式二：自己複製去貼").font(.headline.weight(.heavy)).foregroundStyle(Fomo.ink)
-        small(L("由系統從你的資料組出完整的 Prompt（含分數與修課成績，只有你自己看得到），預覽、刪改後貼到你自己選的 AI。平台不會替你送出。"))
+        H4(L("方式二：自己複製去貼"))
+        SubSmall(L("由系統從你的資料組出完整的 Prompt（含分數與修課成績，只有你自己看得到），預覽、刪改後貼到你自己選的 AI。平台不會替你送出。"))
         if !fallback.isEmpty { urgent(fallback) }
         Button(L("產生 Prompt")) { Task { await gen() } }.buttonStyle(.fomo(.white, small: true)).disabled(busy || !ready)
         if !prompt.isEmpty {
-            urgent(notice)
-            T("Prompt（可以直接改）").font(.footnote.weight(.heavy)).foregroundStyle(Fomo.ink)
-            TextEditor(text: $prompt).font(.system(size: 12.5, design: .monospaced)).foregroundStyle(Fomo.ink).frame(minHeight: 260).scrollContentBackground(.hidden).fieldBox()
-            Button(L("複製到剪貼簿")) { copy(prompt, L("已複製，貼到你選的 AI 就可以")) }.buttonStyle(.fomo(.primary, small: true))
-            FlowLayout(spacing: 8) {
-                T("貼到：").font(.caption).foregroundStyle(Fomo.muted).padding(.vertical, 6)
-                ForEach(AdviceTargets.all, id: \.name) { t in
-                    if let url = URL(string: t.url) { Link(t.name, destination: url).buttonStyle(.fomo(.white, small: true)) }
+            VStack(alignment: .leading, spacing: 0) {
+                urgent(notice).mb(10)
+                Text(L("Prompt（可以直接改）")).css(13, 800).mb(5)
+                TextArea(text: $prompt, rows: 14, mono: true, size: 12.5)
+                FlowLayout(spacing: 10) {
+                    Button(L("複製到剪貼簿")) { copy(prompt, L("已複製，貼到你選的 AI 就可以")) }.buttonStyle(.fomo(.primary, small: true))
+                    SubSmall(L("貼到："))
+                    ForEach(AdviceTargets.all, id: \.name) { t in
+                        if let url = URL(string: t.url) { Link(t.name, destination: url).buttonStyle(.fomoTiny()) }
+                    }
                 }
+                .mt(10)
             }
+            .mt(6)
         }
     }
 
     // MARK: 每一次送出前的確認：列出這一次會送出的內容，同意才送
 
-    private func confirmSheet(_ p: AdvicePreview) -> some View {
-        NavigationStack {
-            PageScroll {
-                VStack(alignment: .leading, spacing: 12) {
-                    if !sheetNote.isEmpty { urgent(sheetNote) }
-                    Text(p.intro).font(.subheadline).foregroundStyle(Fomo.ink).fixedSize(horizontal: false, vertical: true)
-                    VStack(alignment: .leading, spacing: 5) {
-                        ForEach(p.bullets, id: \.self) { b in Text("• " + b).font(.footnote).foregroundStyle(Fomo.ink).fixedSize(horizontal: false, vertical: true) }
-                    }
-                    T("這一次會送出的內容").font(.footnote.weight(.heavy)).foregroundStyle(Fomo.ink)
-                    mono(p.text)
-                    DisclosureGroup(L("另外固定附上的指示（不含你的資料）")) { mono(p.system).padding(.top, 6) }.font(.footnote.weight(.heavy)).tint(Fomo.ink)
-                    small(L("不同意就按「取消」：什麼都不會送出，你還是可以用方式二自己複製去貼。"))
-                }
-                .card()
-            }
-            .navigationTitle(L("送出前請確認")).navigationBarTitleDisplayMode(.inline)
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                HStack(spacing: 10) {
-                    Button(action: { Task { await send(p) } }) { Text(sending ? L("AI 回答中，請稍等…") : L("同意並送出")) }.buttonStyle(.fomo(.primary, block: true)).disabled(sending)
-                    Button(L("取消")) { if !sending { confirm = nil } }.buttonStyle(.fomo(.white)).disabled(sending)
-                }
-                .padding(.horizontal, 16).padding(.vertical, 10).background(Fomo.paper)
-                .overlay(alignment: .top) { Rectangle().fill(Fomo.line).frame(height: 1.5) }
-            }
+    private func confirmBody(_ p: AdvicePreview) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            (Text(L("按「同意並送出」之後，下面這段內容會傳到") + (I18n.isEn ? "" : " ")) + Text(S(p.recipient)).font(.px(15, 700)) + Text(F("，由模型 {0} 回答。這是這一次要送出的全部內容。", p.model ?? ""))).css(15).mb(10)
+            BulletList(items: p.bullets, size: 13, color: Fomo.muted).mt(-6)
+            Text(L("這一次會送出的內容")).css(13, 800).mt(12).mb(5)
+            mono(p.text)
+            DisclosureRow(title: L("另外固定附上的指示（不含你的資料）")) { mono(p.system).mt(6) }.mt(8)
+            SubSmall(L("不同意就按「取消」：什麼都不會送出，你還是可以用方式二自己複製去貼。")).mt(12).mb(4)
         }
-        .interactiveDismissDisabled(sending)
     }
+    /// pre.prompt：等寬字、米白底
     private func mono(_ text: String) -> some View {
-        Text(text).font(.system(size: 12.5, design: .monospaced)).foregroundStyle(Fomo.ink).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-            .padding(12).frame(maxWidth: .infinity, alignment: .leading).background(Fomo.bg).clipShape(RoundedRectangle(cornerRadius: 12))
-            .overlay { RoundedRectangle(cornerRadius: 12).stroke(Fomo.line, lineWidth: 1) }
+        Text(text).font(.system(size: 13, design: .monospaced)).foregroundStyle(Fomo.ink).lineSpacing(13 * 0.35).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+            .padding(14).block().background(Fomo.bg).clipShape(RoundedRectangle(cornerRadius: 12))
     }
 
     // MARK: 動作
@@ -260,7 +250,7 @@ struct GrowthPromptView: View {
     /// 第一步：只向後端要「這一次會送出的內容」，還沒有任何東西送到外部
     private func ask() async {
         busy = true; defer { busy = false }
-        fallback = ""; sheetNote = ""
+        fallback = ""
         do { confirm = try await app.api.post("/me/growth-advice/preview", request, as: AdvicePreview.self) }
         catch {
             app.fail(error)
@@ -280,7 +270,6 @@ struct GrowthPromptView: View {
             let code = (error as? APIClient.RequestError)?.code ?? ""
             app.fail(error)
             if code == "CONTENT_CHANGED" {                       // 資料在這中間更新了：換上新的內容，請本人再看一次
-                sheetNote = error.localizedDescription
                 confirm = try? await app.api.post("/me/growth-advice/preview", request, as: AdvicePreview.self)
                 return
             }
@@ -302,5 +291,26 @@ struct GrowthPromptView: View {
     private func copy(_ text: String, _ done: String) {
         UIPasteboard.general.string = text
         app.notify(done, .success)
+    }
+}
+
+/// details／summary：前面一個小三角形，點了展開下面的內容
+struct DisclosureRow<Content: View>: View {
+    let title: String
+    @ViewBuilder let content: () -> Content
+    @State private var open = false
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button(action: { open.toggle() }) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(open ? "▼" : "▶").font(.px(10)).foregroundStyle(Fomo.ink)
+                    Text(title).css(13).multilineTextAlignment(.leading)
+                }
+                .frame(minHeight: 28).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).accessibilityAddTraits(open ? .isSelected : [])
+            if open { content() }
+        }
+        .block()
     }
 }
