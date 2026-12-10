@@ -87,7 +87,7 @@ final class AppState: ObservableObject {
 
     func reloadMe() async {
         do { let m = try await api.get("/me", as: Me.self); me = m; unread = m.unreadNotifications }
-        catch { if api.token == nil { me = nil } }
+        catch { if api.token == nil && !error.isCancellation && !DevShots.active { me = nil } }      // 憑證失效（401）才登出；請求被取消不算
     }
 
     /// 登入或註冊成功之後

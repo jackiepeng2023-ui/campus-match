@@ -24,6 +24,9 @@ enum Fixtures {
     private static var missing: [String] = []
     private static var blocked: [String] = []
     private static var approx: [String] = []
+    /// 每一步送了哪些請求（查畫面為什麼沒有資料用）
+    private static var log: [String] = []
+    private static var step = ""
 
     /// 換成另一位示範同學看到的資料（fixtures/<名稱>/）
     static func use(_ name: String) -> Bool {
@@ -33,10 +36,11 @@ enum Fixtures {
         return index != nil
     }
 
-    static func report() -> (missing: [String], blocked: [String], approx: [String]) {
+    static func report() -> (missing: [String], blocked: [String], approx: [String], log: [String]) {
         lock.lock(); defer { lock.unlock() }
-        return (missing, blocked, approx)
+        return (missing, blocked, approx, log)
     }
+    static func mark(_ name: String) { lock.lock(); step = name; lock.unlock() }
 
     /// 「GET /cases/wall?mine=true」：查詢參數解碼後依名稱排序，和 capture.py 寫進 index.json 的鍵相同
     static func key(_ method: String, _ url: URL) -> (full: String, bare: String) {
@@ -49,6 +53,7 @@ enum Fixtures {
     static func respond(_ method: String, _ url: URL) -> (status: Int, body: Data, time: String) {
         let k = key(method, url)
         lock.lock(); defer { lock.unlock() }
+        if log.count < 2000 { log.append(step + "  " + k.full) }
         let time = index?.serverTime ?? ""
         for name in [k.full, k.bare] {
             guard let file = index?.routes[name], let data = try? Data(contentsOf: root.appendingPathComponent("fixtures/\(persona)/\(file)")) else { continue }
@@ -102,7 +107,7 @@ enum DevShots {
         var pages: Int?
     }
     struct Report: Encodable {
-        var shots: [String] = [], missing: [String] = [], blocked: [String] = [], approx: [String] = [], errors: [String] = []
+        var shots: [String] = [], missing: [String] = [], blocked: [String] = [], approx: [String] = [], errors: [String] = [], requests: [String] = []
         var screen = "", finishedAt = ""
     }
 
@@ -129,6 +134,7 @@ enum DevShots {
                 let parts = f.split(separator: "=", maxSplits: 1).map(String.init)
                 all[parts[0]] = parts.count > 1 ? parts[1] : ""
             }
+            Fixtures.mark(step.name)
             app.toast = nil
             app.booting = true                               // 先回到啟動畫面：上一步的畫面整個拆掉，開著的視窗、捲到哪裡、還沒回來的請求都不會帶到下一步
             await pause(0.6)
@@ -158,7 +164,7 @@ enum DevShots {
 
         app.booting = false
         let r = Fixtures.report()
-        report.missing = r.missing; report.blocked = r.blocked; report.approx = r.approx
+        report.missing = r.missing; report.blocked = r.blocked; report.approx = r.approx; report.requests = r.log
         if let w = window { report.screen = "\(Int(w.bounds.width))×\(Int(w.bounds.height)) pt" }
         report.finishedAt = ISO8601DateFormatter().string(from: Date())
         let encoder = JSONEncoder()

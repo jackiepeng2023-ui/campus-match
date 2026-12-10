@@ -122,6 +122,8 @@ struct OpenTeamSheet: View {
     @State private var loading = false
     @State private var busy = false
     @State private var error = ""
+    /// 每週時數與已經排掉的時數：打開視窗時重新拿一次
+    @State private var me: Me?
 
     var body: some View {
         NavigationStack {
@@ -172,11 +174,11 @@ struct OpenTeamSheet: View {
             }
             .disabled(!d.wrappedValue.sizeReady).padding(.vertical, 4).fieldBox()
         }
-        LabeledField(label: L("每週需要投入幾小時"), hint: L("隊友每週要有這麼多時間才能加入。") + d.wrappedValue.hoursMine(app.me)) {
+        LabeledField(label: L("每週需要投入幾小時"), hint: L("隊友每週要有這麼多時間才能加入。") + d.wrappedValue.hoursMine(me ?? app.me)) {
             Stepper(value: d.hoursPerWeek, in: 1...40) { Text(F("{0} 小時", d.wrappedValue.hoursPerWeek)).font(.subheadline.weight(.heavy)).foregroundStyle(Fomo.ink) }
                 .padding(.vertical, 4).fieldBox()
         }
-        let short = d.wrappedValue.hoursShort(app.me)
+        let short = d.wrappedValue.hoursShort(me ?? app.me)
         if !short.isEmpty { Text(short).font(.caption.weight(.heavy)).foregroundStyle(Fomo.red).fixedSize(horizontal: false, vertical: true) }
         skills(c, d)
         LabeledField(label: L("一句話介紹（選填）")) {
@@ -267,7 +269,7 @@ struct OpenTeamSheet: View {
 
     private func start() async {
         if app.meta == nil { app.meta = try? await app.api.get("/meta", as: Meta.self) }
-        await app.reloadMe()                                    // 每週時數與已經排掉的時數要用最新的
+        me = try? await app.api.get("/me", as: Me.self)          // 每週時數與已經排掉的時數要用最新的；拿不到就用登入時的
         if let id = competitionId { loaded = true; await pick(id); return }
         await app.run {
             async let list = app.api.get("/competitions?status=open", as: [Competition].self)
