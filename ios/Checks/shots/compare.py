@@ -31,8 +31,9 @@ def load(path):
     return im if im.width == W else im.resize((W, round(im.height * W / im.width)), Image.LANCZOS)
 
 
-def stitch(dirpath, shots, trim=8):
-    """shots：[{file, x, y, w, h, offset, content}]，同一步由上到下。回傳接好的整頁（上下固定的部分各留一份）"""
+def stitch(dirpath, shots, trim=8, safe_top=0):
+    """shots：[{file, x, y, w, h, offset, content}]，同一步由上到下。回傳接好的整頁（上下固定的部分各留一份）。
+    safe_top：畫面上方安全區的高度（狀態列）。捲動的框從螢幕最上面開始時（登入、註冊頁），捲到狀態列底下的內容會被系統糊掉，那一段不貼"""
     first = load(os.path.join(dirpath, shots[0]["file"]))
     g = shots[0]
     if len(shots) == 1: return first                 # 只拍一張的（訊息頁、對話）就是那一張
@@ -43,9 +44,10 @@ def stitch(dirpath, shots, trim=8):
     last, prev = first, None
     for i, s in enumerate(shots):
         im = first if i == 0 else load(os.path.join(dirpath, s["file"]))
-        # 和上一張重疊的那一段，上半用上一張、下半用這一張：貼著框的上下邊的地方不用
-        # （固定在框邊的線、停在底下的輸入框會留在那裡；登入頁捲到狀態列底下的內容，系統會把它糊掉）
-        a = 0 if i == 0 else max(trim, round((prev["offset"] + g["h"] - s["offset"]) / 2))
+        # 後面的每一張蓋在前一張上面：前一張的下緣常常有停在底下的東西（輸入框、按鈕列），讓後一張蓋掉。
+        # 後一張最上面的幾點不貼（固定在框邊的線會留在那裡）；框的上緣在狀態列底下時，狀態列那一段加 12 點也不貼
+        under = round(safe_top - g["y"]) + 12 if g["y"] < safe_top else 0
+        a = 0 if i == 0 else min(max(trim, under), max(trim, round(prev["offset"] + g["h"] - s["offset"]) - trim))
         b = 0 if i == len(shots) - 1 else trim
         out.paste(im.crop((0, top + a, W, top + h - b)), (0, top + round(s["offset"]) + a))
         last, prev = im, s
@@ -96,7 +98,7 @@ def stitch_all(app_dir, out_dir, only):
     for name, files in sorted(steps.items()):
         if only and not any(name.startswith(o) for o in only): continue
         shots = [geo.get(f) or {"file": f, "x": 0, "y": 0, "w": W, "h": 0, "offset": 0, "content": 0} for f in files]
-        app = stitch(app_dir, shots) if all(f in geo for f in files) else load(os.path.join(app_dir, files[0]))
+        app = stitch(app_dir, shots, safe_top=safe_top) if all(f in geo for f in files) else load(os.path.join(app_dir, files[0]))
         app = app.crop((0, safe_top, W, app.height - safe_bottom))          # 狀態列和底下的橫條網頁沒有
         app.save(os.path.join(out_dir, name + ".app.png"))
         names.append(name)
