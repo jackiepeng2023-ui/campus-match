@@ -69,7 +69,8 @@ class Web:
                 self.geometry[name] = {"kind": "page", "height": max(HEIGHT, tall)}
             self.done.append(name)
         except Exception as e:                                   # 一步拍不到不影響其他步；最後一起列出來
-            self.problems.append("%s：%s" % (name, str(e).splitlines()[0][:160]))
+            lines = [x.strip() for x in str(e).splitlines() if x.strip()]                      # 第一行是哪個動作逾時，最後幾行是瀏覽器當時在等什麼（被什麼蓋住、按鈕不能按…）
+            self.problems.append("%s：%s" % (name, " ｜ ".join(lines[:1] + lines[1:][-3:])[:420]))
         finally:
             ctx.close()
 
@@ -125,7 +126,8 @@ class Web:
                     page.click("#ga-agree"); page.wait_for_selector("#ga-answer", timeout=60000)
         if "session" in value:
             page.wait_for_selector(".sess-row")
-            page.locator(".sess-row button.sess").nth(info["sessions"].index(int(value["session"]))).click()
+            row = page.locator(".sess-row button.sess").nth(info["sessions"].index(int(value["session"])))
+            row.evaluate("el => { el.scrollIntoView({ block: 'center' }); el.click() }")      # 英文介面上面那張卡比較高，這一列會落在固定在底部的選單下面，用滑鼠點會點到選單：直接對這顆按鈕送點擊
             page.wait_for_selector(".chat .bubble")
-            for b in page.locator("button.steps-toggle[aria-expanded='false']").all()[:1]: b.click()      # 第一則回覆的步驟打開，和 App 拍的一樣看得到步驟
+            for b in page.locator("button.steps-toggle[aria-expanded='false']").all()[:1]: b.evaluate("el => el.click()")      # 第一則回覆的步驟打開，和 App 拍的一樣看得到步驟
         if "submit" in link: page.wait_for_selector(".modal")
