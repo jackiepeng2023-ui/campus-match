@@ -1,27 +1,10 @@
 # Fomo鬆 iOS App（SwiftUI，iOS 17 以上）
 
-學生端的 App，和網頁共用同一套 REST API 與即時通道（WebSocket）。主選單和網頁相同：找比賽、找隊友、找老師、訊息、個人頁；右上角是通知中心與個人管理中心。
-配色、松鼠圖、卡片與按鈕的樣子沿用網頁的 Fomo鬆 視覺；底部分頁列、返回手勢、鍵盤等操作用 iOS 原生的（規格書第 11 節）。管理後台只有網頁版。
+學生端的 App，和網頁共用同一套 REST API 與即時通道（WebSocket）。管理後台只有網頁版。
 
-> **目前做到哪裡（2026-12-10，iOS 更新的階段 1）**
->
-> | 項目 | 狀態 |
-> |---|---|
-> | Xcode 建置（模擬器 iPhone 18 Pro） | 成功，編譯錯誤與警告都是 0；登入頁在模擬器上的樣子看過【一手：實跑，2026-12-10】 |
-> | 資料層換成 3.1（隊伍牆、隊伍、對話、同學、老師、履歷、通知、互評、AI 助理卡片） | 完成；契約測試 30 項全過【一手：實跑】 |
-> | 即時連線（WebSocket，協定和網頁相同；斷線改每 10 秒輪詢、自動重連） | 程式完成；伺服器送的 10 種訊框都解得開【一手：實跑】。**連線本身還沒有實測**（開發環境的 Linux 沒有 WebSocket，要在模擬器接後端才測得到） |
-> | 登入、註冊（同意內容由 `Checks/terms_sync.py` 從網頁的 `Login.vue` 產生，逐字相同） | 完成 |
-> | 找比賽（搜尋、狀態、領域、想參加）、比賽頁（規則、需要的能力、正在找人的隊伍、申請加入） | 完成 |
-> | 找隊友 › 找隊伍（搜尋、適合我、我的隊伍、領域） | 完成；卡片點進去的隊伍頁在階段 2 |
-> | 找老師（排序依據、搜尋、系所、分頁） | 完成 |
-> | 訊息（對話列表、洽談與隊伍群組、傳送與重送、補漏、已讀、接受／婉拒／取消） | 完成；隊伍群組裡的報名追蹤在階段 2 |
-> | 個人頁（履歷總覽）、看別人的履歷 | 完成；編輯履歷與成長方向在階段 3 |
-> | 通知中心（六個類別、待處理、單則與全部已讀） | 完成 |
-> | 開隊、隊伍頁、找同學、報名追蹤 | 階段 2 |
-> | 個人管理中心（目前只有基本資料與登出）、互評、AI 助理、成長建議、投稿比賽 | 階段 3 |
-> | 英文切換、點推播跳到對話 | 階段 4 |
->
-> 還沒做的畫面，App 會顯示「這一頁還在製作中」，先用網頁版操作那一步。
+**畫面和網頁版在手機寬度的樣子相同**（2026-12-10 確認，規格書 D118）：頁首、底部五格選單、卡片、按鈕、表單、彈窗、圖示、字體與字級、行高、留白，都照 `web/src/style.css` 和各頁的 `.vue` 排。網頁改了樣式，App 要跟著改；怎麼對照見[和網頁對照](#和網頁對照)。
+
+> **目前做到哪裡**見《[實作紀錄：iOS](../docs/3.1/實作紀錄-iOS.md)》：做了哪些畫面、怎麼驗證、和網頁還有哪些地方不一樣、哪些還沒做。
 
 ## 建立 Xcode 專案
 
@@ -40,47 +23,109 @@ open CampusMatch.xcodeproj
 3. 示範模式的登入頁會列出示範帳號，點一下帶入帳號；密碼是部署時設定的示範密碼（`APP_DEMO_PASSWORD`，App 不內建）。
 4. 登入憑證存在鑰匙圈（裝置第一次解鎖後才讀得到，不會備份到別的裝置）。
 
+## 語言（繁體中文／英文）
+
+- 規則和網頁相同（規格書 D112–D114）：還沒登入時看裝置的偏好語言，裡面有中文就用繁體中文，其餘用英文；登入頁和「帳號設定」各有一個切換鈕。登入後，本人剛在這台裝置選過、或帳號還沒存過語言，就把畫面上這一種存進帳號；帳號已經存過而且不一樣，照帳號的。
+- App 裡寫的是中文，英文時用中文原文當鍵查字典。字典 `CampusMatch/en.json` 由 `Checks/i18n_sync.py` 產生：網頁字典（`web/src/locales/en.json`）有的句子直接沿用，只有 App 才有的寫在 `Checks/i18n_extra.json`。**在 App 裡加了新的中文字，要重跑一次 `python3 ios/Checks/i18n_sync.py`。**
+- 伺服器回來的文字（技能、比賽類別、錯誤訊息、通知）用伺服器的字典換，規則和網頁的 `web/src/i18n.js` 相同，兩邊用同一批案例比對（`Checks/i18n.sh`）。
+- `Text(變數)` 會先查一次字典再顯示，和網頁範本的 `{{ 變數 }}` 一樣（值剛好是固定選項或系統訊息時換成英文）。同學自己打的字（聊天訊息）要原樣顯示，用 `Text(verbatim:)`。
+- 比賽簡章、科目名稱、老師資料、聊天訊息維持原文。
+
 ## APNs 推播（D44）
 
 - 需要 Apple Developer 帳號；在 Apple Developer → Keys 建立 APNs Auth Key（.p8），記下 Key ID、Team ID，並把 Team ID 填進 `project.yml` 的 `DEVELOPMENT_TEAM`。
 - 後端以環境變數啟動：`APNS_KEY_PATH=/path/AuthKey_XXXX.p8 APNS_KEY_ID=XXXX APNS_TEAM_ID=YYYY APNS_BUNDLE_ID=tw.edu.fcu.campusmatch APNS_SANDBOX=true`。
 - 推播只能在實機測試；模擬器仍會收到站內通知（右上角的鈴鐺）。未設定金鑰時後端只記錄 log，其餘功能不受影響。
 - 新訊息的推播只寫「你有新訊息」，不放訊息內容（D93）。
+- 點推播會開到那一則通知對應的頁面（推播帶的 `link` 和站內通知是同一個路徑）；App 還沒啟動完就先記著，主畫面出來再開。**實機還沒有測過。**
+
+## 和網頁對照
+
+`Theme.swift` 是網頁 `style.css` 在手機寬度（760px 以下）的翻版，網頁的 1px 在 App 裡是 1 點。每個元件上面的註解寫著它對應的 CSS 類別，照名稱就找得到：
+
+| 網頁 | App（`Theme.swift`） |
+|---|---|
+| `.card`、`.card.soft`、`.panel`、`.hub-main`、`.acard`、`.listrow` | `.card()`、`.softCard()`、`.panel()`、`.hubMain()`、`.acard()`、`.listRow()` |
+| `.btn`（`.white`／`.secondary`、`.ghost`、`.danger`、`.sm`、`.tiny`、`.block`） | `.buttonStyle(.fomo(…))`、`.fomoTiny(…)` |
+| `.tag`／`.pill`、`.chip`、`.fpill`、`.subtabs`、`.segment`、`.vt`、分頁 | `Tag`、`Chip`、`FilterPill`、`SubTabs`、`Segment`、`ViewToggle`、`Pager` |
+| `input`、`select`、`textarea`、日期、數字、勾選、開關 | `InputField(…).fieldBox()`（提示字自己畫，太長時和網頁一樣直接截掉）、`SelectBox`（箭頭照瀏覽器的畫法，`SelectArrow`）、`TextArea`、`DateField`、`NumberField`、`CheckMark`、`FomoSwitch` |
+| `.row`、`.tags`（會換行的橫排）、`.stack`、`.page` | `FlowLayout`、`Stack`、`PageScroll` |
+| `table`、`.tablewrap` | `TableWrap`、`CSSTable`（欄寬照 CSS 表格的算法分）、`Th`、`.td()`、`TableRule` |
+| 一段字裡夾著不同字級、標籤、連結、按鈕（行內的排法） | `InlineText`、`InlineLink`、`ChipText`；表列式的一格是 `ListCell` |
+| 彈窗（`Modal.vue`）、提示訊息（`.toast`）、`.crumb`、`.hub-side` | `.fomoModal(…)`、`ToastView`、`Crumb`、`HubSide` |
+| 一段字（`p`、`div`、`span` 裡的文字）、字級與行高 | `Para(字, 字級, 粗細, lh: 行高倍數, color:)`，以及 `H1`…`H4`、`Sub`、`SubSmall`、`Hint`、`Lead`；不會換行的標籤、要接其他 Text 的用 `Text(…).css(字級, 粗細, lh:)` |
+| 圖示（`Ico.vue`） | `Ico(name:)`，圖在 `Assets.xcassets/ico-*.imageset`（同一組線條圖轉成 SVG） |
+| 字體（Arial、蘋方） | `WebFont`、`Font.px()`；網頁在 iPhone 上英數是 Arial、中文是蘋方，App 用同一組。等寬字（`pre`、Prompt）是 Menlo 加蘋方 |
+
+各頁的畫面檔和網頁的 `.vue` 一對一（見下面的檔案表），區塊的順序、文字、條件都照著排。
+
+改了畫面之後的檢查方式：用畫面快照把 App 每一頁拍下來，和網頁在手機寬度的截圖接成整頁逐頁比（`Checks/shots/`，說明在 [`Checks/README.md`](Checks/README.md)）。
+
+排版時最容易錯的幾件事（都是對照時量出來的，細節在《實作紀錄：iOS》）：
+
+- 上下相鄰的兩個 margin，網頁取大的那一個，不是相加；包在可以捲的框、flex 或 grid 裡的不合併。
+- 同一個元素有兩條規則時，看哪一條比較優先（例如 `class="card soft empty"` 的留白是 `.card.soft` 的 18，不是 `.empty` 的 30／12）。
+- `<label>` 都有 `margin-bottom: 5px`、字級 13px，拿來當按鈕或勾選列時也帶著。
+- 核取方塊有瀏覽器預設的外距（上 3、右 3、下 3、左 4），含核取方塊的那一列會高 3 到 4 點。
+- `textarea` 下面瀏覽器會多留 6.5 點。
+- 帶小數的字級（14.5、15.5）不能經過 `UIFontMetrics.scaledFont`，會被進位成整數。
+- 會換行的一段字用 `Para(…)`，不要用 `Text(…).css(…)`：SwiftUI 的 Text 在最後一行只剩一兩個字時，會把前一行最後一個詞也帶下來（系統避免孤字，沒有公開的開關），網頁不會。`Para` 一行放得下時就是一個 Text；要換行的中文段落改成一個字一個字排。英文、有換行符號、超過 240 字的仍然是 Text。
+- 放進表格的按鈕用 `BtnText(字)` 當 label：英文介面按鈕上的字可以換行，表格分欄寬要知道「最長的那個詞多寬」，Text 自己回報的最窄只有一個字母。
+- 多行輸入框的「最多幾行」（`lineLimit`）算高度時不含行距：行距加大的輸入框，行數要換算過再給（`TextArea` 裡有算式）。
+- 變淡（`opacity`）之前先 `.compositingGroup()`：CSS 是整顆一起淡，SwiftUI 預設一層一層各自淡，白底會透出後面的陰影。
+- 要把超出的內容截掉時，`frame(maxWidth: .infinity)` 要一起寫 `minWidth: 0`，不然框會跟著內容變寬、截不到。
+
+**刻意和網頁不一樣的地方**（清單與理由在《實作紀錄：iOS》）：登入頁多一個「API 伺服器設定」（放在卡片下面原有的留白裡，不佔高度）、保留從螢幕左緣右滑回上一頁、下拉選單與日期點開後是 iOS 的選單、多行輸入框會跟著字數長高、沒有管理後台。
 
 ## 檔案
 
-| 檔案 | 內容 |
-|---|---|
-| `Models.swift` | 帳號、個人檔案、參考資料；標籤、日期與倒數（用伺服器時間算）、介面文字函式 `L()`／`F()`／`S()` |
-| `ModelsTeam.swift` | 比賽、隊伍牆、隊伍頁、申請與邀請、找同學、找老師、履歷、互評、投稿；各畫面的顯示文字 |
-| `ModelsChat.swift` | 對話、訊息、即時事件、通知、通知連結 → 畫面（`AppLink`）、訊息清單的去重與排序（`ChatLog`） |
-| `ModelsAssistant.swift` | AI 助理的回覆、步驟、五種卡片、開隊草稿（不含分數） |
-| `Terms.swift` | 註冊頁的同意內容（由 `Checks/terms_sync.py` 產生，不要直接改） |
-| `APIClient.swift` | URLSession async/await 客戶端、錯誤處理、伺服器時間、登入憑證（鑰匙圈） |
-| `Realtime.swift` | WebSocket：驗證、每 25 秒 ping、斷線重連（1、2、4…最長 30 秒）、重連期間輪詢 |
-| `AppState.swift` | 登入者、參考資料、未讀數、對話列表、即時事件的分送、換頁與通知連結 |
-| `CampusMatchApp.swift` | App 進入點、APNs、回到前景時重連 |
-| `Theme.swift` | Fomo鬆 的配色與元件：卡片、按鈕、標籤、篩選鈕、分段、頭像、松鼠、提示條 |
-| `RootTabView.swift` | 底部五格分頁、頁首（FOMO鬆、鈴鐺、頭像）、往下一層的畫面 |
-| `LoginView.swift` | 登入、註冊（含兩段同意內容）、API 伺服器設定 |
-| `CompetitionsView.swift` | 找比賽、比賽頁、申請加入 |
-| `TeamsView.swift` | 找隊友 › 找隊伍 |
-| `TeachersView.swift` | 找老師 |
-| `MessagesView.swift` | 訊息中心、對話 |
-| `ProfileView.swift` | 個人頁（履歷總覽）、看履歷 |
-| `NotificationsView.swift` | 通知中心 |
-| `AccountView.swift` | 個人管理中心（階段 3 補完） |
-| `CoursePickerView.swift` | 科目清單填成績（階段 3 接到「編輯履歷」） |
-| `Assets.xcassets` | App 圖示、強調色、松鼠圖與橫幅（圖檔由同學提供，和網頁用的是同一批） |
+| 檔案 | 對應的網頁 | 內容 |
+|---|---|---|
+| `Models.swift` | `store.js` | 帳號、個人檔案、參考資料；標籤、日期與倒數（用伺服器時間算）、介面文字函式 `L()`／`F()`／`S()` |
+| `ModelsTeam.swift` | — | 比賽、隊伍牆、隊伍頁、申請與邀請、找同學、找老師、履歷、互評、投稿；各畫面的顯示文字 |
+| `ModelsChat.swift` | — | 對話、訊息、即時事件、通知、通知連結 → 畫面（`AppLink`）、訊息清單的去重與排序（`ChatLog`） |
+| `ModelsProfile.swift` | — | 編輯履歷、成長方向、AI 成長建議、帳號設定、投稿表單 |
+| `ModelsAssistant.swift` | — | AI 助理的回覆、步驟、卡片、開隊草稿（不含分數） |
+| `Terms.swift` | `Login.vue` | 註冊頁的同意內容（由 `Checks/terms_sync.py` 產生，不要直接改） |
+| `I18n.swift`、`en.json` | `i18n.js`、`locales/en.json` | 語言切換與英文字典（`en.json` 由 `Checks/i18n_sync.py` 產生，不要直接改） |
+| `APIClient.swift` | `api.js` | URLSession async/await 客戶端、錯誤處理、伺服器時間、登入憑證（鑰匙圈） |
+| `Realtime.swift` | `realtime.js` | WebSocket：驗證、每 25 秒 ping、斷線重連（1、2、4…最長 30 秒）、重連期間輪詢 |
+| `AppState.swift` | `store.js`、`boot.js`（路由） | 登入者、參考資料、未讀數、對話列表、即時事件的分送、換頁與通知連結 |
+| `CampusMatchApp.swift` | `main.js`、`boot.js` | App 進入點、APNs、回到前景時重連 |
+| `Theme.swift` | `style.css` | 樣式與共用元件（見上面的對照表） |
+| `RootTabView.swift` | `App.vue` | 頁首、底部五格選單、每一格自己的一疊頁面 |
+| `LoginView.swift` | `Login.vue` | 登入、註冊（含兩段同意內容）、API 伺服器設定（只有 App 有） |
+| `CompetitionsView.swift` | `Competitions.vue`、`CompetitionDetail.vue` | 找比賽（框框式／表列式）、比賽頁、申請加入 |
+| `SubmitCompetitionForm.swift` | `SubmitCompetition.vue` | 投稿比賽 |
+| `TeamsView.swift` | `Teams.vue` | 找隊友 › 找隊伍（框框式／表列式） |
+| `PeopleView.swift` | `PeopleTab.vue` | 找隊友 › 找同學、邀請 |
+| `TeamSheets.swift` | `OpenTeamModal.vue`、`OpenTeamForm.vue`、`TeamPeek.vue` | 開隊、隊伍彈窗（直接申請）、邀請 |
+| `TeamView.swift` | `Team.vue`、`RegistrationTrack.vue`、`ConfirmButton.vue` | 隊伍頁、報名追蹤 |
+| `TeachersView.swift` | `Teachers.vue` | 找老師（表列式／框框式） |
+| `MessagesView.swift` | `Messages.vue` | 訊息中心、洽談與隊伍群組 |
+| `NotificationsView.swift` | `Notifications.vue` | 通知中心 |
+| `ProfileView.swift` | `Profile.vue`、`ResumeSheet.vue`、`PublicProfile.vue` | 個人頁（履歷總覽）、看別人的履歷 |
+| `ProfileEditView.swift` | `Profile.vue`、`SkillPicker.vue` | 編輯履歷七段 |
+| `CoursePickerView.swift` | `CoursePicker.vue` | 從科目清單填成績 |
+| `GrowthView.swift` | `Profile.vue`、`GrowthPrompt.vue` | 成長方向、AI 成長建議 |
+| `AccountView.swift` | `Account.vue` | 個人管理中心、帳號設定 |
+| `ReviewView.swift` | `Review.vue` | 互評 |
+| `AssistantView.swift` | `Assistant.vue`、`CompetitionCard.vue`、`TeammatesCard.vue`、`TeachersCard.vue`、`ActionCard.vue` | AI 助理 |
+| `DevShots.swift` | — | 畫面快照工具（只在開發版＋模擬器編進去） |
+| `Assets.xcassets` | `web/src/assets/` | App 圖示、強調色、松鼠圖與橫幅、線條圖示 |
 
 ## 檢查
 
-`Checks/` 不屬於 App（`project.yml` 的 sources 只有 `CampusMatch/`）。前兩支需要 Swift 5.9 以上的工具鏈，Linux 與 macOS 都能跑。
+`Checks/` 不屬於 App（`project.yml` 的 sources 只有 `CampusMatch/`）。除了畫面快照，其餘都不需要 Mac：Linux 與 macOS 都能跑，需要 Swift 5.9 以上的工具鏈。
 
 | 檢查 | 指令 | 驗證什麼 | 不能驗證什麼 |
 |---|---|---|---|
-| 契約測試 | `ios/Checks/contract.sh [baseURL] [示範密碼]` | 把 App 原封不動的資料層（`Models*.swift`、`Terms.swift`、`APIClient.swift`、`Realtime.swift`）編成命令列程式，對執行中的後端跑 30 項：50 位示範學生登入後載入的資料、找比賽、想參加、隊伍牆、隊伍頁、找同學、找老師、主線七步（開隊 → 申請 → 洽談 → 接受 → 邀請 → 調整招募 → 成隊 → 報名追蹤 → 退出、請離、解散）、互評、履歷、證據、投稿、AI 助理五張卡片、註冊、通知連結、訊息清單的去重、即時訊框。每個回應都要解得開，每段顯示文字都要組得出來 | SwiftUI 畫面、WebSocket 連線本身、鑰匙圈、推播 |
-| 型別檢查 | `ios/Checks/typecheck.sh` | 用 `Checks/stubs/` 的 SwiftUI／UIKit 介面樁（只有簽章、沒有實作）檢查 19 個原始檔 | 介面樁是依 iOS 17 SDK 手寫的，不保證和 Apple 的 SwiftUI 完全一致；`CampusMatchApp.swift` 不在範圍內。**通過不等於 Xcode 編譯通過** |
+| 契約測試 | `ios/Checks/contract.sh [baseURL] [示範密碼]` | 把 App 原封不動的資料層編成命令列程式，對執行中的後端跑 31 項：登入後載入的資料、找比賽、隊伍牆、隊伍頁、找同學、找老師、主線（開隊 → 申請 → 洽談 → 成隊 → 報名追蹤）、通知、互評、編輯履歷、成長方向、AI 助理、投稿、註冊與刪除帳號、通知連結、即時訊框 | 畫面；WebSocket 連線本身（Linux 沒有） |
+| 型別檢查 | `ios/Checks/typecheck.sh` | 用 `Checks/stubs/` 的 SwiftUI／UIKit 介面樁（只有簽章、沒有實作）檢查 30 個原始檔 | 介面樁是手寫的，不保證和 Apple 的 SwiftUI 完全一致；`CampusMatchApp.swift` 與左緣右滑那一段不在範圍內。**通過不等於 Xcode 編譯通過** |
 | 同意內容 | `python3 ios/Checks/terms_sync.py --check` | `Terms.swift` 和網頁 `Login.vue` 的兩段同意內容逐字相同 | — |
+| 英文字典 | `python3 ios/Checks/i18n_sync.py --check` | App 裡每一句中文都有英文、`en.json` 是最新的、參數有對上 | 英文讀起來自不自然 |
+| 英文規則 | `ios/Checks/i18n.sh` | 同一批文字，App 的規則和網頁的規則換出來的英文逐筆相同 | 同上 |
+| 表格與行內文字 | `ios/Checks/table.sh` | `CSSTable` 分出來的欄寬和在網頁上量到的相同（4 張表）；`InlineText` 斷成小段的位置（中文一字一段、標點黏前後、英文一詞一段） | 只測算術，不測畫面 |
+| 畫面快照與網頁對照 | 見 [`Checks/README.md`](Checks/README.md) | App 每一頁在模擬器上的樣子；和網頁同一步的截圖比上下的位置，再並排用眼睛看 | 要 Mac 與 Xcode；示範資料是存下來的回應，送出資料的動作不會成功；即時通道與推播不在範圍內 |
 
 契約測試一開始會用管理員帳號重置示範資料，過程中會寫入資料，只能對示範環境（`APP_SEED_MODE=demo`）執行。
