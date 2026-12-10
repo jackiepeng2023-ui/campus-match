@@ -315,7 +315,10 @@ struct Chip<Content: View>: View {
     }
 }
 /// .chip 裡的字：13px、粗體（.lv 是 900 橘色、.muted 只換顏色、.tag-req 是 11px 紅色）
-func ChipText(_ text: String, _ weight: Int = 700, size: CGFloat = 13, color: Color = Fomo.ink) -> some View { Text(text).css(size, weight, color: color) }
+/// 一小段一小段排（InlineText）：被擠窄的時候在字和字之間換行，英文不會從一個字中間斷開——最窄就是最長的那個字，和網頁相同
+func ChipText(_ text: String, _ weight: Int = 700, size: CGFloat = 13, color: Color = Fomo.ink) -> some View {
+    FlowLayout(spacing: 0, lineSpacing: 0) { InlineText(I18n.fd(text), size: size, weight: weight, color: color) }
+}
 /// display: flex（不換行）的橫排：放不下的時候，每一項照自己原本的寬度按比例縮（flex-shrink），縮到最窄（中文是一個字的寬度）為止。
 /// 和網頁的 .chip 一樣：字會在自己那一格裡換行。項目對齊中線
 struct FlexRow: Layout {
