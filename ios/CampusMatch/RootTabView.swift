@@ -99,7 +99,8 @@ struct TopBar: View {
                 round(on: app.topRoute == .notifications, fill: Fomo.card, label: app.unread > 0 ? F("通知中心，{0} 則未讀", app.unread) : L("通知中心"), action: { app.push(.notifications) }) {
                     Ico(name: "bell", size: 20).foregroundStyle(Fomo.ink)
                 }
-                .overlay(alignment: .topTrailing) { if app.unread > 0 { CountBadge(count: app.unread, ring: .white).offset(x: 7, y: -8) } }
+                // .round .badge { right: -7px; top: -8px }：位置是從圓鈕的框「裡面」算起（框 2），換成從外緣算是往右 5、往上 6
+                .overlay(alignment: .topTrailing) { if app.unread > 0 { CountBadge(count: app.unread, ring: .white).offset(x: 5, y: -6) } }
                 round(on: app.topRoute == .account, fill: Fomo.yellow, label: F("個人管理中心（{0}）", app.me?.name ?? ""), action: { app.push(.account) }) {
                     if let a = app.me?.profile?.avatar, let image = AvatarView.images[a] { Image(image).resizable().scaledToFill().frame(width: 40, height: 40, alignment: .top) }
                     else { Text(Fmt.initial(app.me?.name)).font(.px(15, 900)).foregroundStyle(Fomo.ink) }
@@ -131,14 +132,17 @@ struct TabBar: View {
             ForEach(AppTab.allCases, id: \.self) { t in
                 let on = app.activeTab == t
                 Button(action: { app.go(t) }) {
+                    // 圖示 22、間距 2、文字那一行 18.4（11.5px × 1.6），合起來在 58 裡上下置中。文字要算一整行的高度，
+                    // 只算字本身的高度（12.8）的話圖示會比網頁低 3
                     VStack(spacing: 2) {
                         Ico(name: t.icon, size: 22)
-                        Text(t.title).font(.px(11.5, 900)).lineLimit(1).minimumScaleFactor(0.8)
+                        Text(t.title).css(11.5, 900, color: on ? Fomo.ink : Fomo.muted).lineLimit(1).minimumScaleFactor(0.8)
                     }
                     .foregroundStyle(on ? Fomo.ink : Fomo.muted)
                     .frame(maxWidth: .infinity, minHeight: 58)
                     .overlay(alignment: .top) { if on { Rectangle().fill(Fomo.orange).frame(height: 4) } }
-                    .overlay(alignment: .top) { if t == .messages, app.unreadMessages > 0 { CountBadge(count: app.unreadMessages).offset(x: 17, y: 5) } }
+                    // .tabbar .badge { top: 5px; left: calc(50% + 8px) }：左緣在這一格正中間往右 8，不論數字幾位
+                    .overlay(alignment: .top) { if t == .messages, app.unreadMessages > 0 { CountBadge(count: app.unreadMessages).alignmentGuide(HorizontalAlignment.center) { _ in -8 }.offset(y: 5) } }
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)

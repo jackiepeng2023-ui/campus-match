@@ -52,9 +52,10 @@ struct AccountView: View {
         }
         .box(fill: unread ? Fomo.cream : Fomo.card, border: unread ? Fomo.lineStrong : Fomo.line, width: Fomo.thin, radius: 16, padding: EdgeInsets(v: 15, h: 17))
     }
-    /// 標題後面接標籤
+    /// 標題後面接標籤：網頁是同一段行內的字和標籤，標題換行之後標籤接在最後一行後面（和通知中心的「未讀」同一種寫法）。
+    /// 標題和標籤中間是一個空格，第一個標籤另外有 margin-left 6；兩個標籤中間也只有一個空格（16px 粗體的空格寬 4.45），都寫在呼叫的地方
     private func titled(_ title: String, @ViewBuilder tags: () -> some View) -> some View {
-        FlowLayout(spacing: 10) { Para(title, 16, 800); tags() }.mb(4)
+        FlowLayout(spacing: 0, lineSpacing: 0) { InlineText(S(title) + " ", size: 16, weight: 800); tags() }.mb(4)
     }
 
     // MARK: 我的找隊友
@@ -74,7 +75,7 @@ struct AccountView: View {
                     ForEach(active) { t in
                         item {
                             titled(t.title) {
-                                Tag(text: Labels.statusName(t.status), tone: statusTone(t.status))
+                                Tag(text: Labels.statusName(t.status), tone: statusTone(t.status)).padding(.leading, 6).spaceAfter(4.45)
                                 if t.ownerId == app.me?.id { Tag(text: L("我是隊長"), tone: .peach) }
                             }
                             SubSmall(t.line)
@@ -93,7 +94,7 @@ struct AccountView: View {
                 VStack(spacing: 12) {
                     ForEach(engagements) { e in
                         item(unread: e.isPending) {
-                            titled(e.caseTitle) { Tag(text: Labels.engName(e.status, iAmOwner: false), tone: e.isPending ? .yellow : e.status == "ACCEPTED" ? .green : .grey) }
+                            titled(e.caseTitle) { Tag(text: Labels.engName(e.status, iAmOwner: false), tone: e.isPending ? .yellow : e.status == "ACCEPTED" ? .green : .grey).padding(.leading, 6) }
                             SubSmall(e.line)
                         } acts: {
                             if e.isPending && e.direction == "INVITE" {
@@ -114,7 +115,7 @@ struct AccountView: View {
                 VStack(spacing: 12) {
                     ForEach(ended) { t in
                         item {
-                            titled(t.title) { Tag(text: Labels.statusName(t.status), tone: .grey) }
+                            titled(t.title) { Tag(text: Labels.statusName(t.status), tone: .grey).padding(.leading, 6) }
                             SubSmall(t.periodText)
                         } acts: {
                             if let n = t.pendingReviews, n > 0 { Button(F("給隊友回饋（{0}）", n)) { Task { await app.open(link: "/cases/\(t.id)/review") } }.buttonStyle(.fomo(.primary, small: true)) }

@@ -63,6 +63,8 @@ extension State where Value: ExpressibleByNilLiteral { public init() {} }
 }
 public struct DismissAction { @MainActor public func callAsFunction() {} }
 public struct EnvironmentValues { public var dismiss: DismissAction { DismissAction() } }
+public protocol EnvironmentKey { associatedtype Value; static var defaultValue: Value { get } }
+public extension EnvironmentValues { subscript<K: EnvironmentKey>(key: K.Type) -> K.Value { get { K.defaultValue } set {} } }
 @propertyWrapper public struct Environment<Value>: DynamicProperty {
     public init(_ keyPath: KeyPath<EnvironmentValues, Value>) {}
     public var wrappedValue: Value { fatalError() }
@@ -115,6 +117,7 @@ public struct Font: Hashable, Sendable {
 public struct Alignment: Sendable, Equatable {
     let id = UUID()
     public static let center = Alignment(), leading = Alignment(), trailing = Alignment(), top = Alignment(), bottom = Alignment(), topLeading = Alignment(), topTrailing = Alignment(), bottomLeading = Alignment(), bottomTrailing = Alignment() }
+public struct ViewDimensions { public var width: CGFloat { 0 }; public var height: CGFloat { 0 } }
 public struct HorizontalAlignment: Sendable, Equatable {
     let id = UUID()
     public static let leading = HorizontalAlignment(), center = HorizontalAlignment(), trailing = HorizontalAlignment() }
@@ -496,6 +499,8 @@ public extension View {
     func background<V: View>(alignment: Alignment = .center, @ViewBuilder content: () -> V) -> some View { _Modified() }
     func overlay<V: View>(alignment: Alignment = .center, @ViewBuilder content: () -> V) -> some View { _Modified() }
     func offset(x: CGFloat = 0, y: CGFloat = 0) -> some View { _Modified() }
+    func alignmentGuide(_ g: HorizontalAlignment, computeValue: @escaping (ViewDimensions) -> CGFloat) -> some View { _Modified() }
+    func alignmentGuide(_ g: VerticalAlignment, computeValue: @escaping (ViewDimensions) -> CGFloat) -> some View { _Modified() }
     func contentShape<S: Shape>(_ shape: S) -> some View { _Modified() }
     func scaledToFit() -> some View { _Modified() }
     func scaledToFill() -> some View { _Modified() }

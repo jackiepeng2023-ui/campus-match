@@ -200,6 +200,11 @@ extension View {
 
 /// .btn：橘底、深色 2px 框、圓角 13、黃色位移陰影；按下去往陰影的方向移。
 /// white（.btn.white／.secondary）、ghost（沒有框、加底線）、danger（白底紅字紅框）；sm、tiny 是小一號與最小的；block 佔滿整列
+/// 同一列的按鈕拉成一樣高（flex 的 align-items 預設是 stretch）：外面的 FlowLayout(stretch: true) 會給每一顆這一列的高度，
+/// 按鈕要肯長高才有用，所以用這個環境值告訴按鈕樣式。只在那一列裡設，別的地方的按鈕不受影響
+private struct StretchYKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues { var stretchY: Bool { get { self[StretchYKey.self] } set { self[StretchYKey.self] = newValue } } }
+
 struct FomoButtonStyle: ButtonStyle {
     enum Kind { case primary, white, danger, ghost }
     enum Size { case regular, sm, tiny }
@@ -207,6 +212,7 @@ struct FomoButtonStyle: ButtonStyle {
     var size: Size = .regular
     var block = false
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.stretchY) private var stretch
 
     func makeBody(configuration: Configuration) -> some View {
         let pressed = configuration.isPressed && enabled
@@ -220,7 +226,7 @@ struct FomoButtonStyle: ButtonStyle {
             .underline(ghost)
             .multilineTextAlignment(.center).nowrapZh(.center)
             .padding(.horizontal, h + border).padding(.vertical, v + border)
-            .frame(maxWidth: block ? .infinity : nil, minHeight: tiny ? 32 : 44)
+            .frame(maxWidth: block ? .infinity : nil, minHeight: tiny ? 32 : 44, maxHeight: stretch ? .infinity : nil)
             .background {
                 if !ghost {
                     if shadow != .zero { RoundedRectangle(cornerRadius: radius).fill(kind == .danger ? Fomo.redBg : Fomo.yellow).offset(x: pressed ? 1 : shadow.width, y: pressed ? 1 : shadow.height) }
@@ -573,14 +579,15 @@ struct ViewToggle: View {
     static func pageSize(_ mode: String) -> Int { mode == "list" ? 20 : 12 }
 }
 
-/// .badge：未讀數的小圓點（橘底、外面一圈白或米白）
+/// .badge：未讀數的小圓點（橘底、外面一圈白或米白）。10px 粗體，一行高 12（line-height: 1.2），上下 2、左右 5，外面一圈 2 的框。
+/// 網頁的 min-width: 18px 是連框一起算（box-sizing: border-box），所以裡面橘色那一塊最少是 14；一位數時整顆是 19.6 × 20（網頁量到的）
 struct CountBadge: View {
     let count: Int
     var ring: Color = Fomo.paper
     var body: some View {
         Text(count > 99 ? "99+" : String(count))
-            .font(.px(10, 900)).foregroundStyle(Fomo.ink)
-            .padding(.horizontal, 5).padding(.vertical, 2).frame(minWidth: 18)
+            .css(10, 900, lh: 1.2).nowrap()
+            .padding(.horizontal, 5).padding(.vertical, 2).frame(minWidth: 14)
             .background(Fomo.orange).clipShape(Capsule())
             .padding(2).background(ring).clipShape(Capsule())
     }
@@ -1444,7 +1451,8 @@ struct AvatarView: View {
         let radius = (size * 0.32).rounded()
         return Group {
             if let a = avatar, let image = AvatarView.images[a] {
-                Image(image).resizable().scaledToFill().frame(width: size, height: size, alignment: .top)
+                // .ava img { width: 100%; height: 100%; object-fit: cover }：圖鋪滿的是框「裡面」那一塊（邊長少 4），不是整格
+                Image(image).resizable().scaledToFill().frame(width: size - 4, height: size - 4).clipped().frame(width: size, height: size)
             } else {
                 Text(Fmt.initial(name)).font(.px((size * 0.4).rounded(), 900)).foregroundStyle(Fomo.ink).frame(width: size, height: size)
             }
@@ -1515,6 +1523,8 @@ struct FlowLayout: Layout {
     var centered = true
     /// 同一列的項目對齊下緣（align-items: flex-end）
     var bottom = false
+    /// 同一列的項目拉成和最高的那一項一樣高（align-items: stretch，flex 沒寫 align-items 時的預設）。裡面的東西要肯長高（見 stretchY）
+    var stretch = false
     /// justify-content: space-between：同一列有兩個以上的項目時，多出來的寬度平均放在項目之間
     var between = false
     /// 每個項目 flex: 1：同一列的項目平分整列的寬度（一個項目自己一列就佔滿）。換不換列看的是每個項目縮到最窄有多寬，和網頁相同
@@ -1605,10 +1615,10 @@ struct FlowLayout: Layout {
                 let size = item.size
                 if item.index != row.items[0].index { x += item.lead + more }
                 if pushLast && item.index == subviews.count - 1 { x = max(x, bounds.maxX - size.width) }
-                let dy = bottom ? row.height - size.height : centered ? (row.height - size.height) / 2 : 0
+                let dy = stretch ? 0 : bottom ? row.height - size.height : centered ? (row.height - size.height) / 2 : 0
                 // 給它的寬度：自己的寬度；同一列後面還有東西時，加上它後面的空白（行內連結的詞會伸展過去，底線才連得起來；一般的字不會伸展，沒有影響）
                 let last = item.index == row.items[row.items.count - 1].index
-                subviews[item.index].place(at: CGPoint(x: x, y: y + dy), proposal: ProposedViewSize(width: size.width + (last ? 0 : item.tail), height: size.height))
+                subviews[item.index].place(at: CGPoint(x: x, y: y + dy), proposal: ProposedViewSize(width: size.width + (last ? 0 : item.tail), height: stretch ? row.height : size.height))
                 x += item.adv
             }
             y += row.height + (lineSpacing ?? spacing)

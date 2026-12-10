@@ -451,7 +451,8 @@ struct RegistrationTrackView: View {
                 }
                 row(team.rowRegistered) { EmptyView() }
             }
-            FlowLayout(spacing: 10, fill: true) {                                                         // .acts：每顆按鈕平分一列
+            // .acts：每顆按鈕平分一列，同一列的按鈕一樣高（英文介面有的按鈕字換成好幾行，旁邊的要跟著拉高）
+            FlowLayout(spacing: 10, stretch: true, fill: true) {
                 if let url = team.officialLink { Link(destination: url) { HStack(spacing: 6) { T("到官方網站報名"); Ico(name: "out", size: 15).inline() } }.buttonStyle(.fomo(.white, small: true, block: true)) }
                 if team.isOwner {
                     if team.canConfirmSize && !sizing {
@@ -466,6 +467,7 @@ struct RegistrationTrackView: View {
                     }
                 }
             }
+            .environment(\.stretchY, true)
             if sizing { sizeForm }
             // .foot：說明的最後面接著「收起來」（行內的按鈕，上面有 8 的外距）。按鈕上下各墊 8，字和按鈕的中線才會對齊；下面多出來的 8 再扣掉
             FlowLayout(spacing: 0, lineSpacing: 0) {
