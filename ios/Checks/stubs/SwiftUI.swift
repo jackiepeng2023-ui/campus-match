@@ -614,13 +614,4 @@ public extension View {
     func truncationMode(_ mode: Text.TruncationMode) -> some View { _Modified() }
 }
 public extension Text { enum TruncationMode: Sendable { case head, middle, tail } }
-/// iOS 26 起的固定行高（真的 SDK 裡 LineHeight 宣告在 CoreText 對 Foundation 的延伸）
-public extension AttributedString {
-    struct LineHeight: Hashable, Sendable {
-        public static let normal = LineHeight(), loose = LineHeight(), tight = LineHeight(), variable = LineHeight()
-        public static func exact(points: CGFloat) -> LineHeight { LineHeight() }
-        public static func multiple(factor: CGFloat) -> LineHeight { LineHeight() }
-        public static func leading(increase: CGFloat) -> LineHeight { LineHeight() }
-    }
-}
-public extension View { func lineHeight(_ lineHeight: AttributedString.LineHeight?) -> some View { _Modified() } }
+public extension EnvironmentValues { var displayScale: CGFloat { 2 } }

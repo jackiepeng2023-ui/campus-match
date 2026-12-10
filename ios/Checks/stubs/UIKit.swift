@@ -58,15 +58,12 @@ public struct UITextContentType: Hashable, Sendable {
 
 // 以下是網頁樣式的畫面（Theme.swift、RootTabView.swift）用到的部分：字體、鍵盤通知
 public final class UIFontDescriptor: @unchecked Sendable {
-    public struct AttributeName: Hashable, Sendable { public static let name = AttributeName(), cascadeList = AttributeName(), family = AttributeName(), size = AttributeName(), characterSet = AttributeName(); let id = UUID() }
+    public struct AttributeName: Hashable, Sendable { public static let name = AttributeName(), cascadeList = AttributeName(); let id = UUID() }
     public init(fontAttributes attributes: [AttributeName: Any] = [:]) {}
     public func addingAttributes(_ attributes: [AttributeName: Any] = [:]) -> UIFontDescriptor { self }
-    public func object(forKey anAttribute: AttributeName) -> Any? { nil }
 }
 public final class UIFont: @unchecked Sendable {
     public init(descriptor: UIFontDescriptor, size pointSize: CGFloat) {}
-    public init?(name fontName: String, size fontSize: CGFloat) {}
-    public var fontDescriptor: UIFontDescriptor { UIFontDescriptor() }
     public var lineHeight: CGFloat { 0 }
     public var ascender: CGFloat { 0 }
     public var descender: CGFloat { 0 }
@@ -79,7 +76,6 @@ public typealias CTFont = UIFont
 public final class UIFontMetrics: @unchecked Sendable {
     public static let `default` = UIFontMetrics()
     public func scaledFont(for font: UIFont) -> UIFont { font }
-    public func scaledValue(for value: CGFloat) -> CGFloat { value }
 }
 public extension UIResponder {
     nonisolated static var keyboardWillShowNotification: Notification.Name { Notification.Name("UIKeyboardWillShowNotification") }
@@ -96,3 +92,4 @@ public extension UIView {
     func sizeThatFits(_ size: CGSize) -> CGSize { size }
 }
 public extension UIWindow { var safeAreaInsets: UIEdgeInsets { UIEdgeInsets() } }
+@MainActor public final class UIDevice { public static let current = UIDevice(); public var systemName: String { "" }; public var systemVersion: String { "" }; public var name: String { "" } }

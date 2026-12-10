@@ -32,12 +32,11 @@ touch ios/Checks/shots/RUN        # 只想拍幾個畫面：echo "20,22" > ios/C
 | `shots/compare.py` | 把 App 的快照和網頁的截圖逐頁對照（用法見下面）。需要 Pillow 與 numpy |
 | `shots/out/` | App 拍出來的 PNG 與 `DONE.json`（拍了哪些、每一張捲到哪裡、哪些請求在示範資料裡找不到）。不進版本控制 |
 
-`flags` 裡由快照工具自己處理的三種（其餘的由各個畫面讀，用來先打開彈窗、帶入範例文字）：
+`flags` 裡由快照工具自己處理的兩種（其餘的由各個畫面讀，用來先打開彈窗、帶入範例文字）：
 
 | 寫法 | 作用 |
 |---|---|
 | `list`、`card` | 這一步用表列式或框框式（找比賽、找隊友、找同學、找老師）。沒寫就是預設：找老師表列式，其餘框框式。**跑快照會清掉模擬器上記住的顯示方式** |
-| `lh=padded`、`lh=uniform`、`lh=exact` | 這一步用哪一種行高做法（`Theme.swift` 的 `WebFont.Mode`），用來比較三種做法；網頁那一邊不另外拍 |
 | `metrics=1`…`3` | 不顯示登入頁，改顯示量字高的畫面（`DevShots.swift` 的 `MetricsView`）；網頁不拍 |
 
 - 快照模式下 App 不連後端、不連即時通道、不問推播權限；送出資料的動作一律不會成功（示範資料是唯讀的）。
@@ -57,6 +56,8 @@ python3 ios/Checks/shots/compare.py pages ios/Checks/shots/out <網頁截圖資�
 python3 ios/Checks/shots/compare.py sheet <輸出資料夾> <圖檔.jpg> <每段高度> <步驟…>
 ```
 
+App 的快照和網頁的截圖不在同一台電腦時，先在有快照的那一台接圖（`compare.py stitch ios/Checks/shots/out <資料夾>`，只需要 Pillow），把接好的 `<步驟>.app.png` 搬過去，第 1 步的第一個參數改給那個資料夾。
+
 第 1 步印出來的每一列：
 
 | 欄 | 意思 |
@@ -69,11 +70,23 @@ python3 ios/Checks/shots/compare.py sheet <輸出資料夾> <圖檔.jpg> <每段
 
 ## 行高怎麼量（`metrics`）
 
-CSS 的每一行固定是「字級 × 倍數」那麼高；SwiftUI 的一行有多高，看那一行用到哪些字體。`Theme.swift` 有三種做法（`WebFont.Mode`），要用畫面量過才知道哪一種和網頁一樣：
+CSS 的每一行固定是「字級 × 行高倍數」那麼高，字放在這一行的正中間。SwiftUI 的一行有多高，要量過才知道；`Theme.swift` 的 `css()`（`CSSText`）就是照量到的結果寫的：
 
 ```bash
 echo "00-metrics" > ios/Checks/shots/RUN     # 在 Xcode 按 Run，拍三張
 python3 ios/Checks/shots/compare.py metrics ios/Checks/shots/out
 ```
 
-每一組字由上到下排五格：原本的高度、`padded`、`exact`、`uniform` 的原本高度、`uniform`。印出每一格多高、字畫在格子裡的哪裡（上緣到下緣，單位是點），多行的那幾組另外列出每一行的字頂。和 CSS 對照的算法：一行的高度應該是「字級 × 行高倍數」（15px、1.6 倍是 24 點），字的基線在這一行裡的位置應該和網頁相同。
+每一段字排兩格：上面是字體原本的高度，下面是 `css()` 排出來的。印出每一格多高、字畫在格子裡的哪裡（上緣到下緣，單位是點），多行的另外列出每一行的字頂。
+
+2026-12-10 在 iPhone 18 Pro 模擬器量到的【一手：實跑】：
+
+| 量到的事 | 數字 | 所以 |
+|---|---|---|
+| 一行原本多高，只看排在第一個的字體（Arial） | 15px 是 17.0 點，全中文、全英數、中英夾雜都一樣（Arial 的上緣到下緣是字級的 1.117 倍，進位到整數像素） | 不用管這一行有沒有中文 |
+| 多行時行和行的距離 | 16.75 點（沒有另外的行距） | 行和行之間補「網頁的行高 − 1.117 × 字級」 |
+| 系統在 iOS 26 起提供的固定行高（`lineHeight(.exact)`） | 每一行的高度對，但字在這一行裡的位置和 CSS 不一樣（15px、行高 1.6 時高了約 2 點，28px、行高 1.2 時低了約 2 點） | 不用它 |
+
+下面那一格應該量到：單行是「字級 × 行高倍數」（15px、1.6 倍是 24 點；28px、1.2 倍是 33.6 點），三行是三倍（72 點），每一行的字頂相隔 24 點。
+
+網頁那一邊是 Linux 的 Chromium 拍的，字體的上下緣算法和 iPhone 的 Safari 不同：同樣 15px、行高 24，Chromium 的基線在這一行往下 16px，Safari 與 App 大約在 17 到 17.5。所以並排看時 App 的字會比對照圖低 1 點左右，這是對照圖的誤差，不是 App 和網頁的差別。

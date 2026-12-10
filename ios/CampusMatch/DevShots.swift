@@ -109,7 +109,7 @@ enum DevShots {
         /// 這一步用哪一種語言拍（"en"）；沒寫就是繁體中文
         var lang: String?
         /// 畫面出現後要打開的東西，例如 "register"、"apply=27"；各畫面用 devOpen 或 DevShots.flag 讀。
-        /// 另外三個由這裡處理：list／card（框框式或表列式）、lh=padded／uniform／exact（行高的做法）、metrics=1…3（量字高的畫面）
+        /// 另外兩個由這裡處理：list／card（框框式或表列式）、metrics=1…3（量字高的畫面）
         var flags: [String]?
         /// 最少等幾秒再拍（預設 1 秒；之後還會等到資料載完、視窗開好）
         var wait: Double?
@@ -121,7 +121,7 @@ enum DevShots {
     struct Report: Encodable {
         var shots: [String] = [], missing: [String] = [], blocked: [String] = [], approx: [String] = [], errors: [String] = [], requests: [String] = []
         var geometry: [Shot] = []
-        var screen = "", safeTop = 0.0, safeBottom = 0.0, lineMode = "", finishedAt = ""
+        var screen = "", system = "", safeTop = 0.0, safeBottom = 0.0, finishedAt = ""
     }
     private static let viewPages = ["competitions", "teams", "people", "teachers"]
 
@@ -144,14 +144,11 @@ enum DevShots {
         catch { report.errors.append("tour.json：\(error)") }
 
         var persona: String?
-        let usualMode = WebFont.mode
-        report.lineMode = usualMode.rawValue
         for step in steps where only.isEmpty || only.contains(where: { step.name.hasPrefix($0) }) {
             flags = (step.flags ?? []).reduce(into: [:]) { all, f in
                 let parts = f.split(separator: "=", maxSplits: 1).map(String.init)
                 all[parts[0]] = parts.count > 1 ? parts[1] : ""
             }
-            WebFont.mode = flags["lh"].flatMap { WebFont.Mode(rawValue: $0) } ?? usualMode
             for page in viewPages {                           // 框框式／表列式：每一步都從預設開始，這一步有指定才改
                 if let mode = ["list", "card"].first(where: { flags[$0] != nil }) { UserDefaults.standard.set(mode, forKey: "fomo.view." + page) }
                 else { UserDefaults.standard.removeObject(forKey: "fomo.view." + page) }
@@ -198,12 +195,12 @@ enum DevShots {
             }
         }
 
-        WebFont.mode = usualMode
         viewPages.forEach { UserDefaults.standard.removeObject(forKey: "fomo.view." + $0) }
         app.booting = false
         let r = Fixtures.report()
         report.missing = r.missing; report.blocked = r.blocked; report.approx = r.approx; report.requests = r.log
         if let w = window { report.screen = "\(Int(w.bounds.width))×\(Int(w.bounds.height)) pt"; report.safeTop = w.safeAreaInsets.top; report.safeBottom = w.safeAreaInsets.bottom }
+        report.system = UIDevice.current.systemName + " " + UIDevice.current.systemVersion
         report.finishedAt = ISO8601DateFormatter().string(from: Date())
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
@@ -297,9 +294,8 @@ struct SignedOutRoot: View {
     }
 }
 
-/// 量字的高度：同一段字用幾種做法各排一次，每一格是黃底的文字框、左邊一條藍色標出框的上下緣。
-/// ios/Checks/shots/compare.py 從截圖量出每個框多高、字畫在框裡的哪裡，用來決定網頁的行高在 App 裡用哪一種做法（WebFont.Mode）。
-/// 每一組由上到下：原本的高度、padded、exact、uniform 的原本高度、uniform
+/// 量字的高度：每一段字排兩格——上面是字體原本的高度，下面是照網頁的行高排的（css()）。每一格是黃底的文字框、左邊一條藍色標出框的上下緣。
+/// ios/Checks/shots/compare.py metrics 從截圖量出每個框多高、字畫在框裡的哪裡：下面那一格應該是「字級 × 行高倍數 × 行數」那麼高（見 ios/Checks/README.md）
 struct MetricsView: View {
     let page: Int
     static let zh = "中文字測試", en = "Email 12/23", mix = "FITI 創新創業"
@@ -307,22 +303,19 @@ struct MetricsView: View {
     static let enLong = "Tell me your goal and I will break it into steps. I first review your skills, then look for competitions and teammates."
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            if page == 1 { group(MetricsView.zh, 15, 1.6); group(MetricsView.en, 15, 1.6); group(MetricsView.mix, 15, 1.6) }
-            else if page == 2 { group(MetricsView.zh, 28, 1.2, 900); group(MetricsView.en, 28, 1.2, 900); group(MetricsView.mix, 13, 1.6, 800) }
-            else { group(MetricsView.zhLong, 15, 1.6); group(MetricsView.enLong, 15, 1.6) }
+            if page == 1 { pair(MetricsView.zh, 15, 1.6); pair(MetricsView.en, 15, 1.6); pair(MetricsView.mix, 15, 1.6); pair(MetricsView.zh, 28, 1.2, 900); pair(MetricsView.en, 28, 1.2, 900) }
+            else if page == 2 { pair(MetricsView.mix, 13, 1.6, 800); pair(MetricsView.mix, 12, 1.6, 800); pair(MetricsView.zh, 18, 1.6, 800); pair(MetricsView.zh, 22, 1.6, 900); pair(MetricsView.zh, 15, 1.75); pair(MetricsView.en, 11.5, 1.6, 900) }
+            else { pair(MetricsView.zhLong, 15, 1.6); pair(MetricsView.enLong, 15, 1.6); pair(MetricsView.zhLong, 13, 1.6); pair(MetricsView.zhLong, 15, 1.75) }
         }
         .padding(.leading, 30).padding(.top, 8)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).background(Color.white)
     }
-    @ViewBuilder private func group(_ s: String, _ size: CGFloat, _ lh: CGFloat, _ weight: Int = 400) -> some View {
-        box(Text(s).font(.px(size, weight, mode: .padded)))
-        box(Text(s).modifier(CSSText(size: size, weight: weight, lh: lh, color: .black, mode: .padded)))
-        box(Text(s).modifier(CSSText(size: size, weight: weight, lh: lh, color: .black, mode: .exact)))
-        box(Text(s).font(.px(size, weight, mode: .uniform)))
-        box(Text(s).modifier(CSSText(size: size, weight: weight, lh: lh, color: .black, mode: .uniform)))
+    @ViewBuilder private func pair(_ s: String, _ size: CGFloat, _ lh: CGFloat, _ weight: Int = 400) -> some View {
+        box(Text(s).font(.px(size, weight)).foregroundStyle(Color.black))
+        box(Text(s).modifier(CSSText(size: size, weight: weight, lh: lh, color: .black)))
     }
     private func box<V: View>(_ text: V) -> some View {
-        text.foregroundStyle(Color.black).frame(width: 300, alignment: .leading).fixedSize(horizontal: false, vertical: true)
+        text.frame(width: 300, alignment: .leading).fixedSize(horizontal: false, vertical: true)
             .background(Color(red: 1, green: 1, blue: 0))
             .overlay(alignment: .leading) { Color(red: 0, green: 0, blue: 1).frame(width: 12).offset(x: -18) }
     }

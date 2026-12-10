@@ -312,12 +312,6 @@ def main():
     tour += [
         {"name": "92-en-competitions", "persona": "a", "lang": "en", "link": "/competitions", "pages": 2},
         {"name": "95-en-profile", "persona": "a", "lang": "en", "link": "/profile", "pages": 3},
-    ]
-    # 行高的三種做法各拍一次（lh=padded／uniform／exact，見 Theme.swift 的 WebFont.Mode），和網頁對照之後挑一種當預設；只有 App 拍
-    tour += [{"name": f"{base}-lh-{mode}", "persona": "a", "link": link, "flags": [f"lh={mode}"], "pages": 2, **({"lang": "en"} if "-en-" in base else {})}
-             for base, link in (("10-competitions", "/competitions"), ("60-profile", "/profile"), ("92-en-competitions", "/competitions"), ("95-en-profile", "/profile"))
-             for mode in ("padded", "uniform", "exact")]
-    tour += [
         {"name": "96-en-edit-skills", "persona": "a", "lang": "en", "link": "/profile?tab=edit&sec=skills", "flags": ["evidence"], "pages": 2},
         {"name": "97-en-growth", "persona": "a", "lang": "en", "link": "/profile?tab=growth", "pages": 3},
         {"name": "98-en-account-settings", "persona": "a", "lang": "en", "link": "/account?tab=settings", "pages": 3},

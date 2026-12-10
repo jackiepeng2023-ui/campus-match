@@ -32,65 +32,42 @@ func T(_ zh: String) -> Text { Text(L(zh)) }
 /// 網頁的字體是 Arial, "Noto Sans TC", "PingFang TC"…：在 Apple 的裝置上，英數是 Arial、中文是蘋方繁體。
 /// 粗細：Arial 只有一般與粗體、蘋方最粗是 Semibold，所以 CSS 的 700／800／900 看起來是同一個粗細。
 enum WebFont {
-    /// 網頁的行高（line-height）在 App 裡怎麼做出來。CSS 的每一行固定是「字級 × 倍數」那麼高，SwiftUI 的一行有多高卻看那一行用到哪些字體
-    /// （有中文的照蘋方，是字級的 1.4 倍；全是英數的照 Arial，1.15 倍），所以有三種做法，用畫面快照量過之後挑一種當預設（見 ios/Checks/README.md）：
-    ///   padded   上下各補一半、行與行之間補足；補多少照這個語言最常見的那一種行高算
-    ///   uniform  主字體換成「拿掉英數的蘋方」，英數照樣落到 Arial，但每一行都照蘋方的高度算，補的量就固定了
-    ///   exact    iOS 26 起系統有固定行高（lineHeight）可以用，直接指定
-    enum Mode: String { case padded, uniform, exact }
-    static var mode: Mode = .padded
     private static var cache: [String: UIFont] = [:]
-    static func ui(_ size: CGFloat, bold: Bool, mode: Mode = WebFont.mode) -> UIFont {
-        let key = "\(size)|\(bold)|\(mode == .uniform)"
+    static func ui(_ size: CGFloat, bold: Bool) -> UIFont {
+        let key = "\(size)|\(bold)"
         if let f = cache[key] { return f }
         let latin = UIFontDescriptor(fontAttributes: [.name: bold ? "Arial-BoldMT" : "ArialMT"])
         let han = UIFontDescriptor(fontAttributes: [.name: bold ? "PingFangTC-Semibold" : "PingFangTC-Regular"])
-        let f: UIFont
-        if mode == .uniform {
-            f = UIFont(descriptor: han.addingAttributes([.characterSet: WebFont.notInArial, .cascadeList: [latin, han]]), size: size)
-        } else {
-            f = UIFont(descriptor: latin.addingAttributes([.cascadeList: [han]]), size: size)
-        }
+        let f = UIFont(descriptor: latin.addingAttributes([.cascadeList: [han]]), size: size)
         cache[key] = f
         return f
     }
-    /// Arial 沒有的字（uniform 用）：蘋方只負責這些，Arial 有的字（英數、標點、箭頭）照樣用 Arial，和網頁挑字體的順序相同
-    private static let notInArial: CharacterSet = {
-        let arial = UIFont(name: "ArialMT", size: 12)?.fontDescriptor.object(forKey: .characterSet) as? CharacterSet
-        return (arial ?? CharacterSet(charactersIn: Unicode.Scalar(0)...Unicode.Scalar(0x24F)!)).inverted
-    }()
-    /// 一行字原本的高度是字級的幾倍：有中文的那一行照蘋方（1.4），全是英數的照 Arial（1.15）。中文介面幾乎每一行都有中文，英文介面幾乎都是英數
-    static func natural(_ mode: Mode = WebFont.mode) -> CGFloat { mode == .uniform ? 1.4 : I18n.isEn ? 1.15 : 1.4 }
+    /// 跟著系統的字級設定放大縮小之後的字體
+    static func scaled(_ size: CGFloat, bold: Bool) -> UIFont { UIFontMetrics.default.scaledFont(for: ui(size, bold: bold)) }
 }
 extension Font {
     /// 網頁的字級（px）與粗細（CSS 的 400、700、800、900）；跟著系統的字級設定放大縮小
-    static func px(_ size: CGFloat, _ weight: Int = 400, mode: WebFont.Mode = WebFont.mode) -> Font {
-        Font(UIFontMetrics.default.scaledFont(for: WebFont.ui(size, bold: weight >= 600, mode: mode)) as CTFont)
-    }
+    static func px(_ size: CGFloat, _ weight: Int = 400) -> Font { Font(WebFont.scaled(size, bold: weight >= 600) as CTFont) }
 }
-/// 網頁的一段文字（css() 的內容）：字級、粗細、行高、顏色、字距
+/// 網頁的一段文字（css() 的內容）：字級、粗細、行高、顏色、字距。
+/// CSS 的每一行固定是「字級 × 行高倍數」那麼高，字放在這一行的正中間。SwiftUI 的一行有多高只看排在第一個的字體（Arial，上緣到下緣是字級的 1.117 倍），
+/// 有沒有中文都一樣（用畫面量過，見 ios/Checks/README.md）。所以行和行之間補上差額，最上面和最下面各補一半，就和網頁的行高相同
 struct CSSText: ViewModifier {
     let size: CGFloat
     var weight = 400
     var lh: CGFloat = 1.6
     var color: Color = Fomo.ink
     var tracking: CGFloat = 0
-    var mode: WebFont.Mode = WebFont.mode
+    @Environment(\.displayScale) private var scale
     func body(content: Content) -> some View {
-        let base = content.font(.px(size, weight, mode: mode)).tracking(tracking).foregroundStyle(color)
-        #if compiler(>=6.2)
-        if #available(iOS 26.0, *), mode == .exact {
-            base.lineHeight(.exact(points: UIFontMetrics.default.scaledValue(for: lh * size))).fixedSize(horizontal: false, vertical: true)
-        } else { padded(base) }
-        #else
-        padded(base)
-        #endif
-    }
-    /// 行高用上下各補一半的方式做出來，區塊之間的距離才會和網頁一樣
-    private func padded<V: View>(_ base: V) -> some View {
-        let extra = (lh - WebFont.natural(mode)) * size
-        return base.lineSpacing(max(0, extra)).padding(.vertical, extra / 2)
-            .frame(minHeight: lh * size)                         // 只有一行、而且全是英數（「Email」「12/23」）的時候，補到和網頁同一個行高
+        let font = WebFont.scaled(size, bold: weight >= 600)
+        let line = lh * font.pointSize                                    // 網頁的一行多高
+        let natural = font.ascender - font.descender                      // 這個字體原本一行多高
+        let shown = (natural * scale).rounded(.up) / scale                // 畫出來會進位到整數像素
+        content.font(Font(font as CTFont)).tracking(tracking).foregroundStyle(color)
+            .lineSpacing(max(0, line - natural))
+            .padding(.vertical, (line - shown) / 2)
+            .frame(minHeight: line)
             .fixedSize(horizontal: false, vertical: true)
     }
 }
@@ -792,7 +769,8 @@ struct TextArea: View {
     var size: CGFloat = 15
     @FocusState private var focused: Bool
     var body: some View {
-        let extra = (1.6 - WebFont.natural()) * size
+        let font = WebFont.scaled(size, bold: false)
+        let extra = 1.6 * font.pointSize - (font.ascender - font.descender)      // 行高 1.6：行和行之間補上差額，上下各補一半（和 css() 相同）
         let side: CGFloat = 13 + 1.5, top: CGFloat = 10 + 1.5 + extra / 2
         let least: CGFloat = max(84, CGFloat(rows) * size * 1.6 + 23)
         TextField("", text: $text, prompt: Placeholder(placeholder), axis: .vertical)

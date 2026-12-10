@@ -1,6 +1,6 @@
 {
  "note": "通過條件、還沒申請的人",
- "serverTime": "2026-12-08T09:33:14.484777677Z",
+ "serverTime": "2026-12-08T10:47:14.830000130Z",
  "routes": {
   "GET /cases/28": "cases_28.json",
   "GET /cases/wall": "cases_wall.json",

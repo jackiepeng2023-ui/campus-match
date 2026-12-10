@@ -27,7 +27,7 @@ class Web:
     def shoot(self, step, token, info):
         """拍一步。info：這一步要用到、網頁上只能用文字找的東西（隊名、AI 助理的對話排在第幾個）"""
         name, flags = step["name"], step.get("flags", [])
-        if name in self.done or any(f == "server" or f.startswith(("metrics", "lh=")) for f in flags): return      # 只有 App 才有的畫面、量字高與比行高做法的那幾步，網頁不拍
+        if name in self.done or any(f == "server" or f.startswith("metrics") for f in flags): return      # 只有 App 才有的畫面、量字高的那幾步，網頁不拍
         en = step.get("lang") == "en"
         ctx = self.browser.new_context(viewport={"width": WIDTH, "height": HEIGHT}, device_scale_factor=SCALE, locale="en-US" if en else "zh-TW",
                                        timezone_id="Asia/Taipei", is_mobile=True, has_touch=True)
