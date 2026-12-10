@@ -1,4 +1,7 @@
 import SwiftUI
+#if canImport(CoreText)
+import CoreText
+#endif
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
@@ -305,7 +308,8 @@ struct MetricsView: View {
         VStack(alignment: .leading, spacing: 4) {
             if page == 1 { pair(MetricsView.zh, 15, 1.6); pair(MetricsView.en, 15, 1.6); pair(MetricsView.mix, 15, 1.6); pair(MetricsView.zh, 28, 1.2, 900); pair(MetricsView.en, 28, 1.2, 900) }
             else if page == 2 { pair(MetricsView.mix, 13, 1.6, 800); pair(MetricsView.mix, 12, 1.6, 800); pair(MetricsView.zh, 18, 1.6, 800); pair(MetricsView.zh, 22, 1.6, 900); pair(MetricsView.zh, 15, 1.75); pair(MetricsView.en, 11.5, 1.6, 900) }
-            else { pair(MetricsView.zhLong, 15, 1.6); pair(MetricsView.enLong, 15, 1.6); pair(MetricsView.zhLong, 13, 1.6); pair(MetricsView.zhLong, 15, 1.75) }
+            else if page == 3 { pair(MetricsView.zhLong, 15, 1.6); pair(MetricsView.enLong, 15, 1.6); pair(MetricsView.zhLong, 13, 1.6); pair(MetricsView.zhLong, 15, 1.75) }
+            else { ForEach(MetricsView.punct, id: \.self) { s in hug(s, nil); hug(s, "chws"); hug(s, "halt") } }
         }
         .padding(.leading, 30).padding(.top, 8)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).background(Color.white)
@@ -313,6 +317,20 @@ struct MetricsView: View {
     @ViewBuilder private func pair(_ s: String, _ size: CGFloat, _ lh: CGFloat, _ weight: Int = 400) -> some View {
         box(Text(s).font(.px(size, weight)).foregroundStyle(Color.black))
         box(Text(s).modifier(CSSText(size: size, weight: weight, lh: lh, color: .black)))
+    }
+    /// 第 4 頁：全形標點的間距。同一句排三次：原本的、打開 chws（相鄰的全形標點收成半形；Chromium 的 text-spacing-trim 照這個排）、打開 halt（全形標點全部收成半形）。
+    /// 黃底多寬就是這一句多寬：三條一樣寬，表示 PingFang 沒有這個功能（那麼在 Mac、iPhone 上的瀏覽器也不會收），App 維持原樣；不一樣寬再決定要不要跟
+    static let punct = ["（創意設計學系）· 目前 2／4 人", "徵選」（報名截止 2026-12-30，以官方公告為準）。", "商業企劃［核心］（進階・修課成績，需要中階）、管理"]
+    private func hug(_ s: String, _ feature: String?) -> some View {
+        var han = UIFontDescriptor(fontAttributes: [.name: "PingFangTC-Regular"])
+        if let feature {
+            let on: [[String: Any]] = [[kCTFontOpenTypeFeatureTag as String: feature, kCTFontOpenTypeFeatureValue as String: 1]]
+            han = han.addingAttributes([.featureSettings: on])
+        }
+        let font = UIFont(descriptor: UIFontDescriptor(fontAttributes: [.name: "ArialMT", .cascadeList: [han]]), size: 13)
+        return Text(verbatim: s).font(Font(font as CTFont)).foregroundStyle(Color.black).fixedSize()
+            .background(Color(red: 1, green: 1, blue: 0))
+            .overlay(alignment: .leading) { Color(red: 0, green: 0, blue: 1).frame(width: 12).offset(x: -18) }
     }
     private func box<V: View>(_ text: V) -> some View {
         text.frame(width: 300, alignment: .leading).fixedSize(horizontal: false, vertical: true)

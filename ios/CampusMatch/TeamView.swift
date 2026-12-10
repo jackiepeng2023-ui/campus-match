@@ -435,7 +435,7 @@ struct RegistrationTrackView: View {
             }
             VStack(alignment: .leading, spacing: 6) {                                                     // ul.checks
                 row(team.rowSize) { EmptyView() }
-                row(team.rowAdvisor, link: team.showFindTeacher ? LinkText(L("去找老師"), to: "/teachers?competition=\(team.competitionId ?? 0)", size: 14) : nil) {
+                row(team.rowAdvisor, link: team.showFindTeacher ? LinkText(L("去找老師"), to: "/teachers?competition=\(team.competitionId ?? 0)", size: 14, weight: 800) : nil) {
                     if team.canTickAdvisor {
                         Button(action: { Task { await setAdvisor(team.advisorFoundAt == nil) } }) {
                             HStack(spacing: 8) { CheckMark(on: team.advisorFoundAt != nil, accent: Fomo.green); Text(L("已找到指導老師")).css(14, 700) }
@@ -480,14 +480,13 @@ struct RegistrationTrackView: View {
                 .background(r.state == .done ? Fomo.green : Color.clear).clipShape(Circle())
                 .overlay { Circle().strokeBorder(r.state == .done ? Fomo.green : r.state == .todo ? Fomo.ink : Fomo.lineStrong, lineWidth: 2) }
                 .padding(.top, 2)
-            FlowLayout(spacing: 0, hug: true) {                                                           // 文字那一格只到內容那麼寬，狀態標籤緊接在後面（字多到換行時才會被推到右邊）
-                (Text(r.text).font(.px(14, weight)).foregroundColor(Fomo.ink)
-                 + (r.note.isEmpty ? Text("") : Text(" " + r.note).font(.px(13, weight)).foregroundColor(Fomo.muted))
-                 + (link.map { Text(" ") + $0 } ?? Text("")))
-                    .css(14)
+            FlowLayout(spacing: 0, lineSpacing: 0, hug: true) {                                           // 文字那一格只到內容那麼寬，狀態標籤緊接在後面（字多到換行時才會被推到右邊）
+                InlineText(r.text + " ", size: 14, weight: weight)                                        // 文字、括號裡的小字、連結、打勾的那一顆是同一段行內的內容：一小段一小段排，放不下才換行
+                if !r.note.isEmpty { InlineText(r.note + " ", size: 13, weight: weight, color: Fomo.muted, line: 22.4) }
+                if let link { link.css(14, 800).nowrap().padding(.trailing, 4) }
                 extra()
             }
-            Tag(text: r.label, tone: r.state == .done ? .green : r.state == .todo ? .yellow : .grey).padding(.leading, 4)
+            Tag(text: r.label, tone: r.state == .done ? .green : r.state == .todo ? .yellow : .grey).fixedSize().padding(.leading, 4)      // .state 是 flex: 0 0 auto，不會被擠窄
         }
         .block()
     }

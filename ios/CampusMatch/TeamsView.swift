@@ -182,9 +182,11 @@ struct TeamCardView: View {
 /// 卡片上和我有關的一行：我是隊長、我的隊伍、等回覆，或白話的適合理由；不能申請時是一句原因
 struct TeamNotes: View {
     let t: TeamCard
+    /// 在表列式裡：標籤多了上下各 2、右邊 4 的間距（.ltable td .tag）
+    var inList = false
     var body: some View {
         let notes = t.notes
-        if !notes.tags.isEmpty { FlowLayout(spacing: 8) { ForEach(notes.tags, id: \.self) { g in Tag(text: g, tone: notes.green ? .green : .peach) } } }
+        if !notes.tags.isEmpty { FlowLayout(spacing: 8) { ForEach(notes.tags, id: \.self) { g in Tag(text: g, tone: notes.green ? .green : .peach).padding(.vertical, inList ? 2 : 0).padding(.trailing, inList ? 4 : 0) } } }
         else if let why = notes.plain { Text(why).css(12, color: Fomo.muted) }
     }
 }
@@ -197,31 +199,26 @@ struct TeamListRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 0) {                                                             // 第一格：比賽名稱、領域
                 Text(S(t.competition.name)).css(15.5, 800).multilineTextAlignment(.leading)
-                Tag(text: S(t.category), tone: .yellow).padding(.vertical, 2)
+                Tag(text: S(t.category), tone: .yellow).listTag()
             }
             .padding(.vertical, 3)
-            ListCell(label: L("隊伍")) {
-                VStack(alignment: .leading, spacing: 4) {
-                    (Text(t.title).font(.px(15.5, 800)).foregroundColor(Fomo.ink) + Text("　" + F("隊長 {0}", t.owner.name)).font(.px(13)).foregroundColor(Fomo.muted)).css(14.5)
-                    TeamNotes(t: t)
-                }
+            ListText(label: L("隊伍"), text: Text(t.title).font(.px(15.5, 800)) + Text("　" + F("隊長 {0}", t.owner.name)).font(.px(13)).foregroundColor(Fomo.muted), size: 15.5) {
+                TeamNotes(t: t, inList: true).mt(4)
             }
             ListCell(label: L("缺的技能")) {
-                FlowLayout(spacing: 4) {
-                    ForEach(t.topSkills) { s in Tag(text: S(s.name), tone: s.required ? .peach : .cream, mark: s.required ? L("必") : nil) }
-                    if t.competition.advisorRequired == true { Tag(text: L("需指導老師"), tone: .blue) }
-                }
+                ForEach(t.topSkills) { s in Tag(text: S(s.name), tone: s.required ? .peach : .cream, mark: s.required ? L("必") : nil).listTag() }
+                if t.competition.advisorRequired == true { Tag(text: L("需指導老師"), tone: .blue).listTag() }
             }
-            ListCell(label: L("人數")) {
-                (Text(F("目前 {0}／{1} 人", t.members, t.teamSize))
-                 + (t.status == "OPEN" ? Text("　" + t.needText).font(.px(15.5, 800)) + Text(t.hoursPerWeek.map { "　" + F("每週 {0} 小時", $0) } ?? "").font(.px(13)).foregroundColor(Fomo.muted) : Text("")))
-                    .css(14.5)
+            if t.status == "OPEN" {
+                ListText(label: L("人數"), text: Text(F("目前 {0}／{1} 人", t.members, t.teamSize)).font(.px(14.5)) + Text("　").font(.px(14.5)) + Text(t.needText).font(.px(15.5, 800))
+                         + Text(t.hoursPerWeek.map { "　" + F("每週 {0} 小時", $0) } ?? "").font(.px(13)).foregroundColor(Fomo.muted), size: 15.5)
+            } else {
+                ListText(label: L("人數"), text: Text(F("目前 {0}／{1} 人", t.members, t.teamSize)))
             }
-            ListCell(label: L("報名截止")) {
-                (Text(Fmt.md(t.competition.applyDeadline)) + Text("　" + Fmt.leftText(t.competition.daysLeft)).font(.px(13, t.urgent ? 800 : 400)).foregroundColor(t.urgent ? Fomo.orangeDark : Fomo.muted)).css(14.5)
-            }
+            ListText(label: L("報名截止"), text: Text(Fmt.md(t.competition.applyDeadline))
+                     + Text("　" + Fmt.leftText(t.competition.daysLeft)).font(.px(13, t.urgent ? 800 : 400)).foregroundColor(t.urgent ? Fomo.orangeDark : Fomo.muted))
             Group {                                                                                                   // td.acts
                 if let p = t.my.pending { Button(L("去聊聊")) { Task { await app.open(link: "/messages?e=\(p.id)") } }.buttonStyle(.fomo(.primary, small: true)) }
                 else { Button(t.openLabel, action: open).buttonStyle(.fomo(.primary, small: true)) }

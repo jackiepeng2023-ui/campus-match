@@ -344,10 +344,15 @@ public struct LayoutSubviews: RandomAccessCollection {
 public protocol Layout {
     associatedtype Cache = Void
     typealias Subviews = LayoutSubviews
+    func makeCache(subviews: Subviews) -> Cache
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache)
 }
 public extension Layout { func callAsFunction<V: View>(@ViewBuilder _ content: () -> V) -> some View { _Modified() } }
+public extension Layout where Cache == Void { func makeCache(subviews: Subviews) {} }
+public protocol LayoutValueKey { associatedtype Value; static var defaultValue: Value { get } }
+public extension LayoutSubview { subscript<K: LayoutValueKey>(key: K.Type) -> K.Value { K.defaultValue } }
+public extension View { func layoutValue<K: LayoutValueKey>(key: K.Type, value: K.Value) -> some View { _Modified() } }
 
 // MARK: - 修飾器
 public extension View {

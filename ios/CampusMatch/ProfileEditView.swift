@@ -144,14 +144,14 @@ struct ProfileEditView: View {
             .mt(2).mb(4)
             if me.skills.isEmpty { Text(L("還沒有技能。先做一項技能自評。")).css(15, color: Fomo.muted).block(.center).padding(.vertical, 30) }
             else {
-                TableWrap(minWidth: 560) {
-                    Grid(alignment: .topLeading, horizontalSpacing: 0, verticalSpacing: 0) {
-                        GridRow { Th(L("技能"), flex: true); Th(L("階級"), width: 80); Th(L("可信狀態"), width: 100); Th(L("佐證（只有你看得到明細）")); Th("") }
+                TableWrap { w in                                                                           // 階級、可信狀態兩欄在表頭上寫了寬度（80、100）；手機上放不下，技能那一欄會被擠到一個字寬，和網頁相同
+                    CSSTable(columns: [.auto, .fixed(80), .fixed(100), .auto, .auto], available: w) {
+                        Th(L("技能")); Th(L("階級")); Th(L("可信狀態")); Th(L("佐證（只有你看得到明細）")); Th("")
                         TableRule(strong: true)
-                        ForEach(Array(me.skills.enumerated()), id: \.element.id) { i, s in
+                        ForEach(me.skills) { s in
                             skillRow(s, note: me.selfNotes[s.name])
-                            if open.contains(s.skillId) { TableRule(); evidence(s) }
-                            if i < me.skills.count - 1 { TableRule() }
+                            TableRule()
+                            if open.contains(s.skillId) { evidence(s); TableRule() }
                         }
                     }
                 }
@@ -162,27 +162,22 @@ struct ProfileEditView: View {
     }
 
     @ViewBuilder private func skillRow(_ s: UserSkill, note: String?) -> some View {
-        GridRow {
-            VStack(alignment: .leading, spacing: 0) {
-                (Text(S(s.name)).font(.px(14)).foregroundColor(Fomo.ink) + Text(" " + S(s.category)).font(.px(13)).foregroundColor(Fomo.muted)).css(14)
-                if let n = note { SubSmall(n) }
-            }
-            .td(flex: true)
-            pill(S(s.tier), s.level >= 3 ? .purple : s.level == 2 ? .blue : .cream).td(width: 80)
-            pill(S(s.trustLabel), trustTone(s.trust)).td(width: 100)
-            Button(action: { if open.contains(s.skillId) { open.remove(s.skillId) } else { open.insert(s.skillId) } }) {
-                Text(s.evidenceLine + (open.contains(s.skillId) ? " ▴" : " ▾")).nowrap()
-            }
-            .buttonStyle(.fomo(.ghost, small: true)).padding(.vertical, -9).td()
-            .accessibilityAddTraits(open.contains(s.skillId) ? .isSelected : [])
-            Group {
-                if s.hasSelf { Button(L("移除自評")) { Task { await remove("/me/skills/\(s.skillId)") } }.buttonStyle(.fomo(.ghost, small: true)).disabled(busy).padding(.vertical, -9) }
-                else { Color.clear.frame(width: 1, height: 1) }
-            }
-            .td()
+        VStack(alignment: .leading, spacing: 0) {                                                         // 名稱 類別（小字）；下面是自評時寫的那一句
+            FlowLayout(spacing: 0, lineSpacing: 0) { InlineText(S(s.name) + " "); InlineText(S(s.category), size: 13, color: Fomo.muted, line: 22.4) }
+            if let n = note { FlowLayout(spacing: 0, lineSpacing: 0) { InlineText(n, size: 13, color: Fomo.muted) } }
         }
+        .td()
+        pill(S(s.tier), s.level >= 3 ? .purple : s.level == 2 ? .blue : .cream).td()
+        pill(S(s.trustLabel), trustTone(s.trust)).td()
+        Button(action: { if open.contains(s.skillId) { open.remove(s.skillId) } else { open.insert(s.skillId) } }) {
+            Text(s.evidenceLine + (open.contains(s.skillId) ? " ▴" : " ▾")).nowrap()
+        }
+        .buttonStyle(.fomo(.ghost, small: true)).td()
+        .accessibilityAddTraits(open.contains(s.skillId) ? .isSelected : [])
+        if s.hasSelf { Button(L("移除自評")) { Task { await remove("/me/skills/\(s.skillId)") } }.buttonStyle(.fomo(.ghost, small: true)).disabled(busy).td() }
+        else { TdEmpty() }
     }
-    /// 打開的那一列：這項技能的每一筆佐證（只有自己看得到明細）
+    /// 打開的那一列（佔整列、底色是頁面的米色）：這項技能的每一筆佐證（只有自己看得到明細）
     private func evidence(_ s: UserSkill) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(s.evidence ?? []) { e in
@@ -197,7 +192,7 @@ struct ProfileEditView: View {
                 .padding(.vertical, 3)
             }
         }
-        .td(flex: true).background(Fomo.bg)
+        .td().block().background(Fomo.bg).tableSpan()
     }
 
     // MARK: 證照與作品集
@@ -207,24 +202,19 @@ struct ProfileEditView: View {
             title(L("證照與作品集"), note: L("選填")).mb(6)
             SubSmall(L("自己填的先標「自述」；附上證明連結，管理員審核後變成「已驗證」。")).mb(10)
             if !me.records.isEmpty {
-                TableWrap {
-                    Grid(alignment: .topLeading, horizontalSpacing: 0, verticalSpacing: 0) {
-                        ForEach(Array(me.records.enumerated()), id: \.element.id) { i, c in
-                            GridRow {
-                                VStack(alignment: .leading, spacing: 0) {
-                                    FlowLayout(spacing: 4) { pill(c.kind); Text(c.title).css(14) }
-                                    if !c.subline.isEmpty { SubSmall(c.subline) }
-                                }
-                                .td(flex: true)
-                                pill(L(c.verified ? "已驗證" : "自述"), c.verified ? .green : .yellow).td()
-                                Group {
-                                    if let u = c.proofUrl, let url = URL(string: u) { Link(destination: url) { Text(L("證明")).css(13).underline().nowrap() } } else { Color.clear.frame(width: 1, height: 1) }
-                                }
-                                .td()
-                                Button(L("刪除")) { Task { await remove("/me/credentials/\(c.id)") } }.buttonStyle(.fomo(.ghost, small: true)).disabled(busy).padding(.vertical, -9).td()
-                                    .accessibilityLabel(Text(F("刪除 {0}", c.title)))
+                TableWrap { w in
+                    CSSTable(columns: [.auto, .auto, .auto, .auto], available: w) {
+                        ForEach(me.records) { c in
+                            VStack(alignment: .leading, spacing: 0) {                                     // 標籤後面接名稱（同一行，放不下換行）；下面是對應技能・發證單位・日期
+                                FlowLayout(spacing: 0, lineSpacing: 0) { pill(c.kind).padding(.trailing, 4); InlineText(S(c.title)) }
+                                if !c.subline.isEmpty { FlowLayout(spacing: 0, lineSpacing: 0) { InlineText(c.subline, size: 13, color: Fomo.muted) } }
                             }
-                            if i < me.records.count - 1 { TableRule() }
+                            .td()
+                            pill(L(c.verified ? "已驗證" : "自述"), c.verified ? .green : .yellow).td()
+                            if let u = c.proofUrl, let url = URL(string: u) { Link(destination: url) { Text(L("證明")).css(13).underline().nowrap() }.td() } else { TdEmpty() }
+                            Button(L("刪除")) { Task { await remove("/me/credentials/\(c.id)") } }.buttonStyle(.fomo(.ghost, small: true)).disabled(busy).td()
+                                .accessibilityLabel(Text(F("刪除 {0}", c.title)))
+                            TableRule()
                         }
                     }
                 }
@@ -259,25 +249,23 @@ struct ProfileEditView: View {
             title(L("得獎紀錄"), note: L("選填")).mb(6)
             SubSmall(F("同一場比賽不重複計算；每筆對應 1–{0} 個技能，附證明連結可以送審。", max)).mb(10)
             if !me.awards.isEmpty {
-                TableWrap {
-                    Grid(alignment: .topLeading, horizontalSpacing: 0, verticalSpacing: 0) {
-                        ForEach(Array(me.awards.enumerated()), id: \.element.id) { i, a in
-                            GridRow {
-                                VStack(alignment: .leading, spacing: 0) {
-                                    Text(a.competition).css(14)
-                                    if let k = a.skills, !k.isEmpty { SubSmall(k) }
-                                }
-                                .td(flex: true)
-                                FlowLayout(spacing: 4) {
-                                    Text(joined([Labels.level[a.level].map { L($0) }, Labels.rank[a.rank].map { L($0) }], P("・"))).css(13)
-                                    pill(L(a.verified == true ? "已驗證" : "自述"), a.verified == true ? .green : .yellow)
-                                }
-                                .td(width: 104)
-                                Text(a.awardDate).css(13).nowrap().td()
-                                Button(L("刪除")) { Task { await remove("/me/awards/\(a.id)") } }.buttonStyle(.fomo(.ghost, small: true)).disabled(busy).padding(.vertical, -9).td()
-                                    .accessibilityLabel(Text(F("刪除 {0}", a.competition)))
+                TableWrap { w in
+                    CSSTable(columns: [.auto, .auto, .auto, .auto], available: w) {
+                        ForEach(me.awards) { a in
+                            VStack(alignment: .leading, spacing: 0) {
+                                FlowLayout(spacing: 0, lineSpacing: 0) { InlineText(a.competition) }
+                                if let k = a.skills, !k.isEmpty { FlowLayout(spacing: 0, lineSpacing: 0) { InlineText(S(k), size: 13, color: Fomo.muted) } }
                             }
-                            if i < me.awards.count - 1 { TableRule() }
+                            .td()
+                            FlowLayout(spacing: 0, lineSpacing: 0) {                                      // 等級・名次 後面接標籤
+                                InlineText(joined([Labels.level[a.level].map { L($0) }, Labels.rank[a.rank].map { L($0) }], P("・")) + " ", size: 13)
+                                pill(L(a.verified == true ? "已驗證" : "自述"), a.verified == true ? .green : .yellow)
+                            }
+                            .td()
+                            FlowLayout(spacing: 0, lineSpacing: 0) { InlineText(a.awardDate, size: 13) }.td()
+                            Button(L("刪除")) { Task { await remove("/me/awards/\(a.id)") } }.buttonStyle(.fomo(.ghost, small: true)).disabled(busy).td()
+                                .accessibilityLabel(Text(F("刪除 {0}", a.competition)))
+                            TableRule()
                         }
                     }
                 }
@@ -347,27 +335,25 @@ struct ProfileEditView: View {
             if picker { CoursePickerView(me: me) { changed() }.mt(10) }
             if me.grades.isEmpty { SubSmall(L("還沒有填成績。")).mt(10).mb(10) }
             else {
-                TableWrap {
-                    Grid(alignment: .topLeading, horizontalSpacing: 0, verticalSpacing: 0) {
-                        GridRow { Th(L("科目"), flex: true); Th(L("學期")); Th(L("分數")); Th(L("對應技能"), width: 92); Th("") }
+                TableWrap { w in
+                    CSSTable(columns: [.auto, .auto, .auto, .auto, .auto], available: w) {
+                        Th(L("科目")); Th(L("學期")); Th(L("分數")); Th(L("對應技能")); Th("")
                         TableRule(strong: true)
-                        ForEach(Array(me.grades.enumerated()), id: \.element.id) { i, g in
-                            GridRow {
-                                VStack(alignment: .leading, spacing: 0) {
-                                    FlowLayout(spacing: 4) {
-                                        Text(S(g.course)).css(14)
-                                        if let r = g.requirementText { pill(r, g.requirement == "REQUIRED" ? .blue : g.requirement == "GENERAL" ? .purple : .cream) }
-                                    }
-                                    if let d = g.department, d != me.department { SubSmall(S(d)) }
+                        ForEach(me.grades) { g in
+                            VStack(alignment: .leading, spacing: 0) {                                     // 科目名稱後面接必修／選修的標籤（同一行，放不下換行）
+                                FlowLayout(spacing: 0, lineSpacing: 0) {
+                                    InlineText(S(g.course) + " ")
+                                    if let r = g.requirementText { pill(r, g.requirement == "REQUIRED" ? .blue : g.requirement == "GENERAL" ? .purple : .cream) }
                                 }
-                                .td(flex: true)
-                                Text(g.semester).css(13).td(width: 54)
-                                Text(String(g.score)).css(14, 700).td()
-                                Text(g.skillsText).css(13, color: Fomo.muted).td(width: 92)
-                                Button(L("刪除")) { Task { await remove("/me/grades/\(g.id)") } }.buttonStyle(.fomo(.ghost, small: true)).disabled(busy).padding(.vertical, -9).td()
-                                    .accessibilityLabel(Text(F("刪除 {0}", S(g.course))))
+                                if let d = g.department, d != me.department { FlowLayout(spacing: 0, lineSpacing: 0) { InlineText(S(d), size: 13, color: Fomo.muted) } }
                             }
-                            if i < me.grades.count - 1 { TableRule() }
+                            .td()
+                            FlowLayout(spacing: 0, lineSpacing: 0) { InlineText(g.semester, size: 13) }.td()
+                            Text(String(g.score)).css(14, 700).nowrap().td()
+                            FlowLayout(spacing: 0, lineSpacing: 0) { InlineText(g.skillsText, size: 13, color: Fomo.muted) }.td()
+                            Button(L("刪除")) { Task { await remove("/me/grades/\(g.id)") } }.buttonStyle(.fomo(.ghost, small: true)).disabled(busy).td()
+                                .accessibilityLabel(Text(F("刪除 {0}", S(g.course))))
+                            TableRule()
                         }
                     }
                 }

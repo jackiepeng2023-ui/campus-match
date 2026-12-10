@@ -199,46 +199,73 @@ struct CompetitionListRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Button(action: { app.push(.competition(c.id)) }) { Text(c.displayName).css(15.5, 800).multilineTextAlignment(.leading) }.buttonStyle(.plain).padding(.top, 3)
-            if let o = c.organizer, !o.isEmpty { SubSmall(S(o)).padding(.bottom, 3) }
-            ListCell(label: L("領域")) { Tag(text: S(c.category), tone: .yellow) }
-            ListCell(label: L("報名截止")) {
-                if let d = c.applyDeadline {
-                    (Text(Fmt.md(d)) + Text("　" + Fmt.leftText(c.daysLeft)).font(.px(13, c.urgent ? 800 : 400)).foregroundColor(c.urgent ? Fomo.orangeDark : Fomo.muted)).css(14.5)
-                } else { Sub(L("未公告")) }
+            VStack(alignment: .leading, spacing: 0) {                                                  // 第一格：名稱、主辦單位
+                Button(action: { app.push(.competition(c.id)) }) { Text(c.displayName).css(15.5, 800).multilineTextAlignment(.leading) }.buttonStyle(.plain)
+                if let o = c.organizer, !o.isEmpty { SubSmall(S(o)) }
             }
-            ListCell(label: L("每隊人數")) { Text(Fmt.teamSize(c.teamMin, c.teamMax)).css(14.5) }
-            ListCell(label: L("指導老師")) {
-                if c.advisorRequired == true { Tag(text: L("需要"), tone: .blue) } else { Sub(L(c.advisorRequired == false ? "不用" : "未註明")) }
-            }
-            if !c.skills.isEmpty { ListCell(label: L("需要的技能")) { FlowLayout(spacing: 4) { ForEach(c.skills.prefix(3)) { s in Tag(text: S(s.name)) } } } }
-            ListCell(label: L("找人的隊伍")) {
-                if myTeam != nil { Tag(text: L("我的隊伍"), tone: .peach) }
-                else if teams > 0 { Text(F("{0} 隊", teams)).css(14.5) }
-                else { Sub(L("還沒有")) }
-            }
-            FlowLayout(spacing: 6) {                                                                   // td.acts
+            .padding(.vertical, 3)
+            ListCell(label: L("領域")) { Tag(text: S(c.category), tone: .yellow).listTag() }
+            ListText(label: L("報名截止"), text: deadline)
+            ListText(label: L("每隊人數"), text: Text(Fmt.teamSize(c.teamMin, c.teamMax)))
+            if c.advisorRequired == true { ListCell(label: L("指導老師")) { Tag(text: L("需要"), tone: .blue).listTag() } }
+            else { ListText(label: L("指導老師"), text: ListSub(L(c.advisorRequired == false ? "不用" : "未註明"))) }
+            if !c.skills.isEmpty { ListCell(label: L("需要的技能")) { ForEach(c.skills.prefix(3)) { s in Tag(text: S(s.name)).listTag() } } }
+            if myTeam != nil { ListCell(label: L("找人的隊伍")) { Tag(text: L("我的隊伍"), tone: .peach).listTag() } }
+            else { ListText(label: L("找人的隊伍"), text: teams > 0 ? Text(F("{0} 隊", teams)) : ListSub(L("還沒有"))) }
+            FlowLayout(spacing: 0) {                                                                   // td.acts：「想參加」和後面那顆之間沒有空隙，按鈕和按鈕之間才有 6（.btn + .btn）
                 WantButton(on: c.wanted == true, busy: busy, action: want)
                 Button(L("看這場比賽")) { app.push(.competition(c.id)) }.buttonStyle(.fomo(.white, small: true))
-                if let t = myTeam { Button(L("到我的隊伍")) { app.push(.team(t.id), on: .teams) }.buttonStyle(.fomo(.primary, small: true)) }
-                else if c.canOpen { Button(L("我要開隊"), action: open).buttonStyle(.fomo(.primary, small: true)) }
+                Group {
+                    if let t = myTeam { Button(L("到我的隊伍")) { app.push(.team(t.id), on: .teams) }.buttonStyle(.fomo(.primary, small: true)) }
+                    else if c.canOpen { Button(L("我要開隊"), action: open).buttonStyle(.fomo(.primary, small: true)) }
+                }
+                .padding(.leading, 6)
             }
             .padding(.top, 8).padding(.bottom, 3)
         }
         .block().padding(.vertical, 12)
     }
+    private var deadline: Text {
+        guard let d = c.applyDeadline else { return ListSub(L("未公告")) }
+        return Text(Fmt.md(d)) + Text("　" + Fmt.leftText(c.daysLeft)).font(.px(13, c.urgent ? 800 : 400)).foregroundColor(c.urgent ? Fomo.orangeDark : Fomo.muted)
+    }
 }
-/// 表列式裡的一格：前面是欄位名稱（12px 粗體、次要色），後面接內容
+/// 表列式裡的一格（手機寬度的 .ltable td：display: block、上下各留 3、字 14.5px）。
+/// 欄位名稱是 td::before：接在內容前面的行內文字（12px 粗體、次要色，後面一個全形空白）；內容接著排，一行放不下換到下一行時回到最左邊，不是對齊欄位名稱後面。
+/// 這一個的內容是一個一個的行內方塊（標籤、小字），用會換行的橫排接在欄位名稱後面
 struct ListCell<Content: View>: View {
     let label: String
     @ViewBuilder let content: () -> Content
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 0) {
-            Text(label + "　").css(12, 800, color: Fomo.muted).nowrap()
+        FlowLayout(spacing: 0, lineSpacing: 0) {
+            Text(label + "　").css(12, 800, color: Fomo.muted).nowrap().frame(minHeight: 23.2)        // 這一行至少是 14.5px 字的行高
             content()
         }
         .block().padding(.vertical, 3)
     }
+}
+/// 表列式裡只有字的一格：欄位名稱和內容是同一段字。size 是這一格裡最大的字（行高照它算）；below 是接在下面的另一塊（小字的那一行、合作互評的標籤）
+struct ListText<Below: View>: View {
+    let label: String
+    let text: Text
+    var size: CGFloat = 14.5
+    @ViewBuilder let below: () -> Below
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            (Text(label + "　").font(.px(12, 800)).foregroundColor(Fomo.muted) + text).css(size)
+            below()
+        }
+        .block().padding(.vertical, 3)
+    }
+}
+extension ListText where Below == EmptyView {
+    init(label: String, text: Text, size: CGFloat = 14.5) { self.init(label: label, text: text, size: size) { EmptyView() } }
+}
+/// 表列式裡次要色的字（span.sub：14px）
+func ListSub(_ text: String) -> Text { Text(text).font(.px(14)).foregroundColor(Fomo.muted) }
+extension View {
+    /// 表列式裡的標籤：上下各 2、右邊 4（.ltable td .tag 的 margin）
+    func listTag() -> some View { padding(.vertical, 2).padding(.trailing, 4) }
 }
 
 /// .wantbtn：☆ 想參加／★ 想參加。看起來是 32 高的小膠囊，可以點的範圍是 44

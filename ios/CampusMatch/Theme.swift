@@ -553,19 +553,16 @@ struct HubButton: View {
 
 // MARK: - 表格（table、.tablewrap）
 
-/// .tablewrap：網頁的 table 放在這裡面——表格至少和外框一樣寬；欄位排不下的時候（minWidth 比外框寬）可以左右捲
+/// .tablewrap（overflow-x: auto）：表格放在這裡面，內容拿得到外框的寬度；表格比外框寬的時候可以左右捲
 struct TableWrap<Content: View>: View {
-    var minWidth: CGFloat = 0
-    @ViewBuilder let content: () -> Content
+    @ViewBuilder let content: (CGFloat) -> Content
     @State private var width: CGFloat = 0
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            content().frame(width: width > 0 ? max(width, minWidth) : nil, alignment: .leading)
-        }
-        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background { GeometryReader { g in Color.clear.preference(key: TableWidthKey.self, value: g.size.width) } }
-        .onPreferenceChange(TableWidthKey.self) { width = $0 }
+        ScrollView(.horizontal, showsIndicators: false) { content(width) }
+            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background { GeometryReader { g in Color.clear.preference(key: TableWidthKey.self, value: g.size.width) } }
+            .onPreferenceChange(TableWidthKey.self) { width = $0 }
     }
 }
 /// 表格外框有多寬（泛型的型別裡不能放 static 的變數，所以寫在外面）
@@ -573,20 +570,181 @@ private struct TableWidthKey: PreferenceKey {
     static let defaultValue: CGFloat = 0
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }
-/// 表格列和列之間的線（td 的 border-bottom）；表頭下面那一條粗一點
+/// 表格某一欄在表頭上寫的寬度：沒寫（auto）、width、min-width
+enum TableColumn { case auto, fixed(CGFloat), atLeast(CGFloat) }
+private struct TableSpanKey: LayoutValueKey { static let defaultValue = false }
+private struct TableMiddleKey: LayoutValueKey { static let defaultValue = false }
+extension View {
+    /// 佔一整列的格子（colspan 等於欄數）；列和列之間的線也是這樣放
+    func tableSpan() -> some View { layoutValue(key: TableSpanKey.self, value: true) }
+    /// 這一格上下置中（th；td 是靠上）
+    func tableMiddle() -> some View { layoutValue(key: TableMiddleKey.self, value: true) }
+}
+/// 網頁的 table（width: 100%、table-layout: auto）：欄寬照瀏覽器的算法分，手機上欄位被擠窄的樣子才會和網頁相同。
+/// 裡面的格子一格一格照順序放（每 columns.count 格一列），佔整列的用 tableSpan() 標出來。
+///
+/// 每一欄先量兩個寬度：最窄（裡面最長的那個不能斷開的東西）和不換行要多寬。然後有三組「猜的寬度」：
+///   甲、全部最窄；乙、表頭寫了寬度的欄用寫的寬度，其餘最窄；丙、寫了寬度的用寫的，其餘用不換行的寬度。
+/// 外框比甲還窄：用甲，表格比外框寬（外面可以左右捲）。在甲乙之間、乙丙之間：照比例取中間。比丙還寬：多的分給沒寫寬度的欄。
+/// （CSS Tables Level 3 的 sizing guess；用網頁在手機寬度量到的欄寬對過。）
+struct CSSTable: Layout {
+    let columns: [TableColumn]
+    /// 外框的寬度
+    let available: CGFloat
+
+    struct Row { var cells: [Int]; var span: Bool; var height: CGFloat = 0; var heights: [CGFloat] = [] }
+    struct Plan { var widths: [CGFloat] = []; var rows: [Row] = []; var size: CGSize = .zero }
+    struct Cache { var plan: Plan? }
+    func makeCache(subviews: Subviews) -> Cache { Cache(plan: nil) }
+
+    private func plan(_ subviews: Subviews) -> Plan {
+        let n = max(1, columns.count)
+        var rows: [Row] = [], cur: [Int] = []
+        for i in subviews.indices {
+            if subviews[i][TableSpanKey.self] {
+                if !cur.isEmpty { rows.append(Row(cells: cur, span: false)); cur = [] }
+                rows.append(Row(cells: [i], span: true))
+            } else {
+                cur.append(i)
+                if cur.count == n { rows.append(Row(cells: cur, span: false)); cur = [] }
+            }
+        }
+        if !cur.isEmpty { rows.append(Row(cells: cur, span: false)) }
+        // 每一欄最窄、不換行各多寬
+        var lo = [CGFloat](repeating: 0, count: n), hi = [CGFloat](repeating: 0, count: n)
+        for r in rows where !r.span {
+            for (c, i) in r.cells.enumerated() {
+                let least = subviews[i].sizeThatFits(ProposedViewSize(width: 0, height: nil)).width
+                lo[c] = max(lo[c], least)
+                hi[c] = max(hi[c], least, subviews[i].sizeThatFits(.unspecified).width)
+            }
+        }
+        let w = CSSTable.widths(columns, lo: lo, hi: hi, available: available)
+        let total = w.reduce(0, +)
+        var y: CGFloat = 0
+        for k in rows.indices {
+            if rows[k].span {
+                let h = subviews[rows[k].cells[0]].sizeThatFits(ProposedViewSize(width: total, height: nil)).height
+                rows[k].height = h; rows[k].heights = [h]
+            } else {
+                rows[k].heights = rows[k].cells.enumerated().map { c, i in subviews[i].sizeThatFits(ProposedViewSize(width: w[c], height: nil)).height }
+                rows[k].height = rows[k].heights.max() ?? 0
+            }
+            y += rows[k].height
+        }
+        return Plan(widths: w, rows: rows, size: CGSize(width: total, height: y))
+    }
+    /// 分欄寬（只有算術，Linux 上可以單獨測：ios/Checks/table.sh）。lo、hi 是每一欄最窄、不換行的寬度
+    static func widths(_ columns: [TableColumn], lo: [CGFloat], hi: [CGFloat], available: CGFloat) -> [CGFloat] {
+        let n = lo.count
+        var g0 = lo, g2 = lo, g3 = hi
+        for (c, col) in columns.enumerated() where c < n {
+            switch col {
+            case .auto: break
+            case .fixed(let w): g2[c] = max(w, lo[c]); g3[c] = g2[c]
+            case .atLeast(let w): g0[c] = max(w, lo[c]); g2[c] = g0[c]; g3[c] = max(hi[c], g0[c])
+            }
+        }
+        let s0 = g0.reduce(0, +), s2 = g2.reduce(0, +), s3 = g3.reduce(0, +)
+        guard available > 0 else { return g3 }
+        if available <= s0 { return g0 }
+        if available <= s2 { let t = (available - s0) / (s2 - s0); return zip(g0, g2).map { $0 + ($1 - $0) * t } }
+        if available <= s3 { let t = s3 > s2 ? (available - s2) / (s3 - s2) : 1; return zip(g2, g3).map { $0 + ($1 - $0) * t } }
+        var w = g3, pool: [Int] = []
+        for c in 0..<n { if c < columns.count, case .fixed = columns[c] { continue }; if g3[c] > 0 { pool.append(c) } }
+        if pool.isEmpty { pool = Array(0..<n) }
+        let base = pool.reduce(CGFloat(0)) { $0 + g3[$1] }
+        for c in pool { w[c] = g3[c] + (available - s3) * (base > 0 ? g3[c] / base : 1 / CGFloat(pool.count)) }
+        return w
+    }
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
+        if cache.plan == nil { cache.plan = plan(subviews) }
+        return cache.plan?.size ?? .zero
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
+        if cache.plan == nil { cache.plan = plan(subviews) }
+        guard let p = cache.plan else { return }
+        var y = bounds.minY
+        for row in p.rows {
+            if row.span {
+                subviews[row.cells[0]].place(at: CGPoint(x: bounds.minX, y: y), proposal: ProposedViewSize(width: p.size.width, height: row.height))
+            } else {
+                var x = bounds.minX
+                for (c, i) in row.cells.enumerated() {
+                    let middle = subviews[i][TableMiddleKey.self]                                    // th 上下置中；td 靠上，高度給到整列（要鋪底色的格子才撐得滿）
+                    subviews[i].place(at: CGPoint(x: x, y: y + (middle ? (row.height - row.heights[c]) / 2 : 0)), proposal: ProposedViewSize(width: p.widths[c], height: middle ? row.heights[c] : row.height))
+                    x += p.widths[c]
+                }
+            }
+            y += row.height
+        }
+    }
+}
+/// 表格列和列之間的線（td 的 border-bottom 1px）；表頭下面那一條粗一點（th 的 1.5px）。放在 CSSTable 裡，佔一整列
 struct TableRule: View {
     var strong = false
-    var body: some View { Rectangle().fill(Fomo.line).frame(height: strong ? Fomo.thin : 1) }
+    var body: some View { Rectangle().fill(Fomo.line).frame(height: strong ? Fomo.thin : 1).frame(maxWidth: .infinity).tableSpan() }
 }
-/// th：表頭的一格（12px 粗體、次要色）。width 是固定寬度；沒給而且 flex 是 true 就佔掉剩下的寬度
-func Th(_ text: String, width: CGFloat? = nil, flex: Bool = false) -> some View {
-    Text(text).css(12, 700, color: Fomo.muted).padding(.horizontal, 8).padding(.vertical, 6)
-        .frame(width: width, alignment: .leading).frame(maxWidth: flex ? .infinity : nil, alignment: .leading)
+/// th：表頭的一格（12px 粗體、次要色、上下置中）。字可以一個字一個字換行；nowrap 是 white-space: nowrap
+func Th(_ text: String, nowrap: Bool = false) -> some View {
+    FlowLayout(spacing: 0, lineSpacing: 0) {
+        if nowrap { Text(text).css(12, 700, color: Fomo.muted).nowrap() } else { InlineText(text, size: 12, weight: 700, color: Fomo.muted) }
+    }
+    .padding(.horizontal, 8).padding(.vertical, 6).tableMiddle()
 }
 extension View {
     /// td：表格的一格（padding 9 8、靠上靠左）
-    func td(width: CGFloat? = nil, flex: Bool = false) -> some View {
-        padding(.horizontal, 8).padding(.vertical, 9).frame(width: width, alignment: .topLeading).frame(maxWidth: flex ? .infinity : nil, alignment: .topLeading)
+    func td() -> some View { padding(.horizontal, 8).padding(.vertical, 9) }
+}
+/// 空的一格（只有 padding）
+func TdEmpty() -> some View { Color.clear.frame(width: 0, height: 0).td() }
+extension View {
+    /// 整格鋪底色（tr.filled td 這種）：接在 td() 後面。格子會撐到這一列的高度
+    func tdFill(_ color: Color) -> some View { frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading).background(color) }
+}
+
+/// 一段字切成一小段一小段，排進會換行的橫排（FlowLayout(spacing: 0, lineSpacing: 0)），後面可以接標籤、連結這些行內的方塊：
+/// 字和方塊排在同一行，放不下一起換行——網頁上「字後面接一顆標籤」的排法，SwiftUI 的 Text 做不到。
+/// 中日韓文字一個字一段（不能放在行首的標點黏在前一段，不能放在行尾的黏在後一段），英數字一個詞一段，空白算在前一段的後面。
+/// 這樣量「最窄可以多窄」也和網頁一樣：最長的那一段。字已經是要顯示的樣子（要翻的先翻好再傳進來）。line 是這一行至少多高（外面那一格的行高）
+struct InlineText: View {
+    let pieces: [(text: String, space: Bool)]
+    var size: CGFloat = 14
+    var weight = 400
+    var color: Color = Fomo.ink
+    var line: CGFloat? = nil
+    init(_ text: String, size: CGFloat = 14, weight: Int = 400, color: Color = Fomo.ink, line: CGFloat? = nil) {
+        pieces = InlineText.split(text); self.size = size; self.weight = weight; self.color = color; self.line = line
+    }
+    var body: some View {
+        ForEach(Array(pieces.enumerated()), id: \.offset) { _, p in
+            Text(verbatim: p.text).css(size, weight, color: color).nowrap().frame(minHeight: line).padding(.trailing, p.space ? size * 0.278 : 0)
+        }
+    }
+    private static let noStart: Set<Character> = ["、", "。", "，", "．", "：", "；", "！", "？", "）", "」", "』", "】", "〉", "》", "〕", "］", "｝", "・", "…", "”", "’", "％", "～", ")", "]", "}", ",", ".", ":", ";", "!", "?", "%"]
+    private static let noEnd: Set<Character> = ["（", "「", "『", "【", "〈", "《", "〔", "［", "｛", "“", "‘", "(", "[", "{"]
+    private static func wide(_ ch: Character) -> Bool {
+        guard let u = ch.unicodeScalars.first?.value else { return false }
+        return (0x2E80...0x9FFF).contains(u) || (0xF900...0xFAFF).contains(u) || (0xFF00...0xFFEF).contains(u) || (0x3000...0x303F).contains(u) || u == 0x00B7
+    }
+    static func split(_ s: String) -> [(text: String, space: Bool)] {
+        var out: [(text: String, space: Bool)] = []
+        var joinNext = false                    // 前一段的最後是不能放在行尾的標點：下一個字黏上去
+        var latin = false                       // 前一段是英數字，還沒遇到空白或中文
+        for ch in s {
+            if ch == " " || ch == "\n" || ch == "\t" {
+                if !out.isEmpty { out[out.count - 1].space = true }
+                latin = false; joinNext = false
+                continue
+            }
+            let w = wide(ch)
+            let glue = joinNext || noStart.contains(ch) || (!w && latin)
+            if glue, !out.isEmpty, !out[out.count - 1].space { out[out.count - 1].text.append(ch) }
+            else { out.append((String(ch), false)) }
+            joinNext = noEnd.contains(ch)
+            latin = !w
+        }
+        return out
     }
 }
 
@@ -1152,6 +1310,7 @@ struct FlowLayout: Layout {
         let r = rows(width, subviews)
         let height = r.reduce(0) { $0 + $1.height } + (lineSpacing ?? spacing) * CGFloat(max(0, r.count - 1))
         let widest = r.map { $0.width }.max() ?? 0
+        if proposal.width == 0 { return CGSize(width: widest, height: height) }      // 量「最窄可以多窄」：最寬的那一項（表格分欄寬的時候用）
         return CGSize(width: hug ? min(width, widest) : (proposal.width ?? widest), height: height)
     }
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {

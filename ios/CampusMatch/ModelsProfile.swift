@@ -149,14 +149,14 @@ extension Evidence {
 }
 extension Credential {
     var kind: String { L(Labels.evidence[type] ?? type) }
-    var subline: String { joined([So(skills), issuer, obtainedOn], P("・")) }
+    var subline: String { joined([So(skills), So(issuer), obtainedOn], P("・")) }
 }
 extension Award {
     var subline: String { joined([Labels.level[level].map { L($0) }, Labels.rank[rank].map { L($0) }], P("・")) + " · " + awardDate }
 }
 extension Grade {
     var requirementText: String? { requirement.flatMap { Labels.requirement[$0] }.map { L($0) } }
-    var skillsText: String { (skills ?? "") + (pendingSkills.flatMap { $0.isEmpty ? nil : F("（待核准：{0}）", $0) } ?? "") }
+    var skillsText: String { S(skills ?? "") + (pendingSkills.flatMap { $0.isEmpty ? nil : F("（待核准：{0}）", $0) } ?? "") }
 }
 extension MyReviews {
     var totalText: String { overall.n > 0 ? F("累計 {0} 則互評。", overall.n) : L("還沒有互評。") }

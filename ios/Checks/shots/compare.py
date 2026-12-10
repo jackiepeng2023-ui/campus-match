@@ -9,7 +9,7 @@
     python3 ios/Checks/shots/compare.py sheet   <輸出資料夾> <圖檔> <每段高度> <步驟…>
         把幾步的「網頁｜App」左右並排成一張圖，用眼睛看。
     python3 ios/Checks/shots/compare.py metrics <App 快照資料夾>
-        讀量字高的那幾張（00-metrics-*.png）：每一格多高、字畫在格子裡的哪裡。
+        讀量字高的那幾張（00-metrics-*.png）：每一格多高、字畫在格子裡的哪裡；第 4 張是每一句多寬（全形標點的間距）。
 
 App 快照資料夾是 ios/Checks/shots/out（DevShots 拍的），網頁截圖資料夾是 capture.py --web 指定的那一個。需要 Pillow 與 numpy。
 """
@@ -177,7 +177,11 @@ def metrics(app_dir):
             if len(ink):                              # 行與行之間空了幾段：有幾行、每一行的字從哪裡開始
                 tops = [int(ink[0])] + [int(y) for p, y in zip(ink[:-1], ink[1:]) if y - p > 1]
                 if len(tops) > 1: gaps = "；各行的字頂 " + " ".join(f"{y / scale:.1f}" for y in tops)
-            print(f"  {i // 2 + 1}-{kinds[i % 2]:<8} 高 {(b - t) / scale:6.1f}　{where}{gaps}")
+            yellow = (a[t:b, left:, 0] > 200) & (a[t:b, left:, 1] > 200) & (a[t:b, left:, 2] < 120)          # 黃底多寬（第 4 頁用寬度比全形標點的間距）
+            cols = np.where(yellow.any(axis=0))[0]
+            wide = f"　寬 {(cols.max() + 1 - cols.min()) / scale:6.1f}" if len(cols) else ""
+            if f.startswith("00-metrics-4"): print(f"  {i // 3 + 1}-{['原本', 'chws', 'halt'][i % 3]:<5} 高 {(b - t) / scale:6.1f}{wide}")
+            else: print(f"  {i // 2 + 1}-{kinds[i % 2]:<8} 高 {(b - t) / scale:6.1f}　{where}{gaps}")
 
 
 if __name__ == "__main__":

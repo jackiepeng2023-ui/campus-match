@@ -58,7 +58,7 @@ public struct UITextContentType: Hashable, Sendable {
 
 // 以下是網頁樣式的畫面（Theme.swift、RootTabView.swift）用到的部分：字體、鍵盤通知
 public final class UIFontDescriptor: @unchecked Sendable {
-    public struct AttributeName: Hashable, Sendable { public static let name = AttributeName(), cascadeList = AttributeName(); let id = UUID() }
+    public struct AttributeName: Hashable, Sendable { public static let name = AttributeName(), cascadeList = AttributeName(), featureSettings = AttributeName(); let id = UUID() }
     public init(fontAttributes attributes: [AttributeName: Any] = [:]) {}
     public func addingAttributes(_ attributes: [AttributeName: Any] = [:]) -> UIFontDescriptor { self }
 }
@@ -73,6 +73,8 @@ public final class UIFont: @unchecked Sendable {
 }
 /// 真的 SDK 裡 UIFont 可以直接轉成 CTFont（toll-free bridging）
 public typealias CTFont = UIFont
+/// CoreText 的 OpenType 功能鍵（真的 SDK 裡是 CFString）
+public let kCTFontOpenTypeFeatureTag = "CTFeatureOpenTypeTag", kCTFontOpenTypeFeatureValue = "CTFeatureOpenTypeValue"
 public final class UIFontMetrics: @unchecked Sendable {
     public static let `default` = UIFontMetrics()
     public func scaledFont(for font: UIFont) -> UIFont { font }

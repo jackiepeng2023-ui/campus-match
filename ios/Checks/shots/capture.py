@@ -188,6 +188,7 @@ def main():
         {"name": "00-metrics-1", "signedOut": True, "flags": ["metrics=1"]},      # 量字的高度（只有 App 拍；見 DevShots.swift 的 MetricsView）
         {"name": "00-metrics-2", "signedOut": True, "flags": ["metrics=2"]},
         {"name": "00-metrics-3", "signedOut": True, "flags": ["metrics=3"]},
+        {"name": "00-metrics-4", "signedOut": True, "flags": ["metrics=4"]},      # 全形標點的間距：PingFang 有沒有 chws／halt（見 MetricsView）
         {"name": "01-login", "signedOut": True},
         {"name": "02-register", "signedOut": True, "flags": ["register"], "pages": 3},
         {"name": "03-server", "signedOut": True, "flags": ["server"]},

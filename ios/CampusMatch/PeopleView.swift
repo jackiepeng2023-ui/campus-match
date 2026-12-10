@@ -217,18 +217,11 @@ struct PersonListRow: View {
             }
             .padding(.vertical, 3)
             ListCell(label: L("技能")) {
-                FlowLayout(spacing: 4) {
-                    ForEach(p.skills) { s in Tag(text: S(s.name) + " " + S(s.tier), tone: s.wanted == true ? .yellow : .cream) }
-                    if let more = p.moreSkills, more > 0 { Text(F("＋{0} 項", more)).css(12, color: Fomo.muted) }
-                }
+                ForEach(p.skills) { s in Tag(text: S(s.name) + " " + S(s.tier), tone: s.wanted == true ? .yellow : .cream).listTag() }
+                if let more = p.moreSkills, more > 0 { Text(F("＋{0} 項", more)).css(12, color: Fomo.muted) }
             }
-            ListCell(label: L("每週時間")) {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(p.hoursShort).css(14.5)
-                    SubSmall(Labels.slotSummary(p.timeSlots))
-                }
-            }
-            ListCell(label: L("合作互評")) {
+            ListText(label: L("每週時間"), text: Text(p.hoursShort)) { SubSmall(Labels.slotSummary(p.timeSlots)) }
+            ListText(label: L("合作互評"), text: Text("")) {                                                      // .peer-tags 是另一塊（display: flex），排在欄位名稱下面
                 if p.tags.isEmpty { Sub(L("還沒有互評")) }
                 else { FlowLayout(spacing: 6) { ForEach(p.tags) { t in PeerTag(text: t.text) } } }
             }

@@ -39,7 +39,9 @@ struct CoursePickerView: View {
     }
 
     var body: some View {
+        TableWrap { w in                                                                                  // .picker 整塊是 overflow-x: auto：表格比外框寬，連上面的選單一起左右捲
         VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 0) {
             FlowLayout(spacing: 8) {                                                                      // .row：系所、學制、入學學年度、四個類別
                 SelectBox(options: [], selection: $departmentId, groups: College.group(app.meta?.departments ?? []).map { c in (name: S(c.name), options: c.departments.map { (value: $0.id, label: S($0.name)) }) }, label: L("系所"))
                     .frame(width: 300)
@@ -59,15 +61,16 @@ struct CoursePickerView: View {
             if !loading && courses.isEmpty {
                 SubSmall(L(tab == "SEARCH" ? "輸入關鍵字後按搜尋" : "此年度沒有這類科目（校共同必修與通識自 115 學年度起為全校共用清單；之前年度列在各系科目表內）")).mt(12).mb(10)
             }
+            }
+            .frame(width: w > 0 ? w : nil, alignment: .leading)
             if !courses.isEmpty {
-                TableWrap(minWidth: 620) {
-                    Grid(alignment: .topLeading, horizontalSpacing: 0, verticalSpacing: 0) {
-                        GridRow { Th(L("年級／學期"), width: 84); Th(L("科目"), flex: true); Th(L("學分"), width: 48); Th(L("對應技能"), width: 150); Th(L("學期"), width: 96); Th(L("分數"), width: 84) }
-                        TableRule(strong: true)
-                        ForEach(Array(courses.enumerated()), id: \.element.id) { i, c in
-                            row(c)
-                            if i < courses.count - 1 { TableRule() }
-                        }
+                // 表頭寫的寬度：年級／學期 84（不換行）、學分 48、對應技能至少 120、學期 96、分數 84；手機上全部擠到最窄還是比外框寬
+                CSSTable(columns: [.fixed(84), .auto, .fixed(48), .atLeast(120), .fixed(96), .fixed(84)], available: w) {
+                    Th(L("年級／學期"), nowrap: true); Th(L("科目")); Th(L("學分")); Th(L("對應技能")); Th(L("學期")); Th(L("分數"))
+                    TableRule(strong: true)
+                    ForEach(courses) { c in
+                        row(c)
+                        TableRule()
                     }
                 }
                 .mt(10)
@@ -75,8 +78,10 @@ struct CoursePickerView: View {
                     SubSmall(summary)
                     Button(F("儲存 {0} 筆分數", changed.count)) { Task { await save() } }.buttonStyle(.fomo(.primary, small: true)).disabled(changed.isEmpty || saving)
                 }
+                .frame(width: w > 0 ? w : nil, alignment: .leading)
                 .mt(10)
             }
+        }
         }
         .block()
         .onChange(of: departmentId) { _, _ in Task { await reloadOptions() } }
@@ -89,46 +94,51 @@ struct CoursePickerView: View {
         }
     }
 
-    /// 表格的一列：年級學期、科目（課程編碼、必修選修）、學分、對應技能（沒有對照的可以自己選）、學期、分數。填了分數的那一列是淺藍底
+    /// 表格的一列（六格）：年級學期、科目（課程編碼、必修選修）、學分、對應技能（沒有對照的可以自己選）、學期、分數。填了分數的那一列是淺藍底
     @ViewBuilder private func row(_ c: Course) -> some View {
-        let filled = !score(c).isEmpty
-        GridRow {
-            Text(c.gradeYear.map { F("{0}年", $0) + (c.term.map { " " + F("{0}學期", $0) } ?? "") } ?? "—").css(13, color: Fomo.muted).td(width: 84)
-            VStack(alignment: .leading, spacing: 0) {
-                FlowLayout(spacing: 6) {
-                    (Text(S(c.name)).font(.px(14)).foregroundColor(Fomo.ink) + Text(c.code.map { " " + $0 } ?? "").font(.px(13)).foregroundColor(Fomo.muted)).css(14)
-                    Tag(text: L(Labels.requirement[c.requirement] ?? c.requirement), tone: c.requirement == "REQUIRED" ? .blue : c.requirement == "GENERAL" ? .purple : .cream)
-                    if let g = c.groupCode { SubSmall(F("（{0}）", g)) }
-                }
-                if tab == "SEARCH" { SubSmall(joined([c.department.map { S($0) } ?? L("校共同／通識"), F("{0} 學年度", c.entryYear ?? 0), Labels.degree[c.degree ?? ""].map { L($0) }], " · ")) }
-            }
-            .td(flex: true)
-            Text(c.credits.map { $0.truncatingRemainder(dividingBy: 1) == 0 ? String(Int($0)) : String($0) } ?? "—").css(13, color: Fomo.muted).td(width: 48)
-            VStack(alignment: .leading, spacing: 4) {
-                if let s = c.skills { Text(S(s)).css(13, color: Fomo.muted) }
-                if let p = c.pendingSkills { Text(F("（待核准：{0}）", S(p))).css(13, color: Fomo.muted) }
-                if c.skills == nil {
-                    Menu {
-                        Picker(L("這門課對應的技能"), selection: Binding(get: { pickedSkill[c.id] ?? 0 }, set: { pickedSkill[c.id] = $0 == 0 ? nil : $0 })) {
-                            Text(L("尚無對照，自填技能…")).tag(0)
-                            ForEach(app.meta?.skills ?? []) { s in Text(S(s.category) + P("｜") + S(s.name)).tag(s.id) }
-                        }
-                    } label: {
-                        HStack(spacing: 4) {
-                            Text(pickedName(c) ?? L("尚無對照，自填技能…")).font(.px(12)).foregroundStyle(Fomo.ink).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-                            Ico(name: "down", size: 12).foregroundStyle(Fomo.ink)
-                        }
-                        .padding(.horizontal, 8 + Fomo.thin).frame(height: 44)
-                        .background(Fomo.card).clipShape(RoundedRectangle(cornerRadius: 12))
-                        .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Fomo.lineStrong, lineWidth: Fomo.thin) }
-                    }
-                }
-            }
-            .td(width: 150)
-            small(Binding(get: { semester(c) }, set: { semesters[c.id] = $0 }), placeholder: L("自動")).td(width: 96)
-            small(Binding(get: { score(c) }, set: { scores[c.id] = $0.filter { $0.isASCII && $0.isNumber } }), placeholder: "—", number: true).td(width: 84)
+        let fill: Color = score(c).isEmpty ? .clear : Color(hex: 0xF3F9FF)
+        FlowLayout(spacing: 0, lineSpacing: 0) {
+            InlineText(c.gradeYear.map { F("{0}年", $0) + (c.term.map { " " + F("{0}學期", $0) } ?? "") } ?? "—", size: 13, color: Fomo.muted)
         }
-        .background(filled ? Color(hex: 0xF3F9FF) : Color.clear)
+        .td().tdFill(fill)
+        VStack(alignment: .leading, spacing: 0) {
+            FlowLayout(spacing: 0, lineSpacing: 0) {                                                      // 名稱、課程編碼、必修／選修的標籤（左邊留 6）、分組代號：都排在同一行，放不下換行
+                InlineText(S(c.name) + " ")
+                if let code = c.code, !code.isEmpty { InlineText(code, size: 13, color: Fomo.muted, line: 22.4) }
+                Tag(text: L(Labels.requirement[c.requirement] ?? c.requirement), tone: c.requirement == "REQUIRED" ? .blue : c.requirement == "GENERAL" ? .purple : .cream).padding(.leading, 6)
+                if let g = c.groupCode { InlineText(" " + F("（{0}）", g), size: 13, color: Fomo.muted, line: 22.4) }
+            }
+            if tab == "SEARCH" {
+                FlowLayout(spacing: 0, lineSpacing: 0) {
+                    InlineText(joined([c.department.map { S($0) } ?? L("校共同／通識"), F("{0} 學年度", c.entryYear ?? 0), Labels.degree[c.degree ?? ""].map { L($0) }], " · "), size: 13, color: Fomo.muted)
+                }
+            }
+        }
+        .td().tdFill(fill)
+        Text(c.credits.map { $0.truncatingRemainder(dividingBy: 1) == 0 ? String(Int($0)) : String($0) } ?? "—").css(13, color: Fomo.muted).nowrap().td().tdFill(fill)
+        VStack(alignment: .leading, spacing: 4) {
+            if let s = c.skills { FlowLayout(spacing: 0, lineSpacing: 0) { InlineText(S(s), size: 14, color: Fomo.muted) } }
+            if let p = c.pendingSkills { FlowLayout(spacing: 0, lineSpacing: 0) { InlineText(F("（待核准：{0}）", S(p)), size: 14, color: Fomo.muted) } }
+            if c.skills == nil {
+                Menu {
+                    Picker(L("這門課對應的技能"), selection: Binding(get: { pickedSkill[c.id] ?? 0 }, set: { pickedSkill[c.id] = $0 == 0 ? nil : $0 })) {
+                        Text(L("尚無對照，自填技能…")).tag(0)
+                        ForEach(app.meta?.skills ?? []) { s in Text(S(s.category) + P("｜") + S(s.name)).tag(s.id) }
+                    }
+                } label: {                                                                                // select：寬度跟著格子（width: 100%），字放不下就截掉
+                    HStack(spacing: 4) {
+                        Text(pickedName(c) ?? L("尚無對照，自填技能…")).font(.px(12)).foregroundStyle(Fomo.ink).lineLimit(1).frame(minWidth: 0, maxWidth: .infinity, alignment: .leading).clipped()
+                        Ico(name: "down", size: 12).foregroundStyle(Fomo.ink)
+                    }
+                    .padding(.horizontal, 8 + Fomo.thin).frame(minWidth: 0, maxWidth: 170).frame(height: 44)
+                    .background(Fomo.card).clipShape(RoundedRectangle(cornerRadius: 12))
+                    .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Fomo.lineStrong, lineWidth: Fomo.thin) }
+                }
+            }
+        }
+        .td().tdFill(fill)
+        small(Binding(get: { semester(c) }, set: { semesters[c.id] = $0 }), placeholder: L("自動")).frame(minWidth: 76).td().tdFill(fill)
+        small(Binding(get: { score(c) }, set: { scores[c.id] = $0.filter { $0.isASCII && $0.isNumber } }), placeholder: "—", number: true).frame(minWidth: 64).td().tdFill(fill)
     }
     /// 表格裡的小輸入框（padding 6 8、13px）
     private func small(_ text: Binding<String>, placeholder: String, number: Bool = false) -> some View {
