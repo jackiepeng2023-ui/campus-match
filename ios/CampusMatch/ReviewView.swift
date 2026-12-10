@@ -39,7 +39,7 @@ struct ReviewView: View {
     @ViewBuilder private func panel(_ p: PendingReviews, _ d: Binding<ReviewDraft>) -> some View {
         let it = d.wrappedValue
         VStack(alignment: .leading, spacing: 0) {
-            (Text(it.item.name).font(.px(22, 900)).tracking(-0.3).foregroundColor(Fomo.ink) + Text(" " + it.item.who).font(.px(13)).foregroundColor(Fomo.muted)).css(22, 900).mb(6)
+            (Text(it.item.name).font(.px(22, 900)).tracking(-0.3).foregroundColor(Fomo.ink) + Text(" " + it.item.who).font(.px(13, 900)).tracking(-0.3).foregroundColor(Fomo.muted)).css(22, 900).mb(6)
             Text(p.tagsTitle).css(13, 800)
             Grid(horizontalSpacing: 9, verticalSpacing: 9) {                                              // .choices：手機兩欄
                 ForEach(Array(stride(from: 0, to: p.tagOptions.count, by: 2)), id: \.self) { i in

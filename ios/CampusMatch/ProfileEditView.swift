@@ -60,7 +60,7 @@ struct ProfileEditView: View {
 
     /// h2：標題後面可以接一段小字（選填）
     private func title(_ text: String, note: String = "") -> some View {
-        (Text(text).font(.px(22, 900)).tracking(-0.3).foregroundColor(Fomo.ink) + Text(note).font(.px(13)).foregroundColor(Fomo.muted)).css(22, 900)
+        (Text(text).font(.px(22, 900)).tracking(-0.3).foregroundColor(Fomo.ink) + Text(note).font(.px(13, 900)).tracking(-0.3).foregroundColor(Fomo.muted)).css(22, 900)      // 小字在 h2 裡面，跟著是粗體
     }
     /// .pill：小標籤（階級、可信狀態、佐證的種類）
     private func pill(_ text: String, _ tone: Tag.Tone = .cream) -> some View { Tag(text: text, tone: tone) }
