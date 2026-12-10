@@ -76,6 +76,13 @@ struct CSSText: ViewModifier {
             .fixedSize(horizontal: false, vertical: true)
     }
 }
+extension Text {
+    /// 顯示變數的值：和網頁範本的 {{ 變數 }} 一樣，先查一次字典再顯示（建置時網頁在每個 {{ }} 外面包了 __fd）。
+    /// 值剛好是固定選項（技能、階級、證照名稱…）或伺服器的系統訊息時，英文介面顯示成英文；查不到、或是中文介面，原樣顯示。
+    /// 使用者自己寫的聊天訊息不論語言都照原文（網頁的 asIs），要用 Text(verbatim:)。
+    init(_ content: String) { self.init(verbatim: I18n.fd(content)) }
+}
+
 extension View {
     /// 網頁的一段文字：字級、粗細、行高倍數（預設 1.6，和 body 相同）、顏色、字距
     func css(_ size: CGFloat = 15, _ weight: Int = 400, lh: CGFloat = 1.6, color: Color = Fomo.ink, tracking: CGFloat = 0) -> some View {
@@ -83,8 +90,11 @@ extension View {
     }
     /// white-space: nowrap
     func nowrap() -> some View { lineLimit(1).fixedSize(horizontal: true, vertical: false) }
-    /// 按鈕、標籤、篩選鈕上的字：中文介面不換行（white-space: nowrap）；英文的字比較長，網頁在英文介面改成可以換行（html[lang=en] 那幾條），這裡跟著
-    func nowrapZh() -> some View { lineLimit(I18n.isEn ? nil : 1).fixedSize(horizontal: !I18n.isEn, vertical: true) }
+    /// 按鈕、標籤、篩選鈕上的字：中文介面不換行（white-space: nowrap）；英文的字比較長，網頁在英文介面改成可以換行（html[lang=en] 那幾條），這裡跟著。
+    /// 換行之後佔滿給的寬度，alignment 是字在裡面靠哪一邊（按鈕置中，標籤靠左）
+    func nowrapZh(_ alignment: Alignment = .leading) -> some View { fitWidth(wraps: I18n.isEn, alignment) }
+    /// 寬度照 CSS 的 shrink-to-fit（見 FitWidth）
+    func fitWidth(wraps: Bool = true, _ alignment: Alignment = .leading) -> some View { FitWidth(wraps: wraps, alignment: alignment) { lineLimit(wraps ? nil : 1) } }
     /// margin-bottom、margin-top
     func mb(_ n: CGFloat) -> some View { padding(.bottom, n) }
     func mt(_ n: CGFloat) -> some View { padding(.top, n) }
@@ -181,7 +191,7 @@ struct FomoButtonStyle: ButtonStyle {
         return configuration.label
             .css(size == .regular ? 15 : size == .sm ? 13 : 12, ghost ? 800 : 900, color: kind == .danger ? Fomo.red : Fomo.ink)
             .underline(ghost)
-            .multilineTextAlignment(.center).nowrapZh()
+            .multilineTextAlignment(.center).nowrapZh(.center)
             .padding(.horizontal, h + border).padding(.vertical, v + border)
             .frame(maxWidth: block ? .infinity : nil, minHeight: tiny ? 32 : 44)
             .background {
@@ -260,7 +270,7 @@ struct Tag: View {
             if let m = mark { Text(m).font(.px(11, 800)).foregroundStyle(Fomo.red) }
         }
         .css(12, 800, color: tone == .grey ? Fomo.greyText : Fomo.ink)
-        .lineLimit(wraps || I18n.isEn ? nil : 1).fixedSize(horizontal: !(wraps || I18n.isEn), vertical: true)
+        .multilineTextAlignment(.leading).fitWidth(wraps: wraps || I18n.isEn)
         .padding(.horizontal, 11).padding(.vertical, 4)
         .background(fill).clipShape(RoundedRectangle(cornerRadius: 20))
         .overlay { if tone == .line { RoundedRectangle(cornerRadius: 20).strokeBorder(Fomo.line, lineWidth: Fomo.thin) } }
@@ -376,10 +386,10 @@ struct SubTabs<Value: Hashable>: View {
     let options: [(value: Value, label: String)]
     @Binding var selection: Value
     var body: some View {
-        HStack(spacing: 8) {
+        FlowLayout(spacing: 8, fill: true) {                                // 手機寬度：每一格 flex: 1、字不換行。平分之後字放不下的那一格照字的寬度，其餘的再平分
             ForEach(options, id: \.value) { o in
                 Button(action: { selection = o.value }) {
-                    Text(o.label).css(15, 800).multilineTextAlignment(.center)
+                    Text(o.label).css(15, 800).nowrap()
                         .padding(.horizontal, 8).padding(.vertical, 10).frame(maxWidth: .infinity, minHeight: 44)
                         .background {
                             if selection == o.value {
@@ -410,7 +420,7 @@ struct Segment<Value: Hashable>: View {
         layout {
             ForEach(options, id: \.value) { o in
                 Button(action: { selection = o.value }) {
-                    Text(o.label).css(13, 800, color: selection == o.value ? Fomo.ink : Fomo.muted).multilineTextAlignment(.center).nowrapZh()
+                    Text(o.label).css(13, 800, color: selection == o.value ? Fomo.ink : Fomo.muted).multilineTextAlignment(.center).nowrapZh(.center)
                         .padding(.horizontal, 15).padding(.vertical, 7).frame(minWidth: minWidth, minHeight: 44)
                         .background { if selection == o.value { Capsule().fill(Fomo.yellow) } }
                         .overlay { if selection == o.value { Capsule().strokeBorder(Fomo.ink, lineWidth: Fomo.thin) } }
@@ -1049,6 +1059,27 @@ struct TeamAvatar: View {
 
 // MARK: - 排版
 
+/// 寬度照 CSS 的 shrink-to-fit：放得下就照內容的寬度；放不下就佔滿給的寬度，字在裡面換行。
+/// （SwiftUI 的字換行之後只回報最寬那一行的寬度，外面的底色和框會跟著縮窄；網頁上換了行的按鈕、標籤是佔滿整列的。）
+/// wraps 是 false 時不換行，永遠照內容的寬度（white-space: nowrap）
+struct FitWidth: Layout {
+    var wraps = true
+    var alignment: Alignment = .leading
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let s = subviews.first else { return .zero }
+        let ideal = s.sizeThatFits(.unspecified)
+        guard wraps, let w = proposal.width, w < ideal.width else { return ideal }
+        let fitted = s.sizeThatFits(ProposedViewSize(width: w, height: nil))
+        return CGSize(width: max(w, fitted.width), height: fitted.height)          // 比最長的一個字還窄的時候，至少那個字的寬度（min-content）
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let s = subviews.first else { return }
+        let size = s.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
+        let x = alignment == .center ? bounds.midX - size.width / 2 : alignment == .trailing ? bounds.maxX - size.width : bounds.minX
+        s.place(at: CGPoint(x: x, y: bounds.midY - size.height / 2), proposal: ProposedViewSize(width: bounds.width, height: nil))
+    }
+}
+
 /// 會換行的橫排（.row、.tags、.fpills）：gap 是項目之間的距離，橫的直的相同
 struct FlowLayout: Layout {
     var spacing: CGFloat = 8
@@ -1168,7 +1199,7 @@ struct Crumb: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 0) {
             Button(action: back) { Text(parent).css(13, 800).underline() }.buttonStyle(.plain)
-            if !current.isEmpty { Text("　／　" + current).css(13, color: Fomo.muted).lineLimit(2) }
+            if !current.isEmpty { Text(F("　／　{0}", current)).css(13, color: Fomo.muted).lineLimit(2) }
         }
         .block().mb(14)
     }

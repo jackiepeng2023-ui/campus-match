@@ -329,7 +329,7 @@ extension TeacherRanking.Teacher {
 // ---------- 顯示用文字：履歷 ----------
 extension Resume {
     /// 學院　／　系所　／　年級
-    var subtitle: String { [S(college), S(department), Fmt.grade(degree, year)].joined(separator: P("　／　")) }
+    var subtitle: String { F("{0}　／　{1}　／　{2}", college, department, Fmt.grade(degree, year)) }
     var inviteText: String { L(openToInvite ? "開放被邀請" : "目前不接受邀請") }
     var hoursText: String? { hoursPerWeek.map { F("每週可投入 {0} 小時", $0) } }
     var introEmpty: String { L(isMe ? "還沒寫自我介紹。到「編輯履歷」寫一段話，讓隊長知道你想做什麼。" : "還沒寫自我介紹。") }

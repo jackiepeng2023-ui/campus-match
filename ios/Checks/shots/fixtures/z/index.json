@@ -1,6 +1,6 @@
 {
  "note": "student001 當隊長：已報名，名單鎖定",
- "serverTime": "2026-12-08T12:03:08.775982501Z",
+ "serverTime": "2026-12-08T12:28:04.182474912Z",
  "routes": {
   "GET /cases/28": "../z/cases_28.json",
   "GET /cases/28/conversation": "../o/cases_28_conversation.json",

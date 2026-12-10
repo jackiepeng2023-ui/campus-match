@@ -6,7 +6,9 @@ capture.py 加上 --web <資料夾> 時，在每位示範同學的時間點呼�
 每個有框的元件都比 iPhone 上小 0.67px，並排的東西會在不同的地方換行。
 只有 App 才有的畫面（API 伺服器設定）不拍。需要 Python 的 playwright 與 Chromium。
 """
-import json, os, re
+import json, os, re, urllib.parse
+
+FIXTURES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures")
 
 WIDTH, HEIGHT, SCALE = 402, 778, 3
 
@@ -38,7 +40,7 @@ class Web:
             "en" if en else "zh-TW", "localStorage.setItem('token', %r)" % token if token else "localStorage.removeItem('token')",
             "; ".join("localStorage.setItem('fomo.view.%s', %r)" % (page, view) for page in ("competitions", "teams", "people", "teachers")) if view else "0"))
         page = ctx.new_page()
-        page.route("**/api/v1/**", self.guard)
+        page.route("**/api/v1/**", lambda route: self.guard(route, step.get("persona")))
         try:
             page.goto(self.origin + "/#" + (step.get("link") or "/login"))
             page.wait_for_load_state("networkidle")
@@ -62,6 +64,7 @@ class Web:
                 page.screenshot(path=os.path.join(self.out, name + ".png"))
                 self.geometry[name] = {"kind": "view", "height": HEIGHT}
             else:                                                   # 其餘拍整頁：把畫面拉到和內容一樣高再拍，底部選單才會在最下面，不會蓋在中間
+                page.evaluate("window.scrollTo(0, 0)")
                 tall = page.evaluate("document.documentElement.scrollHeight")
                 page.set_viewport_size({"width": WIDTH, "height": max(HEIGHT, tall)})
                 page.wait_for_timeout(150)
@@ -75,11 +78,16 @@ class Web:
             ctx.close()
 
     @staticmethod
-    def guard(route):
-        """只看不改：除了 AI 成長建議那幾步，網頁送出的寫入（標成已讀、把語言存進帳號…）都不送到伺服器，示範資料才不會因為多拍了網頁而不一樣"""
+    def guard(route, persona):
+        """只看不改：網頁送出的寫入（標成已讀、把語言存進帳號…）都不送到伺服器，示範資料才不會因為多拍了網頁而不一樣。
+        AI 成長建議那幾步（組提問、送出前確認、回答）回 capture.py 存下來的那一份回應，和 App 重播的是同一份；不再向語言模型問一次，當天剩下的次數兩邊才會一樣"""
         r = route.request
-        if r.method == "GET" or "/me/growth-" in r.url: route.continue_()
-        else: route.fulfill(status=200, content_type="application/json", body="{}")
+        if r.method == "GET": return route.continue_()
+        path = urllib.parse.urlsplit(r.url).path.split("/api/v1", 1)[-1]
+        file = os.path.join(FIXTURES, persona or "-", "POST_" + re.sub(r"[^A-Za-z0-9=._-]+", "_", path).strip("_") + ".json")
+        if r.method == "POST" and "/me/growth-" in path and os.path.isfile(file):
+            with open(file, "rb") as f: return route.fulfill(status=200, content_type="application/json", body=f.read())
+        route.fulfill(status=200, content_type="application/json", body="{}")
 
     def act(self, page, step, flags, info):
         """先打開什麼再拍：和 App 這一邊 DevShots 的 flags 同一組名稱"""
@@ -127,7 +135,7 @@ class Web:
         if "session" in value:
             page.wait_for_selector(".sess-row")
             row = page.locator(".sess-row button.sess").nth(info["sessions"].index(int(value["session"])))
-            row.evaluate("el => { el.scrollIntoView({ block: 'center' }); el.click() }")      # 英文介面上面那張卡比較高，這一列會落在固定在底部的選單下面，用滑鼠點會點到選單：直接對這顆按鈕送點擊
+            row.evaluate("el => el.click()")      # 英文介面上面那張卡比較高，這一列會落在固定在底部的選單下面，用滑鼠點會點到選單：直接對這顆按鈕送點擊（不捲動畫面）
             page.wait_for_selector(".chat .bubble")
             for b in page.locator("button.steps-toggle[aria-expanded='false']").all()[:1]: b.evaluate("el => el.click()")      # 第一則回覆的步驟打開，和 App 拍的一樣看得到步驟
         if "submit" in link: page.wait_for_selector(".modal")

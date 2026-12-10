@@ -255,6 +255,7 @@ def main():
     if advice["available"]:
         preview = a.post("/me/growth-advice/preview", dict(want, sections=[x["key"] for x in advice["sections"]]))
         a.post("/me/growth-advice", dict(want, sections=[x["key"] for x in advice["sections"]], digest=preview["digest"]))
+        a.get("/me/growth-advice/status")           # 問過一次之後再存一次：「今天還可以問幾次」和這時候的伺服器（網頁對照看到的）相同
     else: print("這台後端沒有接上語言模型（%s）：略過「請 AI 回答」的確認視窗與回答兩個畫面" % advice.get("reason"))
     # 個人管理中心、互評、投稿、AI 助理
     a.get("/me/engagements")

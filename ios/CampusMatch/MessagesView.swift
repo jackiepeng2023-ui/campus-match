@@ -5,7 +5,7 @@ struct ImCard<Content: View>: View {
     @ViewBuilder let content: () -> Content
     var body: some View {
         VStack(spacing: 0) { content() }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .top)      // .im 的高度固定、overflow: hidden：上面那幾塊比畫面高的時候從下面截掉，不是上下各截一半
             .background(Fomo.card)
             .clipShape(RoundedRectangle(cornerRadius: 14))
             .padding(2)
@@ -222,7 +222,7 @@ struct ChatView: View {
             VStack(alignment: mine ? .trailing : .leading, spacing: 3) {
                 Text((mine ? L("你") : (m.senderName ?? "")) + " · " + (r.state == .sending ? L("傳送中") : r.state == .failed ? L("沒有送出") : Fmt.clock(m.createdAt))).css(12, color: Fomo.muted)
                 // 同學打的字照原文顯示，不翻譯
-                Text(m.deleted == true ? L("（這則訊息已過保存期限）") : m.body).css(15).multilineTextAlignment(.leading).textSelection(.enabled)
+                Text(verbatim: m.deleted == true ? L("（這則訊息已過保存期限）") : m.body).css(15).multilineTextAlignment(.leading).textSelection(.enabled)
                     .padding(.horizontal, 14).padding(.vertical, 10)
                     .background(r.state == .failed ? Fomo.redBg : mine ? Fomo.peach : Fomo.greyBg)
                     .clipShape(RoundedRectangle(cornerRadius: 16))

@@ -1,6 +1,6 @@
 {
  "note": "student001 當隊長：招募中，一位隊友、一筆申請等她回覆、一筆邀請等對方回覆",
- "serverTime": "2026-12-08T12:02:32.961213728Z",
+ "serverTime": "2026-12-08T12:27:27.297751517Z",
  "routes": {
   "GET /cases/28": "../o/cases_28.json",
   "GET /cases/28/conversation": "cases_28_conversation.json",

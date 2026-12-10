@@ -17,6 +17,7 @@
 "Fomo鬆 首頁": "Fomo鬆 home",
 "Prompt（可以直接改）": "Prompt (you can edit it)",
 "{0} {1} · {2} 小時內要回覆": "{0} {1} · reply within {2} {2|hour|hours}",
+"{0} {1} · {2}{3}年級": "{0} {1} · {2}, Year {3}",
 "{0} · 隊長 {1}（{2}）· 目前 {3}／{4} 人": "{0} · team leader {1} ({2}) · now {3}/{4}",
 "{0} 人": "{0} {0|person|people}",
 "{0} 人（含你）· 招募截止 {1} · 期間 {2} ~ {3}": "{0} {0|person|people} (including you) · recruiting until {1} · runs {2} ~ {3}",

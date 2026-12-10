@@ -231,6 +231,7 @@ struct AssistantView: View {
         await app.run {
             let s = try await app.api.get("/assistant/sessions/\(id)", as: AssistantSession.self)
             sid = id; messages = s.messages; openSteps = []; actions = [:]
+            if DevShots.value("session") != nil, let first = s.messages.first(where: { !$0.running && !$0.stepList.isEmpty }) { openSteps = [first.id] }      // 畫面快照：第一則回覆的步驟打開（網頁對照也是點開第一個），才看得到步驟那一塊
             if let run = s.messages.first(where: { $0.running }) { busy = true; polling = run.id } else { busy = false; polling = nil }
         }
     }
@@ -514,7 +515,7 @@ struct AssistantCardView: View {
             ForEach(Array(c.candidates.prefix(4).enumerated()), id: \.element.id) { _, p in
                 itemRow(first: false) {                                                                   // 網頁的「第一筆不畫線」在這張卡片對到的是上面那個 .kv，所以每一筆都有線
                     FlowLayout(spacing: 10, between: true) {
-                        FlowLayout(spacing: 8) { LinkText(p.name, to: "/users/\(p.userId)", size: 14, weight: 700).css(14); SubSmall(p.who) }
+                        FlexRow(spacing: 8) { LinkText(p.name, to: "/users/\(p.userId)", size: 14, weight: 700).css(14); Text(p.who).css(13, 800, color: Fomo.muted) }      // label 是不換行的橫排、裡面的字都是粗的；放不下時兩段照比例縮
                         if let h = p.hoursText { SubSmall(h) }
                     }
                     BulletList(items: p.why.map { S($0) }, size: 13, color: Fomo.muted).mt(4)

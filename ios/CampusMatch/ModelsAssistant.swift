@@ -203,7 +203,8 @@ extension TeammatesCard.Coverage {
     }
 }
 extension TeammatesCard.Person {
-    var who: String { joined([joined([college.map { S($0) }, S(department)], " "), Fmt.grade(degree, year)], " · ") }
+    /// 學院 系所 · 學士4年級（和 TeammatesCard.vue 同一句；英文是 Bachelor's, Year 4）
+    var who: String { F("{0} {1} · {2}{3}年級", college ?? "", department, Labels.degree[degree ?? ""] ?? "", year.map { String($0) } ?? "").trimmingCharacters(in: .whitespaces) }
     var hoursText: String? { hoursPerWeek.map { F("每週還能投入 {0} 小時", $0) } }
 }
 extension TeachersCard {
