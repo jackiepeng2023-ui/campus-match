@@ -21,12 +21,13 @@ struct ReviewView: View {
                     }
                     .softCard()
                 } else {
-                    VStack(alignment: .leading, spacing: 18) {                                            // form.stack
-                        ForEach($drafts) { $d in panel(p, $d) }
+                    VStack(alignment: .leading, spacing: 0) {                                             // form.stack：每一塊之間 18；但 .panel 接 .panel 是 22（.panel + .panel 比較優先）
+                        ForEach($drafts) { $d in panel(p, $d).mt(d.id == drafts.first?.id ? 0 : 22) }
                         FlowLayout(spacing: 10, between: true) {
                             SubSmall(drafts.first?.item.dueText ?? "")
                             Button(L("送出回饋")) { Task { await submit() } }.buttonStyle(.fomo).disabled(busy)
                         }
+                        .mt(18)
                     }
                 }
                 if let done = p.doneText { SubSmall(done).mt(16).mb(10) }

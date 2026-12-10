@@ -60,15 +60,16 @@ enum WebFont {
         return f
     }
     private static var scaledCache: [String: UIFont] = [:]
-    /// 等寬字（網頁的 ui-monospace，在 Apple 的裝置上是 SF Mono）。中文同樣指定蘋方：
-    /// 不指定的話，系統替等寬字補的中文會把相鄰的全形標點擠窄（量過：同一行多排了兩個字），換行的位置就和網頁不一樣
+    /// 等寬字（網頁寫的是 ui-monospace, SFMono-Regular, Menlo, monospace）：英數用 Menlo，中文指定蘋方。
+    /// 不用系統的等寬字（SF Mono）：它配的中文不是一個字一格的寬度——用 .system(design: .monospaced) 時相鄰的全形標點會擠窄（同一行多排兩個字），
+    /// 在它後面接蘋方時每個中文字又寬了 0.3 點（同一行少排兩個字），換行的位置都和網頁不一樣。Menlo 的英數和 SF Mono 一樣是 0.6 個字寬，中文是完整的一個字寬
     static func mono(_ size: CGFloat) -> UIFont {
         let category = UITraitCollection.current.preferredContentSizeCategory
         let key = "mono|\(size)|\(category.rawValue)"
         if let f = scaledCache[key] { return f }
         let points = size * UIFontMetrics.default.scaledValue(for: 100) / 100
         let han = UIFontDescriptor(fontAttributes: [.name: "PingFangTC-Regular"])
-        let f = UIFont(descriptor: UIFont.monospacedSystemFont(ofSize: points, weight: .regular).fontDescriptor.addingAttributes([.cascadeList: [han]]), size: points)
+        let f = UIFont(descriptor: UIFontDescriptor(fontAttributes: [.name: "Menlo-Regular"]).addingAttributes([.cascadeList: [han]]), size: points)
         scaledCache[key] = f
         return f
     }
@@ -327,7 +328,7 @@ struct Tag: View {
         }
         .css(12, 800, color: tone == .grey ? Fomo.greyText : Fomo.ink)
         .multilineTextAlignment(.leading).fitWidth(wraps: wraps || I18n.isEn)
-        .padding(.horizontal, 11).padding(.vertical, 4)
+        .padding(.horizontal, 11 + (tone == .line ? Fomo.thin : 0)).padding(.vertical, 4 + (tone == .line ? Fomo.thin : 0))      // .tag.line 多一圈 1.5px 的框，框算在大小裡
         .background(fill).clipShape(RoundedRectangle(cornerRadius: 20))
         .overlay { if tone == .line { RoundedRectangle(cornerRadius: 20).strokeBorder(Fomo.line, lineWidth: Fomo.thin) } }
     }
@@ -689,6 +690,7 @@ struct CSSTable: Layout {
         }
         let w = CSSTable.widths(columns, lo: lo, hi: hi, available: available)
         let total = w.reduce(0, +)
+        DevShots.note("表格 \(n) 欄 外框 \(available) 最窄 \(lo.map { Int($0.rounded()) }) 不換行 \(hi.map { Int($0.rounded()) }) 排成 \(w.map { Int($0.rounded()) })")
         var y: CGFloat = 0
         for k in rows.indices {
             if rows[k].span {

@@ -438,10 +438,10 @@ struct RegistrationTrackView: View {
             }
             VStack(alignment: .leading, spacing: 6) {                                                     // ul.checks
                 row(team.rowSize) { EmptyView() }
-                row(team.rowAdvisor, link: team.showFindTeacher ? (L("去找老師"), "/teachers?competition=\(team.competitionId ?? 0)") : nil) {
+                row(team.rowAdvisor, link: team.showFindTeacher ? (L("去找老師"), "/teachers?competition=\(team.competitionId ?? 0)") : nil, below: team.canTickAdvisor ? 5 : 0) {
                     if team.canTickAdvisor {
                         Button(action: { Task { await setAdvisor(team.advisorFoundAt == nil) } }) {
-                            HStack(spacing: 8) { CheckMark(on: team.advisorFoundAt != nil, accent: Fomo.green); Text(L("已找到指導老師")).css(14, 700) }
+                            HStack(spacing: 8) { CheckMark(on: team.advisorFoundAt != nil, accent: Fomo.green); Text(L("已找到指導老師")).css(13, 700) }       // 這一顆是 <label>：字級 13（label 的），不是這一列的 14
                                 .padding(.horizontal, 12 + Fomo.thin).frame(minHeight: 44)
                                 .background(Fomo.card).clipShape(Capsule()).overlay { Capsule().strokeBorder(Fomo.ink, lineWidth: Fomo.thin) }
                         }
@@ -467,15 +467,18 @@ struct RegistrationTrackView: View {
                 }
             }
             if sizing { sizeForm }
-            VStack(alignment: .leading, spacing: 0) {                                                     // .foot
-                Text(team.trackFoot).css(12, color: Fomo.muted)
-                if !plain { Button(L("收起來")) { open = false }.buttonStyle(.fomoTiny()).mt(8) }
+            // .foot：說明的最後面接著「收起來」（行內的按鈕，上面有 8 的外距）。按鈕上下各墊 8，字和按鈕的中線才會對齊；下面多出來的 8 再扣掉
+            FlowLayout(spacing: 0, lineSpacing: 0) {
+                InlineText(team.trackFoot + " ", size: 12, color: Fomo.muted)
+                if !plain { Button(L("收起來")) { open = false }.buttonStyle(.fomoTiny()).padding(.vertical, 8) }
             }
+            .padding(.bottom, plain ? 0 : -8)
         }
     }
 
     /// 一列：圓形記號、文字（後面可以接別的）、狀態標籤。待辦的那一列整列粗體
-    private func row<Extra: View>(_ r: TrackRow, link: (label: String, to: String)? = nil, @ViewBuilder extra: () -> Extra) -> some View {
+    /// below：文字那一格下面多留多少（打勾的那一顆是 <label>，label 的 margin-bottom 5 會把它所在的那一行往下撐 5）
+    private func row<Extra: View>(_ r: TrackRow, link: (label: String, to: String)? = nil, below: CGFloat = 0, @ViewBuilder extra: () -> Extra) -> some View {
         let weight = r.state == .todo ? 800 : 400
         return HStack(alignment: .center, spacing: 8) {
             Text(r.mark).font(.px(12, 900)).foregroundStyle(r.state == .done ? Color.white : Fomo.muted)
@@ -489,6 +492,7 @@ struct RegistrationTrackView: View {
                 if let link { InlineLink(link.label + " ", to: link.to, size: 14, weight: 800) }       // 連結也是一個詞一個詞排：英文的「Find a teacher」可以從中間換行
                 extra()
             }
+            .padding(.bottom, below)
             Tag(text: r.label, tone: r.state == .done ? .green : r.state == .todo ? .yellow : .grey).fixedSize().padding(.leading, 4)      // .state 是 flex: 0 0 auto，不會被擠窄
         }
         .block()

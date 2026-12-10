@@ -130,7 +130,7 @@ struct GrowthPromptView: View {
                         .onChange(of: question) { _, new in let m = status?.maxQuestion ?? 500; if new.count > m { question = String(new.prefix(m)) } }
                 }
             }
-            if !ready { Hint(L("兩格都填了才能繼續。請不要寫別人的姓名或聯絡方式。")).mt(4).mb(10) }
+            if !ready { Hint(L("兩格都填了才能繼續。請不要寫別人的姓名或聯絡方式。")).mt(4) }                    // 這一段下面的 10 和 .way 上面的 18 合併成 18，不另外加
             VStack(alignment: .leading, spacing: 8) { wayOne }.block().padding(.top, 16).ruleTop(Fomo.line, Fomo.thin).mt(18)      // .way
             VStack(alignment: .leading, spacing: 8) { wayTwo }.block().padding(.top, 16).ruleTop(Fomo.line, Fomo.thin).mt(18)
         }
@@ -180,7 +180,7 @@ struct GrowthPromptView: View {
                     Button(L("請 AI 回答")) { Task { await ask() } }.buttonStyle(.fomo(.primary, small: true)).disabled(busy || !ready || s.left <= 0)
                     if s.left <= 0 { Hint(s.usedUpText) }
                 }
-                .mt(2)
+                .mt(10)                                                                                   // 這一列自己的 margin-top 10，加上 .way 每一塊之間的 8
             }
         } else { SubSmall(L("確認中…")) }
         if let a = answer {

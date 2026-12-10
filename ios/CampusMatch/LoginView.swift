@@ -214,7 +214,8 @@ struct RegisterFields: View {
                 termsRow(on: $form.consent) { terms { Text(L("必要")).font(.px(13, 700)) + Text(P("｜") + Terms.required(mail: meta?.mailEnabled == true, version: meta?.termsVersion ?? "")) } }
                 termsRow(on: $form.aiConsent) { terms { Text(L("選填")).font(.px(13, 700)) + Text(P("｜") + Terms.aiBefore) + Text(Terms.aiUnderlined).underline() + Text(Terms.aiAfter) } }
             }
-            .padding(14).block().background(Fomo.bg).clipShape(RoundedRectangle(cornerRadius: 14)).padding(.vertical, 14)
+            .padding(.horizontal, 14).padding(.top, 14).padding(.bottom, 14 + 5)                         // 下面多 5：每一列是 <label>，label 的 margin-bottom 是 5（兩列之間和 12 合併，最後一列的留在框裡）
+            .block().background(Fomo.bg).clipShape(RoundedRectangle(cornerRadius: 14)).padding(.vertical, 14)
             if I18n.isEn {                                       // 英文是參考用的翻譯，以中文版為準：可以在同一個位置切回中文原文來看（D116）
                 FlowLayout(spacing: 4) {
                     Hint(L("這兩段同意內容的英文是參考用的翻譯，以繁體中文版為準。"))

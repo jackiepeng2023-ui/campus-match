@@ -183,6 +183,7 @@ def metrics(app_dir):
             cols = np.where(yellow.any(axis=0))[0]
             wide = f"　寬 {(cols.max() + 1 - cols.min()) / scale:6.1f}" if len(cols) else ""
             if f.startswith("00-metrics-4"): print(f"  {i // 3 + 1}-{['原本', 'chws', 'halt'][i % 3]:<5} 高 {(b - t) / scale:6.1f}{wide}")
+            elif f.startswith("00-metrics-5") and i >= 10: print(f"  等寬字-{['App 用的字體', '系統的等寬字'][(i - 10) % 2]:<8} 高 {(b - t) / scale:6.1f}{wide}")
             else: print(f"  {i // 2 + 1}-{kinds[i % 2]:<8} 高 {(b - t) / scale:6.1f}　{where}{gaps}")
 
 

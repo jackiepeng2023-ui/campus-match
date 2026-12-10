@@ -45,6 +45,14 @@ enum Fixtures {
         return (missing, blocked, approx, log)
     }
     static func mark(_ name: String) { lock.lock(); step = name; lock.unlock() }
+    /// 排版時記一筆（查某一塊為什麼排成這樣用），寫進 DONE.json 的 notes；同一步最多 12 筆
+    private static var notes: [String] = []
+    static func note(_ text: String) {
+        lock.lock(); defer { lock.unlock() }
+        let line = step + "  " + text
+        if notes.count < 600, notes.last != line, notes.filter({ $0.hasPrefix(step + "  ") }).count < 12 { notes.append(line) }
+    }
+    static var allNotes: [String] { lock.lock(); defer { lock.unlock() }; return notes }
     /// 距離最近一次請求過了幾秒（等畫面把資料載完用）
     static var quiet: Double { lock.lock(); defer { lock.unlock() }; return Date().timeIntervalSince(last) }
     /// 到目前為止送了幾個請求
@@ -98,6 +106,8 @@ final class FixtureProtocol: URLProtocol {
 }
 
 enum DevShots {
+    /// 排版時記一筆（只有在拍畫面快照時才記），見 Fixtures.note
+    static func note(_ text: @autoclosure () -> String) { if active { Fixtures.note(text()) } }
     static var active: Bool { Fixtures.active }
     /// App 啟動時呼叫（要在第一個請求送出之前）
     static func prepare() { if active { _ = Fixtures.use("a"); _ = URLProtocol.registerClass(FixtureProtocol.self) } }
@@ -129,6 +139,8 @@ enum DevShots {
         var screen = "", system = "", safeTop = 0.0, safeBottom = 0.0, finishedAt = ""
         /// 字體帶哪些 OpenType 功能（看蘋方有沒有 halt／chws：瀏覽器要有這兩個其中之一才會把相鄰的全形標點擠成半形）
         var fontFeatures: [String: [String]] = [:]
+        /// 排版時記下來的數字（DevShots.note）
+        var notes: [String] = []
     }
     private static let viewPages = ["competitions", "teams", "people", "teachers"]
 
@@ -215,7 +227,7 @@ enum DevShots {
         viewPages.forEach { UserDefaults.standard.removeObject(forKey: "fomo.view." + $0) }
         app.booting = false
         let r = Fixtures.report()
-        report.missing = r.missing; report.blocked = r.blocked; report.approx = r.approx; report.requests = r.log
+        report.missing = r.missing; report.blocked = r.blocked; report.approx = r.approx; report.requests = r.log; report.notes = Fixtures.allNotes
         if let w = window { report.screen = "\(Int(w.bounds.width))×\(Int(w.bounds.height)) pt"; report.safeTop = w.safeAreaInsets.top; report.safeBottom = w.safeAreaInsets.bottom }
         report.system = UIDevice.current.systemName + " " + UIDevice.current.systemVersion
         report.finishedAt = ISO8601DateFormatter().string(from: Date())
@@ -331,7 +343,7 @@ struct SignedOutRoot: View {
 /// ios/Checks/shots/compare.py metrics 從截圖量出每個框多高、字畫在框裡的哪裡：下面那一格應該是「字級 × 行高倍數 × 行數」那麼高（見 ios/Checks/README.md）
 struct MetricsView: View {
     let page: Int
-    static let zh = "中文字測試", en = "Email 12/23", mix = "FITI 創新創業"
+    static let zh = "中文字測試", en = "Email 12/23", mix = "FITI 創新創業", monoLine = "3. 建議修習的課程類型、可以參加的競賽或專案類型"
     static let zhLong = "說出你的目標，我來拆步驟。我會先整理你的技能，再找適合的比賽、互補的隊友和專長相符的老師，每一步都看得到。"
     static let enLong = "Tell me your goal and I will break it into steps. I first review your skills, then look for competitions and teammates."
     var body: some View {
@@ -340,7 +352,14 @@ struct MetricsView: View {
             else if page == 2 { pair(MetricsView.mix, 13, 1.6, 800); pair(MetricsView.mix, 12, 1.6, 800); pair(MetricsView.zh, 18, 1.6, 800); pair(MetricsView.zh, 22, 1.6, 900); pair(MetricsView.zh, 15, 1.75); pair(MetricsView.en, 11.5, 1.6, 900) }
             else if page == 3 { pair(MetricsView.zhLong, 15, 1.6); pair(MetricsView.enLong, 15, 1.6); pair(MetricsView.zhLong, 13, 1.6); pair(MetricsView.zhLong, 15, 1.75) }
             // 第 5 頁：帶小數的字級。下面那一格應該是 14.5×1.6＝23.2、15.5×1.6＝24.8、12.5×1.6＝20、13.5×1.6＝21.6；變成 24、25.6、20.8、22.4 就是字級被進位成整數了
-            else if page == 5 { pair(MetricsView.zh, 14.5, 1.6); pair(MetricsView.zh, 15.5, 1.6, 800); pair(MetricsView.mix, 12.5, 1.6, 800); pair(MetricsView.zh, 13.5, 1.6); pair(MetricsView.en, 14.5, 1.6) }
+            else if page == 5 {
+                pair(MetricsView.zh, 14.5, 1.6); pair(MetricsView.zh, 15.5, 1.6, 800); pair(MetricsView.mix, 12.5, 1.6, 800); pair(MetricsView.zh, 13.5, 1.6); pair(MetricsView.en, 14.5, 1.6)
+                // 最後兩格：等寬字（pre 用的）。黃底多寬就是這一句多寬：3 個英數（各 0.6 字寬）＋22 個中文字，13px 應該是 309.5 左右；上面一格是 App 用的字體，下面一格是系統的等寬字（對照用）
+                Text(verbatim: MetricsView.monoLine).font(Font(WebFont.mono(13) as CTFont)).foregroundStyle(Color.black).fixedSize()
+                    .background(Color(red: 1, green: 1, blue: 0)).overlay(alignment: .leading) { Color(red: 0, green: 0, blue: 1).frame(width: 12).offset(x: -18) }
+                Text(verbatim: MetricsView.monoLine).font(.system(size: 13, design: .monospaced)).foregroundStyle(Color.black).fixedSize()
+                    .background(Color(red: 1, green: 1, blue: 0)).overlay(alignment: .leading) { Color(red: 0, green: 0, blue: 1).frame(width: 12).offset(x: -18) }
+            }
             else { ForEach(MetricsView.punct, id: \.self) { s in hug(s, nil); hug(s, "chws"); hug(s, "halt") } }
         }
         .padding(.leading, 30).padding(.top, 8)
@@ -373,6 +392,7 @@ struct MetricsView: View {
 #else
 struct SignedOutRoot: View { var body: some View { LoginView() } }
 enum DevShots {
+    static func note(_ text: @autoclosure () -> String) {}
     static let active = false
     static func prepare() {}
     @MainActor static func run(_ app: AppState) async {}

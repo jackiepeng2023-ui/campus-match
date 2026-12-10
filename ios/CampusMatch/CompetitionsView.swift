@@ -377,9 +377,14 @@ struct CompetitionDetailView: View {
     @ViewBuilder private func row(_ t: TeamCard, hasTeam: Bool) -> some View {
         FlowLayout(spacing: 12, between: true) {
             VStack(alignment: .leading, spacing: 0) {
-                (Text(t.title).font(.px(17, 800)).foregroundColor(Fomo.ink) + Text("　" + t.detailLine).font(.px(13)).foregroundColor(Fomo.muted))
-                    .css(15).onTapGesture { app.push(.team(t.id), on: .teams) }
-                    .accessibilityAddTraits(.isLink)
+                // 隊名（17px 粗體，這一行高 27.2）後面接小字（13px）。只有小字的那幾行，高度是這一塊本身的字級 15px 的行高（24），不是 13px 的 20.8：
+                // 網頁每一行至少有外層那個字級的高度。接成同一段字排的話，量出來兩行少 3 點，所以一小段一小段排
+                FlowLayout(spacing: 0, lineSpacing: 0) {
+                    InlineText(t.title, size: 17, weight: 800)
+                    InlineText("　" + t.detailLine, size: 13, color: Fomo.muted, line: 24)
+                }
+                .contentShape(Rectangle()).onTapGesture { app.push(.team(t.id), on: .teams) }
+                .accessibilityElement(children: .combine).accessibilityAddTraits(.isLink)
                 if let intro = t.intro, !intro.isEmpty { Text(intro).css(15).mt(4).mb(8) }
                 FlowLayout(spacing: 8) {
                     ForEach(t.skills) { s in Tag(text: S(s.name), mark: s.required ? L("必") : nil) }

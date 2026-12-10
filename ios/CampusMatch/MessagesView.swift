@@ -40,7 +40,7 @@ struct MessagesView: View {
                 .refreshable { await app.loadConversations() }
             }
         }
-        .padding(.horizontal, 10).padding(.top, 14).padding(.bottom, 12)
+        .padding(.horizontal, 10).padding(.top, 14).padding(.bottom, 2)                                   // 網頁的 .im 高度是「畫面高 − 214」：卡片的下緣離底部選單 2
         .background(Fomo.bg)
         .task { if !app.convLoaded { await app.loadConversations() } }
     }
@@ -52,12 +52,13 @@ struct MessagesView: View {
             FilterPill(text: L("洽談"), on: category == "TALK", badge: unread("TALK"), fontSize: 12, padding: EdgeInsets(v: 5, h: 12)) { category = "TALK" }
             FilterPill(text: L("隊伍群組"), on: category == "TEAM", badge: unread("TEAM"), fontSize: 12, padding: EdgeInsets(v: 5, h: 12)) { category = "TEAM" }
         }
-        .mt(10).mb(2)
-        if !app.convLoaded { LoadingRow() }
+        .mt(10)                                                                                           // .im-cats 下面的 2 會和下一塊上面的間距合併（標題的 14、已結束那一列的 10），只有下面兩種情況才真的留 2
+        if !app.convLoaded { LoadingRow().mt(2) }
         else if app.conversations.isEmpty {
             EmptyState(title: L("還沒有對話"), note: L("申請加入一隊、開隊，或收到邀請之後，對話會出現在這裡。"), pose: .phone, size: 124) {
                 Button(L("去找隊友")) { app.go(.teams) }.buttonStyle(.fomo(.primary, small: true)).mt(12)
             }
+            .mt(2)
         } else {
             let all = visible
             group(L("我的隊伍"), all.filter { $0.isTeam && !$0.readOnly })
@@ -223,6 +224,7 @@ struct ChatView: View {
                 Text((mine ? L("你") : (m.senderName ?? "")) + " · " + (r.state == .sending ? L("傳送中") : r.state == .failed ? L("沒有送出") : Fmt.clock(m.createdAt))).css(12, color: Fomo.muted)
                 // 同學打的字照原文顯示，不翻譯
                 Text(verbatim: m.deleted == true ? L("（這則訊息已過保存期限）") : m.body).css(15).multilineTextAlignment(.leading).textSelection(.enabled)
+                    .fitWidth(wraps: true)                                                                         // 一行放得下：泡泡只到字那麼寬；換了行：佔滿最寬的寬度（和網頁一樣，不縮到最長那一行）
                     .padding(.horizontal, 14).padding(.vertical, 10)
                     .background(r.state == .failed ? Fomo.redBg : mine ? Fomo.peach : Fomo.greyBg)
                     .clipShape(RoundedRectangle(cornerRadius: 16))
@@ -250,6 +252,7 @@ struct ChatView: View {
                 .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(typing ? Fomo.ink : Fomo.lineStrong, lineWidth: Fomo.thin) }
                 .background { if typing { RoundedRectangle(cornerRadius: 15).fill(Fomo.yellow).padding(-3) } }
                 .accessibilityLabel(Text(L("輸入訊息")))
+                .padding(.bottom, 6.5)                                                                             // textarea 下面瀏覽器留的那一段（見 TextArea）；「傳送」對齊的是這一格的下緣
             Button(L("傳送")) { send() }.buttonStyle(.fomo).disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
         .padding(10).ruleTop(Fomo.line, Fomo.thin)
@@ -374,6 +377,7 @@ struct SystemLine: View {
     var body: some View {
         (Text(text) + Text(time.isEmpty ? "" : "  " + time))
             .css(12, color: Fomo.muted).multilineTextAlignment(.center)
+            .fitWidth(wraps: true, .center)                                                                        // 換了行就佔滿最寬的寬度（max-width: 92%）
             .padding(.horizontal, 13).padding(.vertical, 5)
             .background(Fomo.greyBg).clipShape(RoundedRectangle(cornerRadius: 20))
             .block(.center).padding(.horizontal, 14)
