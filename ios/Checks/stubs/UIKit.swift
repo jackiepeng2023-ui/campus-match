@@ -95,4 +95,10 @@ public extension UIView {
 }
 public extension UIWindow { var safeAreaInsets: UIEdgeInsets { UIEdgeInsets() } }
 @MainActor public final class UIDevice { public static let current = UIDevice(); public var systemName: String { "" }; public var systemVersion: String { "" }; public var name: String { "" } }
-public final class UITraitCollection: @unchecked Sendable { nonisolated(unsafe) public static var current = UITraitCollection(); public var displayScale: CGFloat { 2 }; public init() {} }
+public struct UIContentSizeCategory: RawRepresentable, Hashable, Sendable { public var rawValue: String; public init(rawValue: String) { self.rawValue = rawValue } }
+public final class UITraitCollection: @unchecked Sendable {
+    nonisolated(unsafe) public static var current = UITraitCollection()
+    public var displayScale: CGFloat { 2 }
+    public var preferredContentSizeCategory: UIContentSizeCategory { UIContentSizeCategory(rawValue: "") }
+    public init() {}
+}

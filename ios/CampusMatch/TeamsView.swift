@@ -204,21 +204,23 @@ struct TeamListRow: View {
                 Tag(text: S(t.category), tone: .yellow).listTag()
             }
             .padding(.vertical, 3)
-            ListText(label: L("隊伍"), text: Text(t.title).font(.px(15.5, 800)) + Text("　" + F("隊長 {0}", t.owner.name)).font(.px(13)).foregroundColor(Fomo.muted), size: 15.5) {
+            ListCell(label: L("隊伍")) {                                                                           // 隊名是 15.5px 粗體，這一行跟著高一點（24.8）
+                InlineText(t.title, size: 15.5, weight: 800); ListSmall("　" + F("隊長 {0}", t.owner.name), line: 24.8)
+            } below: {
                 TeamNotes(t: t, inList: true).mt(4)
             }
             ListCell(label: L("缺的技能")) {
                 ForEach(t.topSkills) { s in Tag(text: S(s.name), tone: s.required ? .peach : .cream, mark: s.required ? L("必") : nil).listTag() }
                 if t.competition.advisorRequired == true { Tag(text: L("需指導老師"), tone: .blue).listTag() }
             }
-            if t.status == "OPEN" {
-                ListText(label: L("人數"), text: Text(F("目前 {0}／{1} 人", t.members, t.teamSize)).font(.px(14.5)) + Text("　").font(.px(14.5)) + Text(t.needText).font(.px(15.5, 800))
-                         + Text(t.hoursPerWeek.map { "　" + F("每週 {0} 小時", $0) } ?? "").font(.px(13)).foregroundColor(Fomo.muted), size: 15.5)
-            } else {
-                ListText(label: L("人數"), text: Text(F("目前 {0}／{1} 人", t.members, t.teamSize)))
+            ListCell(label: L("人數")) {
+                ListWord(F("目前 {0}／{1} 人", t.members, t.teamSize))
+                if t.status == "OPEN" {
+                    ListWord("　"); InlineText(t.needText, size: 15.5, weight: 800)
+                    if let h = t.hoursPerWeek { ListSmall("　" + F("每週 {0} 小時", h), line: 24.8) }
+                }
             }
-            ListText(label: L("報名截止"), text: Text(Fmt.md(t.competition.applyDeadline))
-                     + Text("　" + Fmt.leftText(t.competition.daysLeft)).font(.px(13, t.urgent ? 800 : 400)).foregroundColor(t.urgent ? Fomo.orangeDark : Fomo.muted))
+            ListCell(label: L("報名截止")) { ListWord(Fmt.md(t.competition.applyDeadline)); ListSmall("　" + Fmt.leftText(t.competition.daysLeft), urgent: t.urgent) }
             Group {                                                                                                   // td.acts
                 if let p = t.my.pending { Button(L("去聊聊")) { Task { await app.open(link: "/messages?e=\(p.id)") } }.buttonStyle(.fomo(.primary, small: true)) }
                 else { Button(t.openLabel, action: open).buttonStyle(.fomo(.primary, small: true)) }

@@ -189,7 +189,7 @@ struct AssistantView: View {
                     if i > 0 { DashedRule() }
                     HStack(alignment: .firstTextBaseline, spacing: 8) {                                   // .st：22px、92px、其餘
                         Text(s.ok ? "✓" : "✗").css(13).frame(width: 22, alignment: .leading).accessibilityLabel(Text(L(s.ok ? "完成" : "沒有成功")))
-                        Text(s.title).css(12, 800).lineLimit(1).padding(.horizontal, 11).padding(.vertical, 4).frame(width: 92, alignment: .leading)
+                        Text(s.title).css(12, 800).lineLimit(I18n.isEn ? nil : 1).padding(.horizontal, 11).padding(.vertical, 4).frame(width: 92, alignment: .leading)      // 英文比較長，在 92 寬裡換行（網頁的 .pill 在英文介面可以換行）
                             .background(s.agent == "COMPETITION" ? Fomo.blueBg : s.agent == "STUDENT" ? Fomo.greenBg : s.agent == "TEACHER" ? Fomo.purpleBg : s.agent == "ACTION" ? Fomo.yellow : Fomo.cream)
                             .clipShape(Capsule())
                         Text(S(s.summary)).css(13).block()

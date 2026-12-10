@@ -127,7 +127,8 @@ struct CoursePickerView: View {
                     }
                 } label: {                                                                                // select：寬度跟著格子（width: 100%），字放不下就截掉
                     HStack(spacing: 4) {
-                        Text(pickedName(c) ?? L("尚無對照，自填技能…")).font(.px(12)).foregroundStyle(Fomo.ink).lineLimit(1).frame(minWidth: 0, maxWidth: .infinity, alignment: .leading).clipped()
+                        Text(pickedName(c) ?? L("尚無對照，自填技能…")).font(.px(12)).foregroundStyle(Fomo.ink).lineLimit(1).fixedSize(horizontal: true, vertical: false)
+                            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading).clipped()                 // 放不下從右邊截掉，不加「…」（和瀏覽器的 select 一樣）
                         Ico(name: "down", size: 12).foregroundStyle(Fomo.ink)
                     }
                     .padding(.horizontal, 8 + Fomo.thin).frame(minWidth: 0, maxWidth: 170).frame(height: 44)

@@ -221,7 +221,7 @@ struct ProfileEditView: View {
                 .mt(-2)
             }
             Segment(options: [(value: "CERTIFICATE", label: L("證照")), (value: "PORTFOLIO", label: L("作品集"))], selection: $cred.type).mt(12).mb(10)
-            VStack(alignment: .leading, spacing: 8) {                                                     // form.stack
+            VStack(alignment: .leading, spacing: 18) {                                                    // form.stack：每一項之間 18（.stack > * + *；標籤上寫的 gap:8px 對它沒有作用）
                 if cred.type == "CERTIFICATE" {
                     SelectBox(options: [(value: 0, label: L("不在對照表內（自行填寫）"))] + (app.meta?.certificateCatalog ?? []).map { (value: $0.id, label: S($0.name) + ($0.skills.map { P("｜") + S($0) } ?? "")) },
                               selection: $cred.catalogId, label: L("證照"))
@@ -233,8 +233,10 @@ struct ProfileEditView: View {
                     HStack(spacing: 10) { SubSmall(L("我認為達到")); TierPicker(level: $cred.tier).frame(width: 120) }
                     SkillPickerView(selection: $cred.skillIds, max: max)
                 }
-                DateField(date: $cred.obtainedOn, label: L("取得日期")).frame(maxWidth: 170)
-                TextField("", text: $cred.proofUrl, prompt: Placeholder(L("證明連結（選填，https://…）"))).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled().fieldBox()
+                VStack(alignment: .leading, spacing: 10) {                                                // div.row：日期和證明連結（放不下換到下一列，間距 10）
+                    DateField(date: $cred.obtainedOn, label: L("取得日期")).frame(maxWidth: 170)
+                    TextField("", text: $cred.proofUrl, prompt: Placeholder(L("證明連結（選填，https://…）"))).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled().fieldBox()
+                }
                 Button(F("新增{0}", L(cred.type == "CERTIFICATE" ? "證照" : "作品集"))) { Task { await addCredential() } }
                     .buttonStyle(.fomo(.primary, small: true)).disabled(busy || !cred.ready)
             }

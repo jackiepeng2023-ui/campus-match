@@ -56,7 +56,7 @@ struct LoginView: View {
             VStack(alignment: .leading, spacing: 0) {
                 HStack { Spacer(minLength: 0); LangSwitch() }.mb(4)                                   // .login-lang
                 HStack(alignment: .bottom, spacing: 12) {                                               // .login-brand
-                    Squirrel(pose: .stand, size: 140)
+                    Squirrel(pose: .stand, size: 140).padding(.bottom, -9)                              // 松鼠往下多出 9，蓋在卡片的框上；這一塊的高度看右邊的字
                     VStack(alignment: .leading, spacing: 0) {
                         HStack(alignment: .firstTextBaseline, spacing: 0) {                                       // 品牌名稱，不翻譯。分成兩段排：接在一起時英數和中文之間會多出一段空白
                             Text("FOMO").css(38, 900, lh: 1.15, tracking: -2)
@@ -69,7 +69,7 @@ struct LoginView: View {
                     }
                     .padding(.bottom, 22)
                 }
-                .padding(.horizontal, 4).padding(.bottom, -9).zIndex(1)
+                .padding(.horizontal, 4).zIndex(1)
                 VStack(alignment: .leading, spacing: 0) {
                     Segment(options: [(value: Mode.login, label: L("登入")), (value: Mode.register, label: L("註冊"))], selection: $mode).mb(18)
                     if mode == .login { loginForm } else { RegisterFields(form: $form, meta: app.meta, busy: busy) { Task { await submit() } } }

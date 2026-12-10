@@ -48,7 +48,15 @@ enum WebFont {
         return f
     }
     /// 跟著系統的字級設定放大縮小之後的字體
-    static func scaled(_ size: CGFloat, bold: Bool) -> UIFont { UIFontMetrics.default.scaledFont(for: ui(size, bold: bold)) }
+    static func scaled(_ size: CGFloat, bold: Bool) -> UIFont {
+        let category = UITraitCollection.current.preferredContentSizeCategory                 // 每一段字都會來要一次：同一個字級設定下算過的留著用
+        let key = "\(size)|\(bold)|\(category.rawValue)"
+        if let f = scaledCache[key] { return f }
+        let f = UIFontMetrics.default.scaledFont(for: ui(size, bold: bold))
+        scaledCache[key] = f
+        return f
+    }
+    private static var scaledCache: [String: UIFont] = [:]
 }
 extension Font {
     /// 網頁的字級（px）與粗細（CSS 的 400、700、800、900）；跟著系統的字級設定放大縮小
@@ -389,7 +397,7 @@ struct SubTabs<Value: Hashable>: View {
     let options: [(value: Value, label: String)]
     @Binding var selection: Value
     var body: some View {
-        FlowLayout(spacing: 8, fill: true) {                                // 手機寬度：每一格 flex: 1、字不換行。平分之後字放不下的那一格照字的寬度，其餘的再平分
+        FlowLayout(spacing: 8, fill: true, oneRow: true) {                  // 手機寬度：每一格 flex: 1、字不換行、不換列。平分之後字放不下的那一格照字的寬度，其餘的再平分
             ForEach(options, id: \.value) { o in
                 Button(action: { selection = o.value }) {
                     Text(o.label).css(15, 800).nowrap()
@@ -703,7 +711,7 @@ extension View {
 func TdEmpty() -> some View { Color.clear.frame(width: 0, height: 0).td() }
 extension View {
     /// 整格鋪底色（tr.filled td 這種）：接在 td() 後面。格子會撐到這一列的高度
-    func tdFill(_ color: Color) -> some View { frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading).background(color) }
+    func tdFill(_ color: Color) -> some View { frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).background(color) }      // 不能寫 minWidth: 0：量「最窄可以多窄」的時候會回報 0，欄寬就分錯了
 }
 
 /// 一段字切成一小段一小段，排進會換行的橫排（FlowLayout(spacing: 0, lineSpacing: 0)），後面可以接標籤、連結這些行內的方塊：
@@ -813,6 +821,7 @@ extension EmptyState where Actions == EmptyView {
 struct LoadingRow: View {
     var body: some View {
         T("載入中…").css(14, color: Fomo.muted).block(.center).padding(.vertical, 30)
+            .onAppear { DevShots.loading += 1 }.onDisappear { DevShots.loading -= 1 }          // 畫面快照工具看這個數字：還在載入就先不拍
     }
 }
 
@@ -987,7 +996,7 @@ struct DateField: View {
             .font(.px(15)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
             Image(systemName: "calendar").font(.system(size: 15)).foregroundStyle(Fomo.ink)
         }
-        .padding(.horizontal, 13 + Fomo.thin).frame(height: 44 + 2 * Fomo.thin)
+        .padding(.horizontal, 13 + Fomo.thin).frame(height: 46 + 2 * Fomo.thin)
         .background(Fomo.card).clipShape(RoundedRectangle(cornerRadius: 12))
         .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Fomo.lineStrong, lineWidth: Fomo.thin) }
         .overlay {
@@ -1097,7 +1106,7 @@ struct ChoiceBox: View {
     var body: some View {
         Button(action: action) {
             HStack(alignment: .center, spacing: 8) {
-                CheckMark(on: on, radio: radio)
+                CheckMark(on: on, radio: radio).padding(.leading, 4).padding(.trailing, 3).padding(.vertical, 3)      // 瀏覽器給勾選框的預設外距（3 3 3 4），這一格才會是 46.7 高
                 Text(text).css(14, 800).multilineTextAlignment(.leading)
             }
             .padding(.horizontal, 12 + Fomo.thin).padding(.vertical, 10 + Fomo.thin).frame(maxWidth: .infinity, minHeight: 44, maxHeight: .infinity, alignment: .leading)      // 同一列的格子一樣高
@@ -1264,6 +1273,8 @@ struct FlowLayout: Layout {
     var fill = false
     /// 最後一個項目靠右（margin-left: auto）
     var pushLast = false
+    /// 配合 fill：不換列，全部排在同一列（放不下就超出去，.subtabs 這種沒有 flex-wrap 的）
+    var oneRow = false
     /// 寬度只到內容那麼寬（行內的 span），不佔滿整列
     var hug = false
 
@@ -1288,7 +1299,7 @@ struct FlowLayout: Layout {
         var groups: [[(index: Int, least: CGFloat)]] = [], cur: [(index: Int, least: CGFloat)] = [], used: CGFloat = 0
         for (i, s) in subviews.enumerated() {
             let least = min(width, s.sizeThatFits(ProposedViewSize(width: 0, height: nil)).width)
-            if !cur.isEmpty, used + spacing + least > width + 0.5 { groups.append(cur); cur = []; used = 0 }
+            if !oneRow, !cur.isEmpty, used + spacing + least > width + 0.5 { groups.append(cur); cur = []; used = 0 }
             used += (cur.isEmpty ? 0 : spacing) + least
             cur.append((i, least))
         }

@@ -190,12 +190,12 @@ struct TeacherListRow: View {
                 if let title = So(t.title), !title.isEmpty { SubSmall(title) }
             }
             .padding(.vertical, 3)
-            ListText(label: L("系所"), text: Text(S(t.department ?? "")))
-            ListText(label: L("專長"), text: Text(t.expertise.flatMap { $0.isEmpty ? nil : $0 } ?? L("系所網頁沒有列出")).foregroundColor(Fomo.muted))
+            ListCell(label: L("系所")) { ListWord(S(t.department ?? "")) }
+            ListCell(label: L("專長")) { InlineText(S(t.expertise.flatMap { $0.isEmpty ? nil : $0 } ?? L("系所網頁沒有列出")), size: 14.5, color: Fomo.muted) }
             if let matched = t.matched, !matched.isEmpty {
                 ListCell(label: L("相符的技能")) { ForEach(matched) { m in Tag(text: S(m.name), tone: .blue).listTag() } }
-            } else if showNone { ListText(label: L("相符的技能"), text: ListSub(L("沒有"))) }
-            ListText(label: L("其他依據"), text: Text(t.relation.flatMap { Labels.relation[$0] }.map { L($0) } ?? "")) {
+            } else if showNone { ListCell(label: L("相符的技能")) { ListSub(L("沒有")) } }
+            ListCell(label: L("其他依據")) { ListWord(t.relation.flatMap { Labels.relation[$0] }.map { L($0) } ?? "") } below: {
                 if let hit = So(t.coachingHit), !hit.isEmpty { SubSmall(hit) }
             }
             if let url = t.link {

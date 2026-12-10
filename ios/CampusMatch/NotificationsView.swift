@@ -89,9 +89,9 @@ struct NotificationsView: View {
     private func noticeRow(_ n: NotificationItem) -> some View {
         FlowLayout(spacing: 16, lineSpacing: 12, between: true) {
             VStack(alignment: .leading, spacing: 0) {
-                FlowLayout(spacing: 6 + 4) {
-                    Text(S(n.title)).css(16, 800)
-                    if n.isUnread { Tag(text: L("未讀"), tone: .yellow) }
+                FlowLayout(spacing: 0, lineSpacing: 0) {                                                  // 標題後面接「未讀」：同一段行內的字，標題換行之後標籤接在最後一行後面
+                    InlineText(S(n.title) + " ", size: 16, weight: 800)
+                    if n.isUnread { Tag(text: L("未讀"), tone: .yellow).padding(.leading, 6) }
                 }
                 .mb(4)
                 SubSmall(S(n.body))

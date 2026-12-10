@@ -124,11 +124,15 @@ enum DevShots {
     struct Report: Encodable {
         var shots: [String] = [], missing: [String] = [], blocked: [String] = [], approx: [String] = [], errors: [String] = [], requests: [String] = []
         var geometry: [Shot] = []
+        /// 每一步花了多久（秒）：換頁、等畫面靜下來、拍照與往下捲；有沒有等到「載入中」消失
+        var timing: [String] = []
         var screen = "", system = "", safeTop = 0.0, safeBottom = 0.0, finishedAt = ""
     }
     private static let viewPages = ["competitions", "teams", "people", "teachers"]
 
     @MainActor private static var flags: [String: String] = [:]
+    /// 畫面上還有幾個「載入中…」（LoadingRow 出現、消失時加減）：還有的話先不拍
+    @MainActor static var loading = 0
     @MainActor static func flag(_ name: String) -> Bool { flags[name] != nil }
     static let sampleGoal = "畢業後成為前端工程師", sampleQuestion = "下學期該補什麼、該參加哪種比賽？", sampleTeam = "太陽能小隊", sampleIntro = "想認真打進決賽，每週固定討論一次。"
     @MainActor static func value(_ name: String) -> Int? { flags[name].flatMap { Int($0) } }
@@ -157,6 +161,7 @@ enum DevShots {
                 else { UserDefaults.standard.removeObject(forKey: "fomo.view." + page) }
             }
             Fixtures.mark(step.name)
+            let began = Date()
             app.toast = nil
             if let root = window?.rootViewController, root.presentedViewController != nil {      // 上一步開著的視窗先關掉（不然會留到下一步）
                 root.dismiss(animated: false, completion: nil)
@@ -180,7 +185,11 @@ enum DevShots {
             }
             let before = Fixtures.count
             app.booting = false
+            let ready = Date()
             await settle(atLeast: step.wait ?? 1.0, since: step.link == nil ? nil : before)
+            let settled = Date()
+            let stuck = loading > 0
+            var taken = 0
             for page in 0..<((step.pages ?? 1) > 1 ? 40 : 1) {
                 if page > 0 {
                     guard scrollDown() else { break }
@@ -188,7 +197,7 @@ enum DevShots {
                 }
                 let file = step.name + (page == 0 ? "" : "-\(page + 1)") + ".png"
                 if snapshot(to: out.appendingPathComponent(file)) {
-                    report.shots.append(file)
+                    report.shots.append(file); taken += 1
                     if let s = scroller(overflowing: false) {
                         let f = s.convert(s.bounds, to: nil)
                         report.geometry.append(Shot(file: file, x: f.minX, y: f.minY, w: f.width, h: f.height, offset: s.contentOffset.y + s.adjustedContentInset.top,
@@ -196,6 +205,9 @@ enum DevShots {
                     }
                 } else { report.errors.append("\(file)：存不了") }
             }
+            report.timing.append(String(format: "%@  換頁 %.1f  等 %.1f  拍 %d 張 %.1f%@", step.name, ready.timeIntervalSince(began), settled.timeIntervalSince(ready), taken, Date().timeIntervalSince(settled),
+                                        stuck ? "  （拍的時候還在載入中）" : ""))
+            if stuck { report.errors.append("\(step.name)：等了 12 秒還在載入中") }
         }
 
         viewPages.forEach { UserDefaults.standard.removeObject(forKey: "fomo.view." + $0) }
@@ -224,14 +236,15 @@ enum DevShots {
 
     @MainActor private static func pause(_ seconds: Double) async { try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000)) }
 
-    /// 等畫面靜下來再拍：最近半秒沒有新的請求、也沒有視窗正在滑進滑出。最少等 atLeast 秒，最多等 8 秒。
+    /// 等畫面靜下來再拍：最近半秒沒有新的請求、沒有視窗正在滑進滑出、畫面上也沒有「載入中…」。最少等 atLeast 秒，最多等 12 秒。
     /// since 是換頁前的請求數：App 剛啟動時畫面出得慢，這一頁的第一個請求還沒送出就先不算靜下來（最多等 4 秒）
     @MainActor private static func settle(atLeast: Double, since: Int? = nil) async {
         let start = Date()
         while true {
             await pause(0.15)
             let waited = Date().timeIntervalSince(start)
-            if waited >= 8 { return }
+            if waited >= 12 { return }
+            if loading > 0 { continue }                      // 資料還沒回來（畫面上寫著載入中）：這時候拍到的不是這一頁
             if let n = since, Fixtures.count == n, waited < 4 { continue }
             if waited < atLeast || Fixtures.quiet < 0.5 || moving { continue }
             await pause(0.25)                                // 資料回來之後，再留一點時間讓畫面排好
@@ -271,12 +284,13 @@ enum DevShots {
         let host: UIView = top?.view ?? w
         var found: [UIScrollView] = []
         func walk(_ v: UIView) {
-            if let s = v as? UIScrollView, !s.isHidden, s.bounds.height > 120, s.contentSize.width <= s.bounds.width + 1,
-               !overflowing || s.contentSize.height > s.bounds.height + 1 { found.append(s) }
+            if let s = v as? UIScrollView, !s.isHidden, s.bounds.height > 120, s.bounds.height <= host.bounds.height + 1, s.contentSize.width <= s.bounds.width + 1,
+               !overflowing || s.contentSize.height > s.bounds.height + 1 { found.append(s) }      // 比畫面還高的不是整頁的捲動區（是頁面裡左右捲的表格）
             v.subviews.forEach(walk)
         }
         walk(host)
-        return found.max(by: { $0.bounds.width * $0.bounds.height < $1.bounds.width * $1.bounds.height })
+        func rank(_ s: UIScrollView) -> CGFloat { (s.contentSize.height > s.bounds.height + 1 ? 1_000_000_000 : 0) + s.bounds.width * s.bounds.height }      // 上下捲得動的優先，再比大小
+        return found.max(by: { rank($0) < rank($1) })
     }
 
     /// 那個區塊往下捲八成；已經到底回傳 false
@@ -345,6 +359,7 @@ enum DevShots {
     static func prepare() {}
     @MainActor static func run(_ app: AppState) async {}
     @MainActor static func flag(_ name: String) -> Bool { false }
+    @MainActor static var loading = 0
     static let sampleGoal = "", sampleQuestion = "", sampleTeam = "", sampleIntro = ""
     @MainActor static func value(_ name: String) -> Int? { nil }
 }

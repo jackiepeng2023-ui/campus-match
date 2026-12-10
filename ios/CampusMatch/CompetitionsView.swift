@@ -205,13 +205,19 @@ struct CompetitionListRow: View {
             }
             .padding(.vertical, 3)
             ListCell(label: L("領域")) { Tag(text: S(c.category), tone: .yellow).listTag() }
-            ListText(label: L("報名截止"), text: deadline)
-            ListText(label: L("每隊人數"), text: Text(Fmt.teamSize(c.teamMin, c.teamMax)))
-            if c.advisorRequired == true { ListCell(label: L("指導老師")) { Tag(text: L("需要"), tone: .blue).listTag() } }
-            else { ListText(label: L("指導老師"), text: ListSub(L(c.advisorRequired == false ? "不用" : "未註明"))) }
+            ListCell(label: L("報名截止")) {
+                if let d = c.applyDeadline { ListWord(Fmt.md(d)); ListSmall("　" + Fmt.leftText(c.daysLeft), urgent: c.urgent) } else { ListSub(L("未公告")) }
+            }
+            ListCell(label: L("每隊人數")) { ListWord(Fmt.teamSize(c.teamMin, c.teamMax)) }
+            ListCell(label: L("指導老師")) {
+                if c.advisorRequired == true { Tag(text: L("需要"), tone: .blue).listTag() } else { ListSub(L(c.advisorRequired == false ? "不用" : "未註明")) }
+            }
             if !c.skills.isEmpty { ListCell(label: L("需要的技能")) { ForEach(c.skills.prefix(3)) { s in Tag(text: S(s.name)).listTag() } } }
-            if myTeam != nil { ListCell(label: L("找人的隊伍")) { Tag(text: L("我的隊伍"), tone: .peach).listTag() } }
-            else { ListText(label: L("找人的隊伍"), text: teams > 0 ? Text(F("{0} 隊", teams)) : ListSub(L("還沒有"))) }
+            ListCell(label: L("找人的隊伍")) {
+                if myTeam != nil { Tag(text: L("我的隊伍"), tone: .peach).listTag() }
+                else if teams > 0 { ListWord(F("{0} 隊", teams)) }
+                else { ListSub(L("還沒有")) }
+            }
             FlowLayout(spacing: 0) {                                                                   // td.acts：「想參加」和後面那顆之間沒有空隙，按鈕和按鈕之間才有 6（.btn + .btn）
                 WantButton(on: c.wanted == true, busy: busy, action: want)
                 Button(L("看這場比賽")) { app.push(.competition(c.id)) }.buttonStyle(.fomo(.white, small: true))
@@ -225,44 +231,37 @@ struct CompetitionListRow: View {
         }
         .block().padding(.vertical, 12)
     }
-    private var deadline: Text {
-        guard let d = c.applyDeadline else { return ListSub(L("未公告")) }
-        return Text(Fmt.md(d)) + Text("　" + Fmt.leftText(c.daysLeft)).font(.px(13, c.urgent ? 800 : 400)).foregroundColor(c.urgent ? Fomo.orangeDark : Fomo.muted)
-    }
 }
 /// 表列式裡的一格（手機寬度的 .ltable td：display: block、上下各留 3、字 14.5px）。
 /// 欄位名稱是 td::before：接在內容前面的行內文字（12px 粗體、次要色，後面一個全形空白）；內容接著排，一行放不下換到下一行時回到最左邊，不是對齊欄位名稱後面。
-/// 這一個的內容是一個一個的行內方塊（標籤、小字），用會換行的橫排接在欄位名稱後面
-struct ListCell<Content: View>: View {
+/// content 是行內的東西：字用 InlineText（一小段一小段排）、標籤加 listTag()。below 是接在下面的另一塊（小字的那一行、合作互評的標籤）。
+/// 不把欄位名稱和內容接成同一段字（Text + Text）：不同字級接在一起，量出來每一行會多將近 1 點
+struct ListCell<Content: View, Below: View>: View {
     let label: String
     @ViewBuilder let content: () -> Content
-    var body: some View {
-        FlowLayout(spacing: 0, lineSpacing: 0) {
-            Text(label + "　").css(12, 800, color: Fomo.muted).nowrap().frame(minHeight: 23.2)        // 這一行至少是 14.5px 字的行高
-            content()
-        }
-        .block().padding(.vertical, 3)
-    }
-}
-/// 表列式裡只有字的一格：欄位名稱和內容是同一段字。size 是這一格裡最大的字（行高照它算）；below 是接在下面的另一塊（小字的那一行、合作互評的標籤）
-struct ListText<Below: View>: View {
-    let label: String
-    let text: Text
-    var size: CGFloat = 14.5
     @ViewBuilder let below: () -> Below
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            (Text(label + "　").font(.px(12, 800)).foregroundColor(Fomo.muted) + text).css(size)
+            FlowLayout(spacing: 0, lineSpacing: 0) {
+                Text(label + "　").css(12, 800, color: Fomo.muted).nowrap().frame(minHeight: 23.2)        // 這一行至少是 14.5px 字的行高
+                content()
+            }
             below()
         }
         .block().padding(.vertical, 3)
     }
 }
-extension ListText where Below == EmptyView {
-    init(label: String, text: Text, size: CGFloat = 14.5) { self.init(label: label, text: text, size: size) { EmptyView() } }
+extension ListCell where Below == EmptyView {
+    init(label: String, @ViewBuilder content: @escaping () -> Content) { self.init(label: label, content: content, below: { EmptyView() }) }
 }
+/// 表列式裡的字（14.5px）
+func ListWord(_ text: String) -> InlineText { InlineText(text, size: 14.5) }
 /// 表列式裡次要色的字（span.sub：14px）
-func ListSub(_ text: String) -> Text { Text(text).font(.px(14)).foregroundColor(Fomo.muted) }
+func ListSub(_ text: String) -> InlineText { InlineText(text, size: 14, color: Fomo.muted, line: 23.2) }
+/// 表列式裡跟在後面的小字（.sub.small：13px；前面空一個全形空白）。urgent 是快截止的橘色粗體
+func ListSmall(_ text: String, urgent: Bool = false, line: CGFloat = 23.2) -> InlineText {
+    InlineText(text, size: 13, weight: urgent ? 800 : 400, color: urgent ? Fomo.orangeDark : Fomo.muted, line: line)
+}
 extension View {
     /// 表列式裡的標籤：上下各 2、右邊 4（.ltable td .tag 的 margin）
     func listTag() -> some View { padding(.vertical, 2).padding(.trailing, 4) }
