@@ -141,7 +141,7 @@ struct AssistantView: View {
                 FlowLayout(spacing: 10) {
                     Tag(text: m.headline, tone: m.mode == "LLM" ? .purple : .cream)
                     if let stop = m.stopNote { Tag(text: stop, tone: .yellow) }
-                    if let c = m.checkNote { Tag(text: c.text, tone: c.ok ? .green : .red) }
+                    if let c = m.checkNote { Tag(text: c.text, tone: c.ok ? .green : .red, wraps: true) }
                 }
                 if !m.running { SubSmall(m.costText) }
             }
@@ -356,12 +356,12 @@ struct AssistantCardView: View {
         }
     }
 
-    /// .acard h4：小標籤、標題，後面可以接一段淡色的小字
+    /// .acard h4：小標籤、標題，後面可以接一段淡色的小字（寫在 h4 裡面，所以也是粗體）
     private func head(_ tag: String, _ tone: Tag.Tone, _ title: String, sub: String = "") -> some View {
         FlowLayout(spacing: 8) {
             Tag(text: tag, tone: tone)
             Text(title).css(14, 800)
-            if !sub.isEmpty { SubSmall(sub) }
+            if !sub.isEmpty { Text(sub).css(13, 800, color: Fomo.muted) }
         }
         .mb(8)
     }
@@ -373,7 +373,14 @@ struct AssistantCardView: View {
         }
     }
     /// .tag-req：核心
-    private var core: Text { Text(L("核心")).font(.px(11, 800)).foregroundColor(Fomo.red) }
+    private var core: some View { ChipText(L("核心"), 800, size: 11, color: Fomo.red) }
+    /// .lv：階級（橘色、最粗）；.muted：只換顏色
+    private func level(_ text: String) -> some View { ChipText(text, 900, color: Fomo.orangeDark) }
+    private func muted(_ text: String) -> some View { ChipText(text, color: Fomo.muted) }
+    /// .kv 右邊那一格裡的一串 .chip：一個接一個排，每個右邊和下面各留 4（最後一列下面也有）
+    private func chips<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        FlowLayout(spacing: 4) { content() }.mb(4)
+    }
     /// .item-row：清單裡的一筆，上面一條線（第一筆沒有）
     private func itemRow<Content: View>(first: Bool, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 0) { content() }.block().padding(.top, first ? 0 : 10 + 1).padding(.bottom, 10).ruleTop(Fomo.line, first ? 0 : 1)
@@ -384,7 +391,7 @@ struct AssistantCardView: View {
             head(L("整理技能"), .cream, c.title, sub: c.summary)
             FlowLayout(spacing: 10) {
                 ForEach(c.top) { s in
-                    Chip { Text(S(s.name)); Text(S(s.tier)).font(.px(13, 900)).foregroundStyle(Fomo.orangeDark); Tag(text: S(s.trustLabel), tone: trustTone(s.trustLabel)) }
+                    Chip { ChipText(S(s.name)); level(S(s.tier)); Tag(text: S(s.trustLabel), tone: trustTone(s.trustLabel)) }
                 }
                 LinkText(L("看全部技能與佐證 →"), to: "/profile", size: 13, weight: 400).css(13)
             }
@@ -436,31 +443,33 @@ struct AssistantCardView: View {
 
     /// CompetitionCard.vue：一場比賽。比對過我的技能的，只講已具備、還不夠、還缺；適合程度用清單的先後表示，不顯示分數
     @ViewBuilder private func row(_ c: CompetitionsCard.Item, reasons: Bool) -> some View {
-        FlowLayout(spacing: 6) {
+        FlowLayout(spacing: 0) {                                                                         // 網頁是一行字接著排：名稱、領域（左邊 6）、層級（隔一個空白）、報名狀態（左邊 4）；換行沒有多的間隔
             LinkText(c.displayName, to: "/competitions/\(c.id)", size: 15, weight: 700).css(15)
-            Tag(text: S(c.category))
-            if let lv = c.levelText { Tag(text: lv) }
-            Tag(text: c.stateText, tone: c.status == "OPEN" ? ((c.daysLeft ?? 99) <= 14 ? .yellow : .green) : c.status == "CLOSED" ? .red : .cream)
+            Tag(text: S(c.category)).padding(.leading, 6)
+            if let lv = c.levelText { Tag(text: lv).padding(.leading, 4) }
+            Tag(text: c.stateText, tone: c.status == "OPEN" ? ((c.daysLeft ?? 99) <= 14 ? .yellow : .green) : c.status == "CLOSED" ? .red : .cream).padding(.leading, 4)
         }
         SubSmall(c.metaText).mt(2)
         if c.rated == true {
             VStack(alignment: .leading, spacing: 4) {                                                     // .kv
                 kv(L("已具備")) {
-                    FlowLayout(spacing: 4) {
-                        ForEach(c.strengths ?? []) { s in
-                            Chip { Text(S(s.name)); if s.core { core }; Text(S(s.mine ?? "")).font(.px(13, 900)).foregroundStyle(Fomo.orangeDark); if let t = s.trust { Tag(text: S(t), tone: trustTone(t)) } }
+                    if (c.strengths ?? []).isEmpty { Text(L("還沒有")).css(13, color: Fomo.muted) }
+                    else {
+                        chips {
+                            ForEach(c.strengths ?? []) { s in
+                                Chip { ChipText(S(s.name)); if s.core { core }; level(S(s.mine ?? "")); if let t = s.trust { Tag(text: S(t), tone: trustTone(t)) } }
+                            }
                         }
-                        if (c.strengths ?? []).isEmpty { Text(L("還沒有")).css(13, color: Fomo.muted) }
                     }
                 }
                 if let weak = c.weaknesses, !weak.isEmpty {
                     kv(L("還不夠")) {
-                        FlowLayout(spacing: 4) { ForEach(weak) { s in Chip { Text(S(s.name)); if s.core { core }; Text(F("目前{0}，需要{1}", S(s.mine ?? ""), S(s.required))).font(.px(13)).foregroundStyle(Fomo.muted) } } }
+                        chips { ForEach(weak) { s in Chip { ChipText(S(s.name)); if s.core { core }; muted(F("目前{0}，需要{1}", S(s.mine ?? ""), S(s.required))) } } }
                     }
                 }
                 if let gaps = c.gaps, !gaps.isEmpty {
                     kv(L("還缺")) {
-                        FlowLayout(spacing: 4) { ForEach(gaps) { s in Chip(fill: Fomo.redBg) { Text(S(s.name)); if s.core { core }; Text(F("需要{0}", S(s.required))).font(.px(13)).foregroundStyle(Fomo.muted) } } }
+                        chips { ForEach(gaps) { s in Chip(fill: Fomo.redBg) { ChipText(S(s.name)); if s.core { core }; muted(F("需要{0}", S(s.required))) } } }
                     }
                 }
             }
@@ -471,8 +480,8 @@ struct AssistantCardView: View {
             FlowLayout(spacing: 10) {
                 ForEach(need) { s in
                     Chip {
-                        Text(S(s.name)); Text(S(s.tier)).font(.px(13, 900)).foregroundStyle(Fomo.orangeDark)
-                        Text(L(Labels.importance[s.importance] ?? s.importance)).font(.px(11, s.importance == "CORE" ? 800 : 400)).foregroundStyle(s.importance == "CORE" ? Fomo.red : Fomo.muted)
+                        ChipText(S(s.name)); level(S(s.tier))
+                        ChipText(L(Labels.importance[s.importance] ?? s.importance), s.importance == "CORE" ? 800 : 700, size: 11, color: s.importance == "CORE" ? Fomo.red : Fomo.muted)
                     }
                 }
             }
@@ -488,15 +497,13 @@ struct AssistantCardView: View {
                 if let t = c.contextText { kv(L("這次要找")) { Text(t).css(13) } }
                 if let cov = c.coverage, !cov.isEmpty {
                     kv(L("需要的技能")) {
-                        FlowLayout(spacing: 4) {
-                            ForEach(cov) { x in Chip(fill: x.met ? Fomo.greenBg : Fomo.redBg) { Text(S(x.name)); if x.importance == "CORE" { core }; Text(x.stateText).font(.px(13)).foregroundStyle(Fomo.muted) } }
-                        }
+                        chips { ForEach(cov) { x in Chip(fill: x.met ? Fomo.greenBg : Fomo.redBg) { ChipText(S(x.name)); if x.importance == "CORE" { core }; muted(x.stateText) } } }
                     }
                 }
                 if !c.suggestedTeam.picks.isEmpty {
                     kv(L("建議組合")) {
-                        FlowLayout(spacing: 4) {
-                            ForEach(c.suggestedTeam.picks) { p in Chip { Text(p.name).font(.px(13, 700)); Text(p.tail).font(.px(13, 700)) } }
+                        VStack(alignment: .leading, spacing: 0) {
+                            chips { ForEach(c.suggestedTeam.picks) { p in Chip { ChipText(p.name, 900); ChipText(p.tail) } } }
                             SubSmall("→ " + c.remainingText)
                         }
                     }
@@ -504,8 +511,8 @@ struct AssistantCardView: View {
             }
             if c.candidates.isEmpty { SubSmall(L("目前沒有時間配得上、身分符合，又能補上這些技能的同學。")).mt(8) }
             else { SubSmall(L("可以補上的同學，越前面越推薦：")).mt(10) }
-            ForEach(Array(c.candidates.prefix(4).enumerated()), id: \.element.id) { i, p in
-                itemRow(first: i == 0) {
+            ForEach(Array(c.candidates.prefix(4).enumerated()), id: \.element.id) { _, p in
+                itemRow(first: false) {                                                                   // 網頁的「第一筆不畫線」在這張卡片對到的是上面那個 .kv，所以每一筆都有線
                     FlowLayout(spacing: 10, between: true) {
                         FlowLayout(spacing: 8) { LinkText(p.name, to: "/users/\(p.userId)", size: 14, weight: 700).css(14); SubSmall(p.who) }
                         if let h = p.hoursText { SubSmall(h) }

@@ -193,7 +193,7 @@ struct FomoButtonStyle: ButtonStyle {
         let border: CGFloat = tiny ? 1.5 : 2
         let shadow: CGSize = ghost || tiny ? .zero : size == .sm ? CGSize(width: 2, height: 2) : CGSize(width: 3, height: 4)
         let radius: CGFloat = tiny ? 10 : 13
-        let h: CGFloat = ghost ? 8 : tiny ? 10 : size == .sm ? 13 : 17, v: CGFloat = tiny ? 3 : size == .sm ? 6 : 9
+        let h: CGFloat = tiny ? 10 : size == .sm ? 13 : ghost ? 8 : 17, v: CGFloat = tiny ? 3 : size == .sm ? 6 : 9      // .btn.sm、.btn.tiny 寫在 .btn.ghost 後面，小的 ghost 也是 13、10
         return configuration.label
             .css(size == .regular ? 15 : size == .sm ? 13 : 12, ghost ? 800 : 900, color: kind == .danger ? Fomo.red : Fomo.ink)
             .underline(ghost)
@@ -268,15 +268,18 @@ struct Tag: View {
     var tone: Tone = .cream
     /// 後面那個紅色的小字（「必」「核心」）
     var mark: String? = nil
+    /// 字太長時可以換行（white-space: normal）；平常不換行，和網頁一樣
+    var wraps = false
     var body: some View {
         HStack(spacing: 4) {
             Text(text)
             if let m = mark { Text(m).font(.px(11, 800)).foregroundStyle(Fomo.red) }
         }
         .css(12, 800, color: tone == .grey ? Fomo.greyText : Fomo.ink)
+        .lineLimit(wraps ? nil : 1).fixedSize(horizontal: !wraps, vertical: true)
         .padding(.horizontal, 11).padding(.vertical, 4)
-        .background(fill).clipShape(Capsule())
-        .overlay { if tone == .line { Capsule().strokeBorder(Fomo.line, lineWidth: 1.5) } }
+        .background(fill).clipShape(RoundedRectangle(cornerRadius: 20))
+        .overlay { if tone == .line { RoundedRectangle(cornerRadius: 20).strokeBorder(Fomo.line, lineWidth: 1.5) } }
     }
     private var fill: Color {
         switch tone {
@@ -309,12 +312,54 @@ func trustTone(_ trust: String?) -> Tag.Tone {
     default: return .cream
     }
 }
-/// .chip：13px、底色淺橘的小標籤（AI 助理卡片上的技能）
+/// .chip：底色淺橘的小標籤（AI 助理卡片上的技能），裡面橫排幾樣東西、間隔 6。裡面的字用 ChipText（13px 粗體）
 struct Chip<Content: View>: View {
     var fill: Color = Fomo.cream
     @ViewBuilder let content: () -> Content
     var body: some View {
-        HStack(spacing: 6) { content() }.css(13, 700).padding(.horizontal, 11).padding(.vertical, 4).background(fill).clipShape(Capsule())
+        FlexRow(spacing: 6) { content() }.padding(.horizontal, 11).padding(.vertical, 4).background(fill).clipShape(RoundedRectangle(cornerRadius: 20))
+    }
+}
+/// .chip 裡的字：13px、粗體（.lv 是 900 橘色、.muted 只換顏色、.tag-req 是 11px 紅色）
+func ChipText(_ text: String, _ weight: Int = 700, size: CGFloat = 13, color: Color = Fomo.ink) -> some View { Text(text).css(size, weight, color: color) }
+/// display: flex（不換行）的橫排：放不下的時候，每一項照自己原本的寬度按比例縮（flex-shrink），縮到最窄（中文是一個字的寬度）為止。
+/// 和網頁的 .chip 一樣：字會在自己那一格裡換行。項目對齊中線
+struct FlexRow: Layout {
+    var spacing: CGFloat = 6
+    private func widths(_ width: CGFloat?, _ subviews: Subviews) -> [CGFloat] {
+        let base = subviews.map { $0.sizeThatFits(.unspecified).width }
+        let gaps = spacing * CGFloat(max(0, subviews.count - 1))
+        guard let width, width.isFinite, base.reduce(0, +) + gaps > width + 0.5 else { return base }
+        let least = subviews.map { $0.sizeThatFits(ProposedViewSize(width: 0, height: nil)).width }
+        var out = base, frozen = base.map { _ in false }
+        for _ in base.indices {                             // 有人縮到底了就固定住，剩下的寬度再照比例分一次
+            var fixed: CGFloat = 0, flexible: CGFloat = 0
+            for i in base.indices { if frozen[i] { fixed += out[i] } else { flexible += base[i] } }
+            guard flexible > 0 else { break }
+            let free = max(0, width - gaps - fixed)
+            var again = false
+            for i in base.indices where !frozen[i] {
+                let w = base[i] * free / flexible
+                if w < least[i] { out[i] = min(base[i], least[i]); frozen[i] = true; again = true } else { out[i] = w }
+            }
+            if !again { break }
+        }
+        return out
+    }
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let w = widths(proposal.width, subviews)
+        var height: CGFloat = 0
+        for (i, s) in subviews.enumerated() { height = max(height, s.sizeThatFits(ProposedViewSize(width: w[i], height: nil)).height) }
+        return CGSize(width: w.reduce(0, +) + spacing * CGFloat(max(0, subviews.count - 1)), height: height)
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let w = widths(bounds.width, subviews)
+        var x = bounds.minX
+        for (i, s) in subviews.enumerated() {
+            let size = s.sizeThatFits(ProposedViewSize(width: w[i], height: nil))
+            s.place(at: CGPoint(x: x, y: bounds.minY + (bounds.height - size.height) / 2), proposal: ProposedViewSize(width: w[i], height: size.height))
+            x += w[i] + spacing
+        }
     }
 }
 

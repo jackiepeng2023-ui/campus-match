@@ -523,8 +523,8 @@ struct SkillPickerView: View {
                 FlowLayout(spacing: 10) {
                     ForEach(selection, id: \.self) { id in
                         Chip {
-                            Text(name(id))
-                            Button(action: { selection.removeAll { $0 == id } }) { Text("✕").underline() }.buttonStyle(.plain).accessibilityLabel(Text(F("拿掉 {0}", name(id))))
+                            ChipText(name(id))
+                            Button(action: { selection.removeAll { $0 == id } }) { ChipText("✕").underline() }.buttonStyle(.plain).accessibilityLabel(Text(F("拿掉 {0}", name(id))))
                         }
                     }
                 }
