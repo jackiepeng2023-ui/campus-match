@@ -63,7 +63,7 @@ struct PeopleView: View {
                 } else {
                     VStack(spacing: 0) {
                         ForEach(Array(d.items.enumerated()), id: \.element.id) { i, p in
-                            PersonListRow(p: p, hasTeam: team != nil) { startInvite(p) }.ruleBottom(Fomo.line, i == d.items.count - 1 ? 0 : 1.5)
+                            PersonListRow(p: p, hasTeam: team != nil) { startInvite(p) }.ruleBottom(Fomo.line, i == d.items.count - 1 ? 0 : Fomo.thin)
                         }
                     }
                     .listPanel()

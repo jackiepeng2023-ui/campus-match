@@ -118,7 +118,7 @@ struct TeamsView: View {
         } else {
             VStack(spacing: 0) {
                 ForEach(Array(paged.enumerated()), id: \.element.id) { i, t in
-                    TeamListRow(t: t) { open(t) }.ruleBottom(Fomo.line, i == paged.count - 1 ? 0 : 1.5)
+                    TeamListRow(t: t) { open(t) }.ruleBottom(Fomo.line, i == paged.count - 1 ? 0 : Fomo.thin)
                 }
             }
             .listPanel()

@@ -72,7 +72,7 @@ struct GrowthView: View {
                 if mine { Button(L("不想參加了")) { Task { await setWant(c, false) } }.buttonStyle(.fomo(.ghost, small: true)).disabled(busy) }
             }
         }
-        .block().padding(.top, first ? 6 : 16 + 1.5).padding(.bottom, 16).ruleTop(Fomo.line, first ? 0 : 1.5)
+        .block().padding(.top, first ? 6 : 16).padding(.bottom, 16).ruleTop(Fomo.line, first ? 0 : Fomo.thin)
     }
 
     private func load() async {
@@ -131,8 +131,8 @@ struct GrowthPromptView: View {
                 }
             }
             if !ready { Hint(L("兩格都填了才能繼續。請不要寫別人的姓名或聯絡方式。")).mt(4).mb(10) }
-            VStack(alignment: .leading, spacing: 8) { wayOne }.block().padding(.top, 16 + 1.5).ruleTop(Fomo.line, 1.5).mt(18)      // .way
-            VStack(alignment: .leading, spacing: 8) { wayTwo }.block().padding(.top, 16 + 1.5).ruleTop(Fomo.line, 1.5).mt(18)
+            VStack(alignment: .leading, spacing: 8) { wayOne }.block().padding(.top, 16).ruleTop(Fomo.line, Fomo.thin).mt(18)      // .way
+            VStack(alignment: .leading, spacing: 8) { wayTwo }.block().padding(.top, 16).ruleTop(Fomo.line, Fomo.thin).mt(18)
         }
         .card()
         .task {
@@ -193,7 +193,7 @@ struct GrowthPromptView: View {
                 if a.truncated { urgent(L("回答太長，後面被截斷了。可以把問題問得更具體再問一次。")).mt(8) }
                 SubSmall(L("這段回答沒有保存，離開這一頁就不見了；需要的話先複製起來。AI 不會更動你的任何資料。")).mt(8)
             }
-            .box(fill: Fomo.paper, border: Fomo.line, width: 1.5, radius: 15, padding: EdgeInsets(v: 14, h: 16))
+            .box(fill: Fomo.paper, border: Fomo.line, width: Fomo.thin, radius: 15, padding: EdgeInsets(v: 14, h: 16))
         }
     }
 

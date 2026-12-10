@@ -84,7 +84,11 @@ struct TopBar: View {
             Button(action: { app.go(.competitions) }) {
                 HStack(spacing: 8) {
                     Squirrel(pose: .head, size: 36)
-                    (Text("FOMO").foregroundColor(Fomo.ink) + Text("鬆").foregroundColor(Fomo.orange)).font(.px(24, 900)).tracking(-2).nowrap()      // 品牌名稱，不翻譯
+                    HStack(alignment: .firstTextBaseline, spacing: 0) {                                           // 品牌名稱，不翻譯。分成兩段排：接在一起時英數和中文之間會多出一段空白
+                        Text("FOMO").foregroundStyle(Fomo.ink)
+                        Text("鬆").foregroundStyle(Fomo.orange)
+                    }
+                    .font(.px(24, 900)).kerning(-2).nowrap()
                 }
                 .padding(.vertical, 5).contentShape(Rectangle())
             }
@@ -152,7 +156,7 @@ struct OfflineBar: View {
     var body: some View {
         T("即時連線中斷，先改成每 10 秒更新一次，正在重新連線。").css(13).multilineTextAlignment(.center)
             .block(.center).padding(.vertical, 6).padding(.horizontal, 12)
-            .background(Fomo.cream).ruleBottom(Fomo.lineStrong, 1.5)
+            .background(Fomo.cream).ruleBottom(Fomo.lineStrong, Fomo.thin)
     }
 }
 

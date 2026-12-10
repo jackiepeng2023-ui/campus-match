@@ -50,7 +50,7 @@ struct AccountView: View {
             VStack(alignment: .leading, spacing: 0) { body() }.frame(minWidth: 280, alignment: .leading)
             FlowLayout(spacing: 7) { acts() }
         }
-        .box(fill: unread ? Fomo.cream : Fomo.card, border: unread ? Fomo.lineStrong : Fomo.line, width: 1.5, radius: 16, padding: EdgeInsets(v: 15, h: 17))
+        .box(fill: unread ? Fomo.cream : Fomo.card, border: unread ? Fomo.lineStrong : Fomo.line, width: Fomo.thin, radius: 16, padding: EdgeInsets(v: 15, h: 17))
     }
     /// 標題後面接標籤
     private func titled(_ title: String, @ViewBuilder tags: () -> some View) -> some View {

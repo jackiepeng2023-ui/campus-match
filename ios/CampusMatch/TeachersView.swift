@@ -67,7 +67,7 @@ struct TeachersView: View {
                                     Text(d.sectionTitle(t.section)).css(14.5, 800).block().padding(.horizontal, 10).padding(.vertical, 8)
                                         .background(Fomo.cream).clipShape(RoundedRectangle(cornerRadius: 10)).mt(8)
                                 }
-                                TeacherListRow(t: t, showNone: !(d.needs ?? []).isEmpty).ruleBottom(Fomo.line, i == d.items.count - 1 ? 0 : 1.5)
+                                TeacherListRow(t: t, showNone: !(d.needs ?? []).isEmpty).ruleBottom(Fomo.line, i == d.items.count - 1 ? 0 : Fomo.thin)
                             }
                         }
                         .listPanel()

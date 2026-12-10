@@ -69,9 +69,9 @@ struct MessagesView: View {
                         Text(F("已結束的對話（{0}）", ended.count)).css(13, 800).block()
                         Ico(name: "down", size: 18).foregroundStyle(Fomo.ink).rotationEffect(.degrees(showEnded ? 180 : 0))
                     }
-                    .padding(.horizontal, 10).padding(.vertical, 11).padding(.top, 1.5).contentShape(Rectangle())
+                    .padding(.horizontal, 10).padding(.vertical, 11).contentShape(Rectangle())
                 }
-                .buttonStyle(.plain).ruleTop(Fomo.line, 1.5).mt(10)
+                .buttonStyle(.plain).ruleTop(Fomo.line, Fomo.thin).mt(10)
                 .accessibilityAddTraits(showEnded ? .isSelected : [])
                 if showEnded { ForEach(ended) { c in row(c) } }
             }
@@ -196,8 +196,8 @@ struct ChatView: View {
                 }
             }
         }
-        .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 10 + 1.5)
-        .block().ruleBottom(Fomo.line, 1.5)
+        .padding(.horizontal, 12).padding(.vertical, 10)
+        .block().ruleBottom(Fomo.line, Fomo.thin)
     }
 
     /// .im-strip：洽談對象的系級與幾項技能，右邊可以看履歷
@@ -207,8 +207,8 @@ struct ChatView: View {
             ForEach((peer?.skills ?? []).prefix(4)) { s in Tag(text: S(s.name) + " " + S(s.tier), tone: .line) }
             Button(action: { app.push(.resume(p.id)) }) { Text(L("看履歷")).css(13, 800).underline() }.buttonStyle(.plain)
         }
-        .padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 8 + 1.5)
-        .block().background(Fomo.cream).ruleBottom(Fomo.line, 1.5)
+        .padding(.horizontal, 12).padding(.vertical, 8)
+        .block().background(Fomo.cream).ruleBottom(Fomo.line, Fomo.thin)
     }
 
     // MARK: 訊息
@@ -245,14 +245,14 @@ struct ChatView: View {
         HStack(alignment: .bottom, spacing: 10) {
             TextField("", text: $draft, prompt: Placeholder(L("輸入訊息…"), search: true), axis: .vertical).lineLimit(1...5).focused($typing)
                 .font(.px(13, 800)).foregroundStyle(Fomo.ink).tint(Fomo.orange)
-                .padding(.horizontal, 13 + 1.5).padding(.vertical, 10 + 1.5).frame(minHeight: 44)
+                .padding(.horizontal, 13 + Fomo.thin).padding(.vertical, 10 + Fomo.thin).frame(minHeight: 44)
                 .background(Fomo.card).clipShape(RoundedRectangle(cornerRadius: 12))
-                .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(typing ? Fomo.ink : Fomo.lineStrong, lineWidth: 1.5) }
+                .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(typing ? Fomo.ink : Fomo.lineStrong, lineWidth: Fomo.thin) }
                 .background { if typing { RoundedRectangle(cornerRadius: 15).fill(Fomo.yellow).padding(-3) } }
                 .accessibilityLabel(Text(L("輸入訊息")))
             Button(L("傳送")) { send() }.buttonStyle(.fomo).disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
-        .padding(10).padding(.top, 1.5).ruleTop(Fomo.line, 1.5)
+        .padding(10).ruleTop(Fomo.line, Fomo.thin)
         .onChange(of: draft) { _, new in if new.count > 2000 { draft = String(new.prefix(2000)) } }
     }
 

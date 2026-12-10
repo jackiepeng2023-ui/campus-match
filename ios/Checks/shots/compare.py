@@ -35,7 +35,7 @@ def stitch(dirpath, shots, trim=8):
     """shots：[{file, x, y, w, h, offset, content}]，同一步由上到下。回傳接好的整頁（上下固定的部分各留一份）"""
     first = load(os.path.join(dirpath, shots[0]["file"]))
     g = shots[0]
-    if len(shots) == 1 and g["content"] <= g["h"] + 1: return first
+    if len(shots) == 1: return first                 # 只拍一張的（訊息頁、對話）就是那一張
     top, h, bottom = round(g["y"]), round(g["h"]), first.height - round(g["y"] + g["h"])
     content = round(max(max(s["offset"] for s in shots) + g["h"], g["h"]))
     out = Image.new("RGB", (W, top + content + bottom), (255, 0, 255))
@@ -58,7 +58,7 @@ def lines(im):
     edge = (np.abs(a[1:] - a[:-1]) > 14).mean(axis=1)
     ys, out = np.where(edge > 0.6)[0] + 1, []
     for y in ys:
-        if not out or y - out[-1] > 2: out.append(int(y))
+        if not out or y - out[-1] > 5: out.append(int(y))          # 一條 2px 的線上下各有一個邊，算同一條
     return out
 
 

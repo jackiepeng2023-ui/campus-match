@@ -56,7 +56,7 @@ struct ReviewView: View {
                     Button(action: { d.wrappedValue.matchScore = n }) {
                         Text(String(n)).font(.px(15, 800)).foregroundStyle(it.matchScore == n ? Fomo.ink : Fomo.muted).frame(width: 44, height: 44)
                             .background(it.matchScore == n ? Fomo.yellow : Fomo.card).clipShape(RoundedRectangle(cornerRadius: 10))
-                            .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(it.matchScore == n ? Fomo.ink : Fomo.lineStrong, lineWidth: 1.5) }
+                            .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(it.matchScore == n ? Fomo.ink : Fomo.lineStrong, lineWidth: Fomo.thin) }
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(Text("\(n)" + P("，") + L(ReviewLabels.accuracy[n] ?? ""))).accessibilityAddTraits(it.matchScore == n ? .isSelected : [])

@@ -1,12 +1,14 @@
 """把網頁版在手機寬度拍下來，和 App 的畫面快照逐頁對照（App 要和網頁長得一樣）。
 
 capture.py 加上 --web <資料夾> 時，在每位示範同學的時間點呼叫這裡：同一份資料、同一步，網頁也拍一張。
-畫面大小用 iPhone 16 Pro 扣掉上下安全區之後的範圍（402 × 778）；一般頁面拍整頁，開著彈窗的和訊息頁拍看得到的範圍（彈窗裡面往下捲著拍）。
+畫面大小用 iPhone 16 Pro 扣掉上下安全區之後的範圍（402 × 778），螢幕密度和 iPhone 一樣是三倍；一般頁面拍整頁，開著彈窗的和訊息頁拍看得到的範圍（彈窗裡面往下捲著拍）。
+密度要用瀏覽器的啟動參數給（--force-device-scale-factor）：只在分頁上模擬的話，瀏覽器排版時還是當成一倍，1.5px 的框線會被捨去成 1px，
+每個有框的元件都比 iPhone 上小 0.67px，並排的東西會在不同的地方換行。
 只有 App 才有的畫面（API 伺服器設定）不拍。需要 Python 的 playwright 與 Chromium。
 """
 import json, os, re
 
-WIDTH, HEIGHT, SCALE = 402, 778, 2
+WIDTH, HEIGHT, SCALE = 402, 778, 3
 
 
 class Web:
@@ -17,7 +19,7 @@ class Web:
         for f in os.listdir(out):
             if f.endswith(".png"): os.remove(os.path.join(out, f))
         self.pw = sync_playwright().start()
-        self.browser = self.pw.chromium.launch()
+        self.browser = self.pw.chromium.launch(args=["--force-device-scale-factor=%d" % SCALE])
         self.done, self.problems, self.geometry = [], [], {}
 
     def close(self):

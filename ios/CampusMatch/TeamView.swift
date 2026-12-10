@@ -404,13 +404,13 @@ struct RegistrationTrackView: View {
 
     var body: some View {
         Group {
-            if plain || open { full.padding(12 + (plain ? 1.5 : 0)) } else { folded.padding(.vertical, 8).padding(.horizontal, 18) }
+            if plain || open { full.padding(12 + (plain ? Fomo.thin : 0)) } else { folded.padding(.vertical, 8).padding(.horizontal, 18) }
         }
         .block()
         .background(Fomo.cream)
         .clipShape(RoundedRectangle(cornerRadius: plain ? 16 : 0))
-        .overlay { if plain { RoundedRectangle(cornerRadius: 16).strokeBorder(Fomo.line, lineWidth: 1.5) } }
-        .padding(.bottom, plain ? 0 : 1.5).ruleBottom(Fomo.line, plain ? 0 : 1.5)
+        .overlay { if plain { RoundedRectangle(cornerRadius: 16).strokeBorder(Fomo.line, lineWidth: Fomo.thin) } }
+        .ruleBottom(Fomo.line, plain ? 0 : Fomo.thin)
         .devOpen("track", $open)
     }
 
@@ -439,8 +439,8 @@ struct RegistrationTrackView: View {
                     if team.canTickAdvisor {
                         Button(action: { Task { await setAdvisor(team.advisorFoundAt == nil) } }) {
                             HStack(spacing: 8) { CheckMark(on: team.advisorFoundAt != nil, accent: Fomo.green); Text(L("已找到指導老師")).css(14, 700) }
-                                .padding(.horizontal, 12 + 1.5).frame(minHeight: 44)
-                                .background(Fomo.card).clipShape(Capsule()).overlay { Capsule().strokeBorder(Fomo.ink, lineWidth: 1.5) }
+                                .padding(.horizontal, 12 + Fomo.thin).frame(minHeight: 44)
+                                .background(Fomo.card).clipShape(Capsule()).overlay { Capsule().strokeBorder(Fomo.ink, lineWidth: Fomo.thin) }
                         }
                         .buttonStyle(.plain).disabled(busy).padding(.leading, 8)
                         .accessibilityAddTraits(team.advisorFoundAt != nil ? .isSelected : [])
@@ -480,14 +480,13 @@ struct RegistrationTrackView: View {
                 .background(r.state == .done ? Fomo.green : Color.clear).clipShape(Circle())
                 .overlay { Circle().strokeBorder(r.state == .done ? Fomo.green : r.state == .todo ? Fomo.ink : Fomo.lineStrong, lineWidth: 2) }
                 .padding(.top, 2)
-            FlowLayout(spacing: 0) {
+            FlowLayout(spacing: 0, hug: true) {                                                           // 文字那一格只到內容那麼寬，狀態標籤緊接在後面（字多到換行時才會被推到右邊）
                 (Text(r.text).font(.px(14, weight)).foregroundColor(Fomo.ink)
                  + (r.note.isEmpty ? Text("") : Text(" " + r.note).font(.px(13, weight)).foregroundColor(Fomo.muted))
                  + (link.map { Text(" ") + $0 } ?? Text("")))
                     .css(14)
                 extra()
             }
-            .layoutPriority(1)
             Tag(text: r.label, tone: r.state == .done ? .green : r.state == .todo ? .yellow : .grey).padding(.leading, 4)
         }
         .block()

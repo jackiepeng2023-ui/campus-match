@@ -585,6 +585,7 @@ public struct _SwiftUIAttributes { public var font: Font?; public var foreground
 public extension AttributedString { var swiftUI: _SwiftUIAttributes { get { _SwiftUIAttributes() } set {} } }
 public extension View {
     func tracking(_ tracking: CGFloat) -> some View { _Modified() }
+    func kerning(_ kerning: CGFloat) -> some View { _Modified() }
     func underline(_ isActive: Bool = true, color: Color? = nil) -> some View { _Modified() }
     func padding(_ insets: EdgeInsets) -> some View { _Modified() }
     func zIndex(_ value: Double) -> some View { _Modified() }

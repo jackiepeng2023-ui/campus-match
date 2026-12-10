@@ -84,7 +84,7 @@ struct CompetitionsView: View {
                     VStack(spacing: 0) {                                                               // .listpanel > .ltable（手機：一筆一塊）
                         ForEach(Array(paged.enumerated()), id: \.element.id) { i, c in
                             CompetitionListRow(c: c, myTeam: mine[c.id], teams: counts[c.id] ?? 0, busy: wanting == c.id, want: { Task { await toggleWant(c) } }, open: { opening = OpenTarget(id: c.id) })
-                                .ruleBottom(Fomo.line, i == paged.count - 1 ? 0 : 1.5)
+                                .ruleBottom(Fomo.line, i == paged.count - 1 ? 0 : Fomo.thin)
                         }
                     }
                     .listPanel()
@@ -248,9 +248,9 @@ struct WantButton: View {
     var body: some View {
         Button(action: action) {
             Text(on ? L("★ 想參加") : L("☆ 想參加")).font(.px(12.5, 800)).foregroundStyle(Fomo.ink).nowrap()
-                .padding(.horizontal, 12 + 1.5).padding(.vertical, 4 + 1.5).frame(minHeight: 32)
+                .padding(.horizontal, 12 + Fomo.thin).padding(.vertical, 4 + Fomo.thin).frame(minHeight: 32)
                 .background(on ? Fomo.yellow : Fomo.card).clipShape(Capsule())
-                .overlay { Capsule().strokeBorder(on ? Fomo.ink : Fomo.line, lineWidth: 1.5) }
+                .overlay { Capsule().strokeBorder(on ? Fomo.ink : Fomo.line, lineWidth: Fomo.thin) }
                 .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
         }
         .buttonStyle(.plain).disabled(busy).opacity(busy ? 0.6 : 1)

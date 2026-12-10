@@ -82,7 +82,7 @@ struct NotificationsView: View {
                 Button(t.go) { Task { await app.open(link: t.link) } }.buttonStyle(.fomo(.white, small: true))
             }
         }
-        .box(fill: Fomo.cream, border: Fomo.lineStrong, width: 1.5, radius: 16, padding: EdgeInsets(v: 15, h: 17))
+        .box(fill: Fomo.cream, border: Fomo.lineStrong, width: Fomo.thin, radius: 16, padding: EdgeInsets(v: 15, h: 17))
     }
 
     /// .nitem：一則通知。沒看過的是淺橘底，標題後面有「未讀」
@@ -103,7 +103,7 @@ struct NotificationsView: View {
                 if n.isUnread { Button(L("標為已讀")) { Task { await read(n) } }.buttonStyle(.fomo(.white, small: true)).disabled(busy) }
             }
         }
-        .box(fill: n.isUnread ? Fomo.cream : Fomo.card, border: n.isUnread ? Fomo.lineStrong : Fomo.line, width: 1.5, radius: 16, padding: EdgeInsets(v: 15, h: 17))
+        .box(fill: n.isUnread ? Fomo.cream : Fomo.card, border: n.isUnread ? Fomo.lineStrong : Fomo.line, width: Fomo.thin, radius: 16, padding: EdgeInsets(v: 15, h: 17))
     }
 
     private func load() async {

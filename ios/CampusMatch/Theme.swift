@@ -19,6 +19,11 @@ enum Fomo {
     static let greyBg = Color(hex: 0xF3EEE8), greyText = Color(hex: 0x6B5A4E)
     /// 頁面左右的留白（.page 的 padding）
     static let gutter: CGFloat = 14
+    /// 網頁的 1.5px 框線。瀏覽器會把框線的寬度捨去到整數個實體像素（iPhone 的三倍螢幕是 4 個像素，1.33 點；兩倍螢幕是 1.5 點），這裡照同樣的算法，排出來的位置才會一樣
+    static let thin: CGFloat = {
+        let s = UITraitCollection.current.displayScale, scale = s >= 1 ? s : 3
+        return max(1, (1.5 * scale).rounded(.down)) / scale
+    }()
 }
 extension Color {
     init(hex: UInt32, alpha: Double = 1) { self.init(red: Double((hex >> 16) & 0xFF) / 255, green: Double((hex >> 8) & 0xFF) / 255, blue: Double(hex & 0xFF) / 255, opacity: alpha) }
@@ -64,7 +69,7 @@ struct CSSText: ViewModifier {
         let line = lh * font.pointSize                                    // 網頁的一行多高
         let natural = font.ascender - font.descender                      // 這個字體原本一行多高
         let shown = (natural * scale).rounded(.up) / scale                // 畫出來會進位到整數像素
-        content.font(Font(font as CTFont)).tracking(tracking).foregroundStyle(color)
+        content.font(Font(font as CTFont)).kerning(tracking).foregroundStyle(color)                  // letter-spacing：每個字後面固定加減
             .lineSpacing(max(0, line - natural))
             .padding(.vertical, (line - shown) / 2)
             .frame(minHeight: line)
@@ -136,7 +141,7 @@ extension View {
     /// .card：白底、深色 2px 框、圓角 20、黃色位移陰影（5, 6），padding 18
     func card(padding: CGFloat = 18) -> some View { box(padding: EdgeInsets(padding), shadow: CGSize(width: 5, height: 6)) }
     /// .card.soft：淡框 1.5px、圓角 16、沒有陰影
-    func softCard(padding: CGFloat = 18) -> some View { box(border: Fomo.line, width: 1.5, radius: 16, padding: EdgeInsets(padding)) }
+    func softCard(padding: CGFloat = 18) -> some View { box(border: Fomo.line, width: Fomo.thin, radius: 16, padding: EdgeInsets(padding)) }
     /// .panel（編輯履歷、互評的區塊）：和 .card 相同
     func panel() -> some View { card(padding: 18) }
     /// .hub-main（通知中心、個人管理中心的內容）：深色框、圓角 18、沒有陰影
@@ -144,12 +149,12 @@ extension View {
     /// .listpanel（表列式的外框）
     func listPanel() -> some View { box(radius: 16, padding: EdgeInsets(v: 2, h: 14), shadow: CGSize(width: 3, height: 4)) }
     /// .acard（AI 助理的卡片）
-    func acard() -> some View { box(border: Fomo.line, width: 1.5, radius: 14, padding: EdgeInsets(14)) }
+    func acard() -> some View { box(border: Fomo.line, width: Fomo.thin, radius: 14, padding: EdgeInsets(14)) }
     /// .listrow
-    func listRow() -> some View { box(border: Fomo.line, width: 1.5, radius: 16, padding: EdgeInsets(v: 16, h: 18)) }
-    /// 一條分隔線（border-top／border-bottom）
-    func ruleTop(_ color: Color = Fomo.line, _ width: CGFloat = 1) -> some View { overlay(alignment: .top) { Rectangle().fill(color).frame(height: width) } }
-    func ruleBottom(_ color: Color = Fomo.line, _ width: CGFloat = 1) -> some View { overlay(alignment: .bottom) { Rectangle().fill(color).frame(height: width) } }
+    func listRow() -> some View { box(border: Fomo.line, width: Fomo.thin, radius: 16, padding: EdgeInsets(v: 16, h: 18)) }
+    /// border-top／border-bottom：一條線。和 CSS 的框線一樣佔自己的厚度（算在高度裡），所以外面的留白不用再加
+    func ruleTop(_ color: Color = Fomo.line, _ width: CGFloat = 1) -> some View { padding(.top, width).overlay(alignment: .top) { Rectangle().fill(color).frame(height: width) } }
+    func ruleBottom(_ color: Color = Fomo.line, _ width: CGFloat = 1) -> some View { padding(.bottom, width).overlay(alignment: .bottom) { Rectangle().fill(color).frame(height: width) } }
 }
 
 // MARK: - 按鈕（.btn）
@@ -167,7 +172,7 @@ struct FomoButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         let pressed = configuration.isPressed && enabled
         let ghost = kind == .ghost, tiny = size == .tiny
-        let border: CGFloat = tiny ? 1.5 : 2
+        let border: CGFloat = tiny ? Fomo.thin : 2
         let shadow: CGSize = ghost || tiny ? .zero : size == .sm ? CGSize(width: 2, height: 2) : CGSize(width: 3, height: 4)
         let radius: CGFloat = tiny ? 10 : 13
         let h: CGFloat = tiny ? 10 : size == .sm ? 13 : ghost ? 8 : 17, v: CGFloat = tiny ? 3 : size == .sm ? 6 : 9      // .btn.sm、.btn.tiny 寫在 .btn.ghost 後面，小的 ghost 也是 13、10
@@ -256,7 +261,7 @@ struct Tag: View {
         .lineLimit(wraps ? nil : 1).fixedSize(horizontal: !wraps, vertical: true)
         .padding(.horizontal, 11).padding(.vertical, 4)
         .background(fill).clipShape(RoundedRectangle(cornerRadius: 20))
-        .overlay { if tone == .line { RoundedRectangle(cornerRadius: 20).strokeBorder(Fomo.line, lineWidth: 1.5) } }
+        .overlay { if tone == .line { RoundedRectangle(cornerRadius: 20).strokeBorder(Fomo.line, lineWidth: Fomo.thin) } }
     }
     private var fill: Color {
         switch tone {
@@ -354,10 +359,10 @@ struct FilterPill: View {
                 Text(text).css(fontSize, 800)
                 if badge > 0 { CountBadge(count: badge, ring: .white) }
             }
-            .padding(EdgeInsets(top: padding.top + 1.5, leading: padding.leading + 1.5, bottom: padding.bottom + 1.5, trailing: padding.trailing + 1.5))
+            .padding(EdgeInsets(top: padding.top + Fomo.thin, leading: padding.leading + Fomo.thin, bottom: padding.bottom + Fomo.thin, trailing: padding.trailing + Fomo.thin))
             .frame(minHeight: 44)
             .background(on ? Fomo.yellow : Fomo.card).clipShape(Capsule())
-            .overlay { Capsule().strokeBorder(on ? Fomo.ink : Fomo.line, lineWidth: 1.5) }
+            .overlay { Capsule().strokeBorder(on ? Fomo.ink : Fomo.line, lineWidth: Fomo.thin) }
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(on ? .isSelected : [])
@@ -406,16 +411,16 @@ struct Segment<Value: Hashable>: View {
                     Text(o.label).css(13, 800, color: selection == o.value ? Fomo.ink : Fomo.muted)
                         .padding(.horizontal, 15).padding(.vertical, 7).frame(minWidth: minWidth, minHeight: 44)
                         .background { if selection == o.value { Capsule().fill(Fomo.yellow) } }
-                        .overlay { if selection == o.value { Capsule().strokeBorder(Fomo.ink, lineWidth: 1.5) } }
+                        .overlay { if selection == o.value { Capsule().strokeBorder(Fomo.ink, lineWidth: Fomo.thin) } }
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(selection == o.value ? .isSelected : [])
             }
         }
-        .padding(3 + 1.5)
+        .padding(3 + Fomo.thin)
         .background(Fomo.cream).clipShape(RoundedRectangle(cornerRadius: 40))
-        .overlay { RoundedRectangle(cornerRadius: 40).strokeBorder(Fomo.line, lineWidth: 1.5) }
+        .overlay { RoundedRectangle(cornerRadius: 40).strokeBorder(Fomo.line, lineWidth: Fomo.thin) }
     }
 }
 /// 舊名稱：頁面裡的子分頁
@@ -438,9 +443,9 @@ struct ViewToggle: View {
         Button(action: { if mode != value { mode = value; UserDefaults.standard.set(value, forKey: "fomo.view." + page) } }) {
             HStack(spacing: 6) { Ico(name: icon, size: 16); Text(label) }
                 .css(13, 800).nowrap()
-                .padding(.horizontal, 13 + 1.5).padding(.vertical, 6 + 1.5).frame(minHeight: 44)
+                .padding(.horizontal, 13 + Fomo.thin).padding(.vertical, 6 + Fomo.thin).frame(minHeight: 44)
                 .background(mode == value ? Fomo.yellow : Fomo.card).clipShape(Capsule())
-                .overlay { Capsule().strokeBorder(mode == value ? Fomo.ink : Fomo.line, lineWidth: 1.5) }
+                .overlay { Capsule().strokeBorder(mode == value ? Fomo.ink : Fomo.line, lineWidth: Fomo.thin) }
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(mode == value ? .isSelected : [])
@@ -494,9 +499,9 @@ struct Pager: View {
     }
     private func pg(_ label: String, on: Bool, disabled: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(label).css(15, 800).nowrap().padding(.horizontal, 14 + 1.5).padding(.vertical, 6 + 1.5).frame(minWidth: 44, minHeight: 44)
+            Text(label).css(15, 800).nowrap().padding(.horizontal, 14 + Fomo.thin).padding(.vertical, 6 + Fomo.thin).frame(minWidth: 44, minHeight: 44)
                 .background(on ? Fomo.yellow : Fomo.card).clipShape(Capsule())
-                .overlay { Capsule().strokeBorder(on ? Fomo.ink : Fomo.line, lineWidth: 1.5) }
+                .overlay { Capsule().strokeBorder(on ? Fomo.ink : Fomo.line, lineWidth: Fomo.thin) }
         }
         .buttonStyle(.plain).disabled(disabled).opacity(disabled ? 0.45 : 1)
     }
@@ -559,7 +564,7 @@ private struct TableWidthKey: PreferenceKey {
 /// 表格列和列之間的線（td 的 border-bottom）；表頭下面那一條粗一點
 struct TableRule: View {
     var strong = false
-    var body: some View { Rectangle().fill(Fomo.line).frame(height: strong ? 1.5 : 1) }
+    var body: some View { Rectangle().fill(Fomo.line).frame(height: strong ? Fomo.thin : 1) }
 }
 /// th：表頭的一格（12px 粗體、次要色）。width 是固定寬度；沒給而且 flex 是 true 就佔掉剩下的寬度
 func Th(_ text: String, width: CGFloat? = nil, flex: Bool = false) -> some View {
@@ -667,7 +672,7 @@ struct SectionTitle: View {
 
 // MARK: - 表單
 
-/// input、textarea：白底、淡框 1.5px、圓角 12、padding 10 13。一般的欄位 15px、高 47；
+/// input、textarea：白底、淡框 1.5px、圓角 12、padding 10 13。一般的欄位 15px，高是一行 24 加上下留白與框線（大約 47）；
 /// search 是篩選列裡的搜尋框——網頁把它包在 label 裡，字跟著 label 變成 13px 粗體，高 44
 struct FieldBox: ViewModifier {
     var search = false
@@ -675,9 +680,9 @@ struct FieldBox: ViewModifier {
     func body(content: Content) -> some View {
         content.font(.px(search ? 13 : 15, search ? 800 : 400)).foregroundStyle(Fomo.ink).tint(Fomo.orange)
             .focused($focused)
-            .padding(.horizontal, 13 + 1.5).padding(.vertical, search ? 0 : 10 + 1.5).frame(minHeight: search ? 44 : 47)
+            .padding(.horizontal, 13 + Fomo.thin).padding(.vertical, search ? 0 : 10 + Fomo.thin).frame(minHeight: search ? 44 : 44 + 2 * Fomo.thin)
             .background(Fomo.card).clipShape(RoundedRectangle(cornerRadius: 12))
-            .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(focused ? Fomo.ink : Fomo.lineStrong, lineWidth: 1.5) }
+            .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(focused ? Fomo.ink : Fomo.lineStrong, lineWidth: Fomo.thin) }
             .background { if focused { RoundedRectangle(cornerRadius: 15).fill(Fomo.yellow).padding(-3) } }          // 聚焦時外面一圈 3px 的黃色
     }
 }
@@ -748,9 +753,9 @@ struct SelectBox<Value: Hashable>: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Ico(name: "down", size: 14).foregroundStyle(Fomo.ink)
             }
-            .padding(.horizontal, 13 + 1.5).frame(height: 44)
+            .padding(.horizontal, 13 + Fomo.thin).frame(height: 44)
             .background(Fomo.card).clipShape(RoundedRectangle(cornerRadius: 12))
-            .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Fomo.lineStrong, lineWidth: 1.5) }
+            .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Fomo.lineStrong, lineWidth: Fomo.thin) }
             .contentShape(Rectangle())
         }
         .disabled(disabled).opacity(disabled ? 0.55 : 1)
@@ -771,8 +776,8 @@ struct TextArea: View {
     var body: some View {
         let font = WebFont.scaled(size, bold: false)
         let extra = 1.6 * font.pointSize - (font.ascender - font.descender)      // 行高 1.6：行和行之間補上差額，上下各補一半（和 css() 相同）
-        let side: CGFloat = 13 + 1.5, top: CGFloat = 10 + 1.5 + extra / 2
-        let least: CGFloat = max(84, CGFloat(rows) * size * 1.6 + 23)
+        let side: CGFloat = 13 + Fomo.thin, top: CGFloat = 10 + Fomo.thin + extra / 2
+        let least: CGFloat = max(84, CGFloat(rows) * size * 1.6 + 20 + 2 * Fomo.thin)
         TextField("", text: $text, prompt: Placeholder(placeholder), axis: .vertical)
             .lineLimit(rows...14)
             .font(mono ? .system(size: size, design: .monospaced) : .px(size)).foregroundStyle(Fomo.ink).tint(Fomo.orange)
@@ -781,7 +786,7 @@ struct TextArea: View {
             .padding(.horizontal, side).padding(.vertical, top)
             .frame(minHeight: least, alignment: .topLeading)
             .background(Fomo.card).clipShape(RoundedRectangle(cornerRadius: 12))
-            .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(focused ? Fomo.ink : Fomo.lineStrong, lineWidth: 1.5) }
+            .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(focused ? Fomo.ink : Fomo.lineStrong, lineWidth: Fomo.thin) }
             .background { if focused { RoundedRectangle(cornerRadius: 15).fill(Fomo.yellow).padding(-3) } }
             .contentShape(Rectangle()).onTapGesture { focused = true }
             .onChange(of: text) { _, new in if let n = limit, new.count > n { text = String(new.prefix(n)) } }
@@ -802,9 +807,9 @@ struct DateField: View {
             .font(.px(15)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
             Image(systemName: "calendar").font(.system(size: 15)).foregroundStyle(Fomo.ink)
         }
-        .padding(.horizontal, 13 + 1.5).frame(height: 47)
+        .padding(.horizontal, 13 + Fomo.thin).frame(height: 44 + 2 * Fomo.thin)
         .background(Fomo.card).clipShape(RoundedRectangle(cornerRadius: 12))
-        .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Fomo.lineStrong, lineWidth: 1.5) }
+        .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Fomo.lineStrong, lineWidth: Fomo.thin) }
         .overlay {
             DatePicker(label, selection: Binding(get: { date ?? Date() }, set: { date = $0 }), displayedComponents: .date).labelsHidden().datePickerStyle(.compact)
                 .scaleEffect(x: 4, y: 1.6).opacity(0.02)          // 整個框都點得到；看得到的是下面那行字
@@ -869,11 +874,11 @@ struct CheckMark: View {
         ZStack {
             if radio {
                 Circle().fill(Fomo.card)
-                Circle().strokeBorder(on ? accent : Color(hex: 0x767676), lineWidth: on ? 2 : 1.5)
+                Circle().strokeBorder(on ? accent : Color(hex: 0x767676), lineWidth: on ? 2 : Fomo.thin)
                 if on { Circle().fill(accent).frame(width: 9, height: 9) }
             } else {
                 RoundedRectangle(cornerRadius: 3).fill(on ? accent : Fomo.card)
-                if !on { RoundedRectangle(cornerRadius: 3).strokeBorder(Color(hex: 0x767676), lineWidth: 1.5) }
+                if !on { RoundedRectangle(cornerRadius: 3).strokeBorder(Color(hex: 0x767676), lineWidth: Fomo.thin) }
                 if on { Image(systemName: "checkmark").font(.system(size: 11, weight: .black)).foregroundStyle(.white) }
             }
         }
@@ -894,9 +899,9 @@ struct PickChip: View {
                 if check { CheckMark(on: on) }
                 Text(text).css(13, plain ? 600 : 800)
             }
-            .padding(.horizontal, 14 + 1.5).padding(.vertical, 8 + 1.5).frame(minHeight: plain ? 32 : 44)
+            .padding(.horizontal, 14 + Fomo.thin).padding(.vertical, 8 + Fomo.thin).frame(minHeight: plain ? 32 : 44)
             .background(on && !plain ? Fomo.yellow : Fomo.card).clipShape(Capsule())
-            .overlay { Capsule().strokeBorder(on && !plain ? Fomo.ink : Fomo.line, lineWidth: 1.5) }
+            .overlay { Capsule().strokeBorder(on && !plain ? Fomo.ink : Fomo.line, lineWidth: Fomo.thin) }
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(on ? .isSelected : [])
@@ -915,9 +920,9 @@ struct ChoiceBox: View {
                 CheckMark(on: on, radio: radio)
                 Text(text).css(14, 800).multilineTextAlignment(.leading)
             }
-            .padding(.horizontal, 12 + 1.5).padding(.vertical, 10 + 1.5).frame(maxWidth: .infinity, minHeight: 44, maxHeight: .infinity, alignment: .leading)      // 同一列的格子一樣高
+            .padding(.horizontal, 12 + Fomo.thin).padding(.vertical, 10 + Fomo.thin).frame(maxWidth: .infinity, minHeight: 44, maxHeight: .infinity, alignment: .leading)      // 同一列的格子一樣高
             .background(on ? Fomo.yellow : Fomo.paper).clipShape(RoundedRectangle(cornerRadius: 12))
-            .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(on ? Fomo.ink : Fomo.line, lineWidth: 1.5) }
+            .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(on ? Fomo.ink : Fomo.line, lineWidth: Fomo.thin) }
         }
         .buttonStyle(.plain).disabled(disabled).opacity(disabled ? 0.45 : 1)
         .accessibilityAddTraits(on ? .isSelected : [])
@@ -962,7 +967,7 @@ struct SwitchRow: View {
             .block()
             FomoSwitch(on: on, disabled: disabled, label: title, change: change)
         }
-        .box(fill: Fomo.paper, border: Fomo.line, width: 1.5, radius: 15, padding: EdgeInsets(15))
+        .box(fill: Fomo.paper, border: Fomo.line, width: Fomo.thin, radius: 15, padding: EdgeInsets(15))
     }
 }
 
@@ -1030,7 +1035,7 @@ struct AvatarDot: View {
         }
         .frame(width: d, height: d)
         .background(team ? Fomo.yellow : Fomo.peach).clipShape(Circle())
-        .overlay { if team || ring { Circle().strokeBorder(Fomo.ink, lineWidth: 1.5) } }
+        .overlay { if team || ring { Circle().strokeBorder(Fomo.ink, lineWidth: Fomo.thin) } }
         .accessibilityHidden(true)
     }
 }
@@ -1056,6 +1061,8 @@ struct FlowLayout: Layout {
     var fill = false
     /// 最後一個項目靠右（margin-left: auto）
     var pushLast = false
+    /// 寬度只到內容那麼寬（行內的 span），不佔滿整列
+    var hug = false
 
     private func rows(_ width: CGFloat, _ subviews: Subviews) -> [(items: [(index: Int, size: CGSize)], width: CGFloat, height: CGFloat)] {
         var out: [(items: [(index: Int, size: CGSize)], width: CGFloat, height: CGFloat)] = []
@@ -1074,7 +1081,8 @@ struct FlowLayout: Layout {
         let width = proposal.width ?? 10_000
         let r = rows(width, subviews)
         let height = r.reduce(0) { $0 + $1.height } + (lineSpacing ?? spacing) * CGFloat(max(0, r.count - 1))
-        return CGSize(width: proposal.width ?? (r.map { $0.width }.max() ?? 0), height: height)
+        let widest = r.map { $0.width }.max() ?? 0
+        return CGSize(width: hug ? min(width, widest) : (proposal.width ?? widest), height: height)
     }
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         var y = bounds.minY
@@ -1163,7 +1171,7 @@ struct ModalFrame<Head: View, Content: View, Footer: View>: View {
                     .scrollBounceBehavior(.basedOnSize)
                     .scrollDismissesKeyboard(.interactively)
                     if Footer.self != EmptyView.self {
-                        footer().block().padding(.horizontal, 18 + 3).padding(.top, 12 + 1.5).padding(.bottom, 18 + 3).background(Fomo.card).ruleTop(Fomo.line, 1.5)
+                        footer().block().padding(.horizontal, 18 + 3).padding(.top, 12).padding(.bottom, 18 + 3).background(Fomo.card).ruleTop(Fomo.line, Fomo.thin)
                     }
                 }
                 .frame(maxHeight: geo.size.height * 0.88)

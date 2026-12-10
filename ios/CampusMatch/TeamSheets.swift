@@ -49,7 +49,7 @@ struct TeamPeekForm: View {
                 }
             } else { SubSmall(t.ownerLine).mb(10) }
             VStack(alignment: .leading, spacing: 0) { actions }
-                .block().padding(.top, 16).ruleTop(Fomo.line, 1.5).mt(18)
+                .block().padding(.top, 16).ruleTop(Fomo.line, Fomo.thin).mt(18)
         }
         .task { members = (try? await app.api.get("/cases/\(t.id)", as: TeamDetail.self))?.members }     // 成員名單載不到時，仍顯示隊長
     }

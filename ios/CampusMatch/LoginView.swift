@@ -58,7 +58,11 @@ struct LoginView: View {
                 HStack(alignment: .bottom, spacing: 12) {                                               // .login-brand
                     Squirrel(pose: .stand, size: 140)
                     VStack(alignment: .leading, spacing: 0) {
-                        (Text("FOMO").foregroundColor(Fomo.ink) + Text("鬆").foregroundColor(Fomo.orange)).css(38, 900, lh: 1.15, tracking: -2)      // 品牌名稱，不翻譯
+                        HStack(alignment: .firstTextBaseline, spacing: 0) {                                       // 品牌名稱，不翻譯。分成兩段排：接在一起時英數和中文之間會多出一段空白
+                            Text("FOMO").css(38, 900, lh: 1.15, tracking: -2)
+                            Text("鬆").css(38, 900, lh: 1.15, color: Fomo.orange, tracking: -2)
+                        }
+                        .accessibilityElement(children: .ignore).accessibilityLabel(Text("FOMO鬆"))
                             .accessibilityLabel(Text("Fomo鬆"))
                         T("找隊友打比賽").css(15, 800).mt(4)
                         T("選比賽、開隊或找隊、聊一聊、成隊、報名。").css(13, color: Fomo.muted).mt(4)

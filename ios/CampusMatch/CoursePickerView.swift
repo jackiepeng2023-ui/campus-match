@@ -118,9 +118,9 @@ struct CoursePickerView: View {
                             Text(pickedName(c) ?? L("尚無對照，自填技能…")).font(.px(12)).foregroundStyle(Fomo.ink).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
                             Ico(name: "down", size: 12).foregroundStyle(Fomo.ink)
                         }
-                        .padding(.horizontal, 8 + 1.5).frame(height: 44)
+                        .padding(.horizontal, 8 + Fomo.thin).frame(height: 44)
                         .background(Fomo.card).clipShape(RoundedRectangle(cornerRadius: 12))
-                        .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Fomo.lineStrong, lineWidth: 1.5) }
+                        .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Fomo.lineStrong, lineWidth: Fomo.thin) }
                     }
                 }
             }
@@ -135,9 +135,9 @@ struct CoursePickerView: View {
         TextField("", text: text, prompt: Text(placeholder).font(.px(13)).foregroundColor(Fomo.hint))
             .font(.px(13)).foregroundStyle(Fomo.ink).tint(Fomo.orange).multilineTextAlignment(number ? .center : .leading)
             .keyboardType(number ? .numberPad : .numbersAndPunctuation).autocorrectionDisabled()
-            .padding(.horizontal, 8 + 1.5).frame(height: 44)
+            .padding(.horizontal, 8 + Fomo.thin).frame(height: 44)
             .background(Fomo.card).clipShape(RoundedRectangle(cornerRadius: 12))
-            .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Fomo.lineStrong, lineWidth: 1.5) }
+            .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Fomo.lineStrong, lineWidth: Fomo.thin) }
     }
     private func score(_ c: Course) -> String { scores[c.id] ?? c.myScore.map { String($0) } ?? "" }
     /// 學期：填過的照填過的；沒填過就照科目表的年級學期推算（入學學年度＋年級－1，再接學期）

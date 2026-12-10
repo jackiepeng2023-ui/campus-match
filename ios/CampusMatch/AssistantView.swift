@@ -302,9 +302,9 @@ struct AssistantView: View {
 struct SuggestButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.css(13, 700).multilineTextAlignment(.leading)
-            .padding(.horizontal, 14 + 1.5).padding(.vertical, 8 + 1.5).frame(minHeight: 44)
+            .padding(.horizontal, 14 + Fomo.thin).padding(.vertical, 8 + Fomo.thin).frame(minHeight: 44)
             .background(configuration.isPressed ? Fomo.cream : Fomo.card).clipShape(Capsule())
-            .overlay { Capsule().strokeBorder(Fomo.line, lineWidth: 1.5) }
+            .overlay { Capsule().strokeBorder(Fomo.line, lineWidth: Fomo.thin) }
     }
 }
 /// 步驟和步驟之間的虛線
@@ -383,7 +383,7 @@ struct AssistantCardView: View {
     }
     /// .item-row：清單裡的一筆，上面一條線（第一筆沒有）
     private func itemRow<Content: View>(first: Bool, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 0) { content() }.block().padding(.top, first ? 0 : 10 + 1).padding(.bottom, 10).ruleTop(Fomo.line, first ? 0 : 1)
+        VStack(alignment: .leading, spacing: 0) { content() }.block().padding(.top, first ? 0 : 10).padding(.bottom, 10).ruleTop(Fomo.line, first ? 0 : 1)
     }
 
     private func profile(_ c: ProfileCard) -> some View {

@@ -82,7 +82,7 @@ struct ResumeSheet: View {
                 }
             }
             .padding(.horizontal, 20).padding(.vertical, 24).block().background(Color(hex: 0xFFF8EC))
-            .padding(.bottom, 1).ruleBottom(Color(hex: 0xE7D9C8), 1)
+            .ruleBottom(Color(hex: 0xE7D9C8), 1)
 
             VStack(alignment: .leading, spacing: 28) {                                                    // .cv-body
                 section(L("關於我")) {
@@ -149,7 +149,7 @@ struct ResumeSheet: View {
                 if let more = e.2, !more.isEmpty { Text(more).css(13, lh: 1.7, color: Color(hex: 0x645348)).mt(4) }
             }
             .block().padding(.top, 7).padding(.bottom, 13)
-            .padding(.bottom, i == list.count - 1 ? 0 : 1).ruleBottom(Color(hex: 0xF0E7DD), i == list.count - 1 ? 0 : 1)
+            .ruleBottom(Color(hex: 0xF0E7DD), i == list.count - 1 ? 0 : 1)
             .mb(i == list.count - 1 ? 0 : 8)
         }
     }

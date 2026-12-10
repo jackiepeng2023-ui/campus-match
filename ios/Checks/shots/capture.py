@@ -470,6 +470,10 @@ def main():
     web_shots("z", z.token)
     z.close()
 
+    for step in tour:                                           # 一般的頁面都往下捲著拍到底（pages 大於 1）；訊息頁與對話是固定高度的畫面、API 伺服器設定只有一個畫面，各拍一張
+        single = step.get("link", "").startswith("/messages") or any(f == "server" or f.startswith("metrics") for f in step.get("flags", []))
+        if single: step.pop("pages", None)
+        else: step["pages"] = max(2, step.get("pages", 1))
     tour.sort(key=lambda s: s["name"])
     with open(os.path.join(HERE, "tour.json"), "w", encoding="utf-8") as f:
         f.write("[\n" + ",\n".join(" " + json.dumps(s, ensure_ascii=False) for s in tour) + "\n]\n")

@@ -93,3 +93,4 @@ public extension UIView {
 }
 public extension UIWindow { var safeAreaInsets: UIEdgeInsets { UIEdgeInsets() } }
 @MainActor public final class UIDevice { public static let current = UIDevice(); public var systemName: String { "" }; public var systemVersion: String { "" }; public var name: String { "" } }
+public final class UITraitCollection: @unchecked Sendable { nonisolated(unsafe) public static var current = UITraitCollection(); public var displayScale: CGFloat { 2 }; public init() {} }
