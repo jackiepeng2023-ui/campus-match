@@ -531,7 +531,7 @@ struct TimeGrid: View {
                 ForEach(Labels.periods, id: \.self) { p in head(L(p)).frame(maxWidth: .infinity) }
             }
             ForEach(0..<7, id: \.self) { d in
-                GridRow {
+                GridRow(alignment: .top) {                                                                // 星期那一格的字靠上（網頁的格子是拉滿整列高、字從上面排），不是放在這一列的正中間
                     head(L(Labels.days[d])).frame(width: 44)
                     ForEach(0..<4, id: \.self) { t in cell("\(d)-\(t)", L(Labels.days[d]) + L(Labels.periods[t])) }
                 }
