@@ -146,6 +146,7 @@ const DATA_KEYS = new Set(['name', 'shortName', 'title', 'organizer', 'descripti
   expected.pop();
 
   console.log('\n=== 註冊的同意內容：英文是參考翻譯，可以在原地切回中文原文');
+  await g.reload(); await g.waitForSelector('#acc');                        // 清掉上一段留在畫面上的錯誤訊息，截圖才乾淨
   await g.locator('.card .segment button').nth(1).click();
   await g.waitForSelector('#terms');
   const termsEn = await g.locator('#terms').innerText();
