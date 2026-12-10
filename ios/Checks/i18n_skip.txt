@@ -1,6 +1,7 @@
 # 不用翻成英文的字串（一行一句；換行寫成 \n）。ios/Checks/i18n_sync.py 會讀這個檔案。
 # 品牌名稱、兩種語言並列的字
 Fomo鬆
+FOMO鬆
 繁體中文
 語言 / Language
 查看中文原文
