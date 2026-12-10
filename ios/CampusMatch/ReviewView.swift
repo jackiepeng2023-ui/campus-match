@@ -54,7 +54,7 @@ struct ReviewView: View {
                             .overlay { Circle().stroke(it.matchScore == n ? Fomo.ink : Fomo.line, lineWidth: it.matchScore == n ? 2 : 1.5) }
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(Text("\(n)，" + L(ReviewLabels.accuracy[n] ?? ""))).accessibilityAddTraits(it.matchScore == n ? .isSelected : [])
+                    .accessibilityLabel(Text("\(n)" + P("，") + L(ReviewLabels.accuracy[n] ?? ""))).accessibilityAddTraits(it.matchScore == n ? .isSelected : [])
                 }
             }
             Text(it.accuracyText).font(.caption).foregroundStyle(Fomo.muted)

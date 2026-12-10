@@ -106,6 +106,8 @@ enum DevShots {
         /// 和網頁相同的路徑，例如 /competitions/3、/teams、/messages/12
         var link: String?
         var signedOut: Bool?
+        /// 這一步用哪一種語言拍（"en"）；沒寫就是繁體中文
+        var lang: String?
         /// 畫面出現後要打開的東西，例如 "register"、"apply=27"；各畫面用 devOpen 或 DevShots.flag 讀
         var flags: [String]?
         /// 最少等幾秒再拍（預設 1 秒；之後還會等到資料載完、視窗開好）
@@ -120,6 +122,7 @@ enum DevShots {
 
     @MainActor private static var flags: [String: String] = [:]
     @MainActor static func flag(_ name: String) -> Bool { flags[name] != nil }
+    static let sampleGoal = "畢業後成為前端工程師", sampleQuestion = "下學期該補什麼、該參加哪種比賽？", sampleTeam = "太陽能小隊", sampleIntro = "想認真打進決賽，每週固定討論一次。"
     @MainActor static func value(_ name: String) -> Int? { flags[name].flatMap { Int($0) } }
 
     @MainActor static func run(_ app: AppState) async {
@@ -149,6 +152,7 @@ enum DevShots {
             }
             app.booting = true                               // 再回到啟動畫面：上一步的畫面整個拆掉，捲到哪裡、還沒回來的請求都不會帶到下一步
             await pause(0.5)
+            if I18n.locale != (step.lang ?? "zh-TW") { I18n.set(step.lang ?? "zh-TW", chosen: false); app.lang = I18n.locale; await app.loadServerDictionary(redraw: true) }
             app.paths = [:]; app.tab = .competitions; app.teacherCompetition = nil
             app.showSubmit = false; app.teamsPeople = false; app.peopleSkill = nil; app.profileTab = .view; app.profileSection = .basic; app.accountSettings = false; app.assistantSession = nil
             if step.signedOut == true {
@@ -264,6 +268,7 @@ enum DevShots {
     static func prepare() {}
     @MainActor static func run(_ app: AppState) async {}
     @MainActor static func flag(_ name: String) -> Bool { false }
+    static let sampleGoal = "", sampleQuestion = "", sampleTeam = "", sampleIntro = ""
     @MainActor static func value(_ name: String) -> Int? { nil }
 }
 #endif

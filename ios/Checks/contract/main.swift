@@ -46,13 +46,13 @@ func plain(_ s: String) -> Bool { s.range(of: #"契合度|媒合分數|Skill Pro
 func checkMe(_ me: Me) throws {
     try expect(Labels.bands(me.levelBands).contains("初階"), "levelBands 組不出等級說明：\(me.levelBands)")
     guard let p = me.profile else { throw Expect("/me 沒有 profile") }
-    try expect(me.committedHours != nil && !me.hoursLine.isEmpty && !me.whoLine.isEmpty && !me.skillFooter.isEmpty, "每週時數或系所年級組不出來")
+    try expect(me.committedHours != nil && me.freeHours >= 0 && !me.whoLine.isEmpty && !me.skillsIntro.isEmpty, "每週時數或系所年級組不出來")
     try expect(!Labels.slotSummary(p.timeSlots).isEmpty, "可合作時段摘要是空的")
     for s in me.skills {
         try expect((0...3).contains(s.level) && (0...100).contains(s.score) && Labels.trust[s.trust] != nil, "技能欄位超出範圍：\(s.name) \(s.level) \(s.score) \(s.trust)")
         guard let ev = s.evidence else { throw Expect("本人的技能缺少 evidence：\(s.name)") }
-        try expect(ev.count == s.evidenceCount && !ev.isEmpty && !s.subtitle.isEmpty, "evidenceCount 與 evidence 筆數不符：\(s.name)")
-        for e in ev { try expect(!e.headline.isEmpty && !e.typeLabel.isEmpty && !e.trustLabel.isEmpty && isISODate(e.occurredOn), "證據欄位不完整：\(e)") }
+        try expect(ev.count == s.evidenceCount && !ev.isEmpty && !s.evidenceLine.isEmpty, "evidenceCount 與 evidence 筆數不符：\(s.name)")
+        for e in ev { try expect(!e.scoreText.isEmpty && !e.typeLabel.isEmpty && !e.trustLabel.isEmpty && isISODate(e.occurredOn), "證據欄位不完整：\(e)") }
     }
     for c in me.credentials { try expect(!c.subtitle.isEmpty && !c.trustLabel.isEmpty && isISODate(c.obtainedOn), "證照／作品欄位不完整：\(c)") }
     for g in me.grades { try expect(!g.subtitle(myDepartment: me.department).isEmpty, "成績欄位不完整：\(g)") }
@@ -150,7 +150,7 @@ func checkPayload(_ p: ActionPayload) throws {
     for r in p.roles { try expect(!r.text.isEmpty && r.conditionText.contains("條件") && r.conditionText.contains("每週"), "草稿的角色文字不完整：\(r.conditionText)") }
     try expect(p.invites == p.roles.filter { $0.inviteUserId != nil }.count && !p.confirmLabel.isEmpty && p.confirmNote.contains("按下確認之後才會"), "草稿的確認說明不對")
     try expect((p.invites > 0) == p.confirmNote.contains("封邀請"), "要不要送邀請，確認說明講得不對")
-    _ = (p.summary, p.advisorText)
+    try expect(p.summary.contains("\(p.teamSize)") && p.advisorLine.hasPrefix(L("指導老師")), "草稿的摘要不對：\(p.summary)")
 }
 /// AI 助理卡片上的一場比賽：比對過技能的列已具備／還不夠／還缺，沒比對過的列需要的技能
 func checkAssistantCompetition(_ c: CompetitionsCard.Item) throws {
@@ -235,6 +235,7 @@ func checkCards(_ m: AssistantMessage) throws -> [String] {
     return c
 }
 
+I18n.use(ui: nil, server: nil)             // 這份測試用繁體中文跑（預設會照這台機器的語言；英文的規則另外由 ios/Checks/i18n.sh 檢查）
 print("Fomo鬆 iOS 契約測試（3.1）  →  " + api.baseURL)
 
 // ---------- 0. 重置示範資料、參考資料 ----------

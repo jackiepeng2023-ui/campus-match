@@ -65,7 +65,7 @@ struct AssistantView: View {
                     .padding(.horizontal, 14).padding(.vertical, 12)
                 }
                 .scrollDismissesKeyboard(.interactively)
-                .onChange(of: messages.last?.id) { _, _ in if !DevShots.active { withAnimation { proxy.scrollTo("bottom", anchor: .bottom) } } }      // 拍畫面時從頭拍起，不要先捲到底
+                .onChange(of: messages.last?.id) { _, _ in if !DevShots.active || DevShots.flag("end") { withAnimation { proxy.scrollTo("bottom", anchor: .bottom) } } }      // 拍畫面時從頭拍起，不要先捲到底
                 .onChange(of: messages.last?.stepList.count) { _, _ in if !DevShots.active { withAnimation { proxy.scrollTo("bottom", anchor: .bottom) } } }
             }
             HStack(alignment: .bottom, spacing: 8) {
@@ -90,7 +90,7 @@ struct AssistantView: View {
             }
             if !s.explain.isEmpty { small(s.explain) }
             if s.canEnable { Button(L("到「帳號設定」同意之後，可以改由 AI 模型回覆")) { Task { await app.open(link: "/account?tab=settings") } }.buttonStyle(.fomo(.ghost, small: true)) }
-            if !s.abilities.isEmpty { small(F("我能做的事：{0}", s.abilities.joined(separator: "、"))) }
+            if !s.abilities.isEmpty { small(F("我能做的事：{0}", s.abilities.joined(separator: P("、")))) }
             small(s.usageText)
         }
         .softCard(padding: 14)
@@ -324,12 +324,12 @@ struct AssistantCardView: View {
         .overlay { RoundedRectangle(cornerRadius: 14).stroke(Fomo.line, lineWidth: 1.5) }
     }
     private func bullets(_ items: [String], tone: Color = Fomo.ink) -> some View {
-        VStack(alignment: .leading, spacing: 3) { ForEach(items, id: \.self) { r in Text("・" + S(r)).font(.caption).foregroundStyle(tone).fixedSize(horizontal: false, vertical: true) } }
+        VStack(alignment: .leading, spacing: 3) { ForEach(items, id: \.self) { r in Text("• " + S(r)).font(.caption).foregroundStyle(tone).fixedSize(horizontal: false, vertical: true) } }
     }
 
     private func profile(_ c: ProfileCard) -> some View {
         box(L("整理技能"), .cream, c.title, sub: c.summary) {
-            FlowLayout(spacing: 6) { ForEach(c.top) { s in Tag(text: S(s.name) + " " + S(s.tier) + "・" + S(s.trustLabel), tone: .line) } }
+            FlowLayout(spacing: 6) { ForEach(c.top) { s in Tag(text: S(s.name) + " " + S(s.tier) + P("・") + S(s.trustLabel), tone: .line) } }
             Button(L("看全部技能與佐證 →")) { Task { await app.open(link: "/profile") } }.buttonStyle(.fomo(.ghost, small: true))
         }
     }
@@ -448,13 +448,13 @@ struct AssistantCardView: View {
         box(AssistantLabels.actionState(status), status == "PENDING" ? .peach : status == "DONE" ? .green : status == "FAILED" ? .red : .grey, c.title) {
             if let name = p.competitionName {
                 HStack(alignment: .firstTextBaseline, spacing: 2) {
-                    small(L("比賽："))
+                    small(L("比賽") + P("："))
                     if let id = p.competitionId {
                         Button(action: { Task { await app.open(link: "/competitions/\(id)") } }) { Text(S(name)).font(.caption.weight(.heavy)).foregroundStyle(Fomo.ink).underline().multilineTextAlignment(.leading) }.buttonStyle(.plain)
                     } else { small(S(name)) }
                 }
             }
-            small(F("隊伍：{0}", p.summary))
+            small(L("隊伍") + P("：") + p.summary)
             T("要找的人").font(.caption.weight(.heavy)).foregroundStyle(Fomo.ink)
             VStack(alignment: .leading, spacing: 5) {
                 ForEach(p.roles, id: \.roleName) { r in
@@ -464,7 +464,7 @@ struct AssistantCardView: View {
                     }
                 }
             }
-            small(p.advisorText ?? L("指導老師：尚未決定（確認後可在隊伍頁補上）"))
+            small(p.advisorLine)
             if status == "PENDING" {
                 Text(p.confirmNote).font(.caption.weight(.heavy)).foregroundStyle(Fomo.orangeDark).fixedSize(horizontal: false, vertical: true)
                 FlowLayout(spacing: 8) {

@@ -55,6 +55,18 @@
  {"name": "72-account-owner", "persona": "o", "link": "/account", "pages": 2},
  {"name": "73-review", "persona": "a", "link": "/cases/27/review", "pages": 3},
  {"name": "80-assistant", "persona": "a", "link": "/assistant"},
- {"name": "81-assistant-session", "persona": "a", "link": "/assistant", "flags": ["session=1"], "pages": 8},
- {"name": "82-assistant-history", "persona": "a", "link": "/assistant", "flags": ["history"]}
+ {"name": "81-assistant-session", "persona": "a", "link": "/assistant", "flags": ["session=1"], "pages": 12},
+ {"name": "81-assistant-session-end", "persona": "a", "link": "/assistant", "flags": ["session=1", "end"]},
+ {"name": "82-assistant-history", "persona": "a", "link": "/assistant", "flags": ["history"]},
+ {"name": "90-en-login", "signedOut": true, "lang": "en"},
+ {"name": "91-en-register", "signedOut": true, "lang": "en", "flags": ["register"], "pages": 4},
+ {"name": "92-en-competitions", "persona": "a", "lang": "en", "link": "/competitions", "pages": 2},
+ {"name": "93-en-team-owner", "persona": "o", "lang": "en", "link": "/teams/28", "pages": 3},
+ {"name": "94-en-chat-team", "persona": "r", "lang": "en", "link": "/messages/17", "flags": ["track"]},
+ {"name": "95-en-profile", "persona": "a", "lang": "en", "link": "/profile", "pages": 3},
+ {"name": "96-en-edit-skills", "persona": "a", "lang": "en", "link": "/profile?tab=edit&sec=skills", "flags": ["evidence"], "pages": 2},
+ {"name": "97-en-growth", "persona": "a", "lang": "en", "link": "/profile?tab=growth", "pages": 3},
+ {"name": "98-en-account-settings", "persona": "a", "lang": "en", "link": "/account?tab=settings", "pages": 3},
+ {"name": "99-en-assistant", "persona": "a", "lang": "en", "link": "/assistant", "flags": ["session=1"], "pages": 5},
+ {"name": "99-en-notifications", "persona": "o", "lang": "en", "link": "/notifications"}
 ]

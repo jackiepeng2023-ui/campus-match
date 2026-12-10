@@ -17,7 +17,7 @@ struct AccountView: View {
     var body: some View {
         PageScroll {
             PageHeader(title: L("個人管理中心"), lead: L("你的隊伍、申請與邀請，還有帳號設定都在這裡。")) { Squirrel(pose: .stand, size: 76) }
-            SegmentBar(options: [(false, L("我的找隊友") + (waiting > 0 ? "（\(waiting)）" : "")), (true, L("帳號設定"))], selection: $app.accountSettings)
+            SegmentBar(options: [(false, L("我的找隊友") + (waiting > 0 ? F("（{0}）", waiting) : "")), (true, L("帳號設定"))], selection: $app.accountSettings)
             if app.accountSettings { settings } else { mine }
             HStack(spacing: 8) {
                 Button(L("我的個人履歷 ›")) { Task { await app.open(link: "/profile") } }.buttonStyle(.fomo(.white, small: true))
@@ -120,8 +120,12 @@ struct AccountView: View {
                 small(L("基本資料來自註冊時填的內容。"))
                 VStack(alignment: .leading, spacing: 8) {
                     kv(L("姓名"), me.name); kv(L("學號"), me.studentNo); kv("Email", me.email)
-                    kv(L("系所"), S(me.college) + "／" + S(me.department)); kv(L("學制與年級"), me.studyLine); kv(L("預計畢業"), me.expectedGraduation)
+                    kv(L("系所"), S(me.college) + P("／") + S(me.department)); kv(L("學制與年級"), me.studyLine); kv(L("預計畢業"), me.expectedGraduation)
                 }
+
+                heading(L("語言"))
+                small(L("介面、通知和通知信會用這個語言。比賽簡章、科目名稱、老師資料與聊天訊息維持原文。"))
+                LangSwitch()
 
                 heading(L("通知"))
                 small(me.channelsText(app.meta))
@@ -138,9 +142,10 @@ struct AccountView: View {
 
                 heading(L("同意與隱私"))
                 switchRow(L("AI 助理使用外部語言模型"),
-                          L("開啟後，你輸入給 AI 助理的訊息與你的技能階級會傳到外部語言模型服務（Anthropic Claude API，由境外的服務商處理）；不含姓名、學號、Email、原始成績與分數，其他同學一律用代號。關閉時 AI 助理改用固定流程回覆，不傳送任何資料。\n個人頁「成長方向」的「請 AI 回答」也要先開啟這一項，而且每一次送出前都會再列出要送的內容，你按「同意並送出」才送；關閉時只能自己複製去貼。"),
+                          L("開啟後，你輸入給 AI 助理的訊息與你的技能階級會傳到外部語言模型服務（Anthropic Claude API，由境外的服務商處理）；不含姓名、學號、Email、原始成績與分數，其他同學一律用代號。關閉時 AI 助理改用固定流程回覆，不傳送任何資料。") + "\n"
+                              + L("個人頁「成長方向」的「請 AI 回答」也要先開啟這一項，而且每一次送出前都會再列出要送的內容，你按「同意並送出」才送；關閉時只能自己複製去貼。"),
                           on: me.aiConsent) { on in Task { await setAi(on) } }
-                small(L("「開放找隊友」的開關、技能、合作偏好在個人頁的「編輯履歷」。"))
+                small(L("「開放找隊友」的開關、技能、合作偏好在") + L("個人頁的「編輯履歷」") + P("。"))
                 Button(L("到編輯履歷")) { Task { await app.open(link: "/profile?tab=edit") } }.buttonStyle(.fomo(.white, small: true))
 
                 heading(L("畢業與資料保存"))

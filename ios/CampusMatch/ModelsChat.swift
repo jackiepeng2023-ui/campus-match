@@ -88,7 +88,7 @@ extension Conversation {
         guard let m = lastMessage else { return "" }
         if m.deleted == true { return L("（訊息已過保存期限）") }
         if m.kind == "SYSTEM" { return S(m.body) }
-        return (m.senderId == myId ? L("你") : (m.senderName ?? "")) + "：" + m.body
+        return (m.senderId == myId ? L("你") : (m.senderName ?? "")) + P("：") + m.body
     }
     /// 等我回覆的申請或邀請
     var awaitingMe: Bool { kind == "TALK" && !readOnly && engagement?.status == "PENDING" && engagement?.role == "RESPONDER" }

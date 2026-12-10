@@ -89,7 +89,7 @@ struct CompetitionsView: View {
             if c.wanted == true { r = try await app.api.delete("/me/wanted-competitions/\(c.id)", as: WantResult.self) }
             else { r = try await app.api.put("/me/wanted-competitions/\(c.id)", as: WantResult.self) }
             if let i = all.firstIndex(where: { $0.id == c.id }) { all[i].wanted = r.wanted }
-            app.notify(r.wanted ? r.message + L("，個人頁的成長方向會先列這幾場") : r.message, .success)
+            app.notify(r.wanted ? F("已加入想參加的比賽（{0}／{1}），個人頁的成長方向會先列這幾場", r.count, r.limit) : r.message, .success)
         }
     }
 }

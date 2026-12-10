@@ -128,10 +128,10 @@ extension AssistantMessage {
     /// 回覆裡提到的日期和同學，都要在查到的資料裡找得到
     var checkNote: (text: String, ok: Bool)? {
         guard !running, let c = checks, mode == "LLM" || !c.ok else { return nil }
-        return c.ok ? (L("日期與人名已核對"), true) : (F("這幾處對不上查到的資料：{0}", (c.unverified + c.unknownTokens).joined(separator: "、")), false)
+        return c.ok ? (L("日期與人名已核對"), true) : (F("這幾處對不上查到的資料：{0}", (c.unverified + c.unknownTokens).joined(separator: P("、"))), false)
     }
     var costText: String {
-        F("花了 {0} 秒", max(1, Int((Double(durationMs ?? 0) / 1000).rounded()))) + ((toolCalls ?? 0) > 0 ? F(" · 查了 {0} 次資料", toolCalls ?? 0) : "") + ((toolErrors ?? 0) > 0 ? F("（{0} 次沒成功）", toolErrors ?? 0) : "")
+        F("花了 {0} 秒{1}{2}", max(1, Int((Double(durationMs ?? 0) / 1000).rounded())), (toolCalls ?? 0) > 0 ? F(" · 查了 {0} 次資料", toolCalls ?? 0) : "", (toolErrors ?? 0) > 0 ? F("（{0} 次沒成功）", toolErrors ?? 0) : "")
     }
     var stepsTitle: String { running ? L("正在處理") : F("我做了 {0} 個步驟", stepList.count) }
     var thinkingText: String { L(stepList.isEmpty ? "了解你的目標，安排步驟…" : "看上一步的結果，決定下一步…") }
@@ -145,7 +145,7 @@ extension AssistantSessionSummary {
 }
 extension ProfileCard {
     var summary: String {
-        joined([byTier.sorted { $0.key < $1.key }.map { S($0.key) + " \($0.value)" }.joined(separator: "、"), byTrust.sorted { $0.key < $1.key }.map { S($0.key) + " \($0.value)" }.joined(separator: "、")], "｜")
+        joined([byTier.sorted { $0.key < $1.key }.map { S($0.key) + " \($0.value)" }.joined(separator: P("、")), byTrust.sorted { $0.key < $1.key }.map { S($0.key) + " \($0.value)" }.joined(separator: P("、"))], P("｜"))
     }
 }
 extension CompetitionsCard {
@@ -169,11 +169,11 @@ extension CompetitionsCard.Item {
 }
 extension CompetitionSkill {
     /// 還沒比對過我的技能的比賽：只列需要的技能與階級
-    var needText: String { S(name) + " " + S(tier) + (Labels.importance[importance].map { "・" + L($0) } ?? "") }
+    var needText: String { S(name) + " " + S(tier) + (Labels.importance[importance].map { P("・") + L($0) } ?? "") }
 }
 extension SkillItem {
     /// 助理卡片上的技能：已具備（階級）、還不夠（目前…，需要…）、還缺（需要…）
-    var haveText: String { S(name) + (core ? L("（核心）") : "") + (mine.map { " " + S($0) } ?? "") + (trust.map { "・" + S($0) } ?? "") }
+    var haveText: String { S(name) + (core ? L("（核心）") : "") + (mine.map { " " + S($0) } ?? "") + (trust.map { P("・") + S($0) } ?? "") }
     var weakText: String { S(name) + (core ? L("（核心）") : "") + " " + F("目前{0}，需要{1}", S(mine ?? ""), S(required)) }
     var gapText: String { S(name) + (core ? L("（核心）") : "") + " " + F("需要{0}", S(required)) }
 }
@@ -181,23 +181,23 @@ extension TeammatesCard {
     var subtitle: String { F("隊伍還缺 {0} 項技能 · {1} 位同學補得上", gaps.count, totalCandidates ?? candidates.count) }
     var contextText: String? {
         guard let c = context, let t = c.title else { return nil }
-        let period = c.startDate.flatMap { a in c.endDate.map { " · " + a + " ~ " + $0 } } ?? ""
-        return F("「{0}」的隊友", t) + (c.hoursPerWeek.map { F(" · 每週 {0} 小時", $0) } ?? "") + period + (c.seats.map { F(" · 還可以找 {0} 人", $0) } ?? "")
+        if let h = c.hoursPerWeek, let a = c.startDate, let b = c.endDate, let n = c.seats { return F("「{0}」的隊友 · 每週 {1} 小時 · {2} ~ {3} · 還可以找 {4} 人", t, h, a, b, n) }
+        return F("「{0}」的隊友", t)
     }
     var remainingText: String {
         let rest = suggestedTeam.remainingGaps ?? []
-        return rest.isEmpty ? L("這樣需要的技能就都有人會了") : F("補上之後還缺 {0}", rest.map { S($0) }.joined(separator: "、"))
+        return rest.isEmpty ? L("這樣需要的技能就都有人會了") : F("補上之後還缺 {0}", rest.map { S($0) }.joined(separator: P("、")))
     }
     var blockedText: String? {
         guard let b = blocked, !b.isEmpty else { return nil }
-        return F("技能符合，但現在不能邀請：{0}", b.map { $0.name + ($0.reason.isEmpty ? "" : "——" + S($0.reason)) }.joined(separator: "；"))
+        return F("技能符合，但現在不能邀請：{0}", b.map { $0.name + ($0.reason.isEmpty ? "" : P("——") + S($0.reason)) }.joined(separator: P("；")))
     }
 }
 extension TeammatesCard.Coverage {
     var met: Bool { status == "MET" }
     var text: String {
         S(name) + (importance == "CORE" ? L("（核心）") : "") + " "
-            + (met ? F("{0} 會", (by ?? []).joined(separator: "、")) : status == "BELOW" ? F("只到{0}，需要{1}", S(best ?? ""), S(required)) : F("還沒人會，需要{0}", S(required)))
+            + (met ? F("{0} 會", (by ?? []).joined(separator: P("、"))) : status == "BELOW" ? F("只到{0}，需要{1}", S(best ?? ""), S(required)) : F("還沒人會，需要{0}", S(required)))
     }
 }
 extension TeammatesCard.Person {
@@ -215,7 +215,7 @@ extension ActionPayload {
     /// 草稿裡要直接邀請幾位
     var invites: Int { roles.filter { $0.inviteUserId != nil }.count }
     var confirmNote: String {
-        L("按下確認之後才會：① 開隊並開始招募") + (invites > 0 ? F("　② 送出 {0} 封邀請（對方 72 小時內回覆，逾時自動視為放棄）", invites) : "") + L("。指導老師不會收到通知，要自己聯絡。不按就不會有任何變動。")
+        F("按下確認之後才會：① 開隊並開始招募{0}。指導老師不會收到通知，要自己聯絡。不按就不會有任何變動。", invites > 0 ? F("　② 送出 {0} 封邀請（對方 72 小時內回覆，逾時自動視為放棄）", invites) : "")
     }
     var confirmLabel: String { L(invites > 0 ? "確認，開隊並送出邀請" : "確認，開隊並公開招募") }
     func doneText(_ status: String, error: String?) -> String {
@@ -232,26 +232,28 @@ extension AssistantMessage {
 extension AssistantStep { var title: String { L(AssistantLabels.agent[agent] ?? "其他") } }
 extension ProfileCard { var title: String { F("你的技能：{0} 項", total) } }
 extension CompetitionsCard.Item {
-    var deadlineText: String { joined([applyDeadline.map { F("報名截止 {0}", Fmt.md($0)) }, Fmt.leftText(daysLeft)], "・") }
-    var teamText: String { Fmt.teamSize(teamMin, teamMax) + (advisorRequired == true ? L("・需要指導老師") : "") }
+    var deadlineText: String { joined([applyDeadline.map { F("報名截止 {0}", Fmt.md($0)) }, Fmt.leftText(daysLeft)], P("・")) }
+    var teamText: String { Fmt.teamSize(teamMin, teamMax) + (advisorRequired == true ? P("・") + L("需要指導老師") : "") }
 }
-extension TeammatesCard.Pick { var text: String { F("{0}（{1}）補 {2}", name, S(department), fills.map { S($0) }.joined(separator: "、")) } }
-extension TeachersCard.Teacher { var headline: String { joined([joined([name, So(title)], " "), So(department)], "・") } }
+extension TeammatesCard.Pick { var text: String { F("{0}（{1}）補 {2}", name, S(department), fills.map { S($0) }.joined(separator: P("、"))) } }
+extension TeachersCard.Teacher { var headline: String { joined([joined([name, So(title)], " "), So(department)], P("・")) } }
 extension ActionPayload {
-    var summary: String { F("{0} 人（含你）・招募截止 {1}・期間 {2} ~ {3}", teamSize, applyDeadline, startDate, endDate) }
-    var advisorText: String? { advisorName.map { F("指導老師（要你自己聯絡確認）：{0}", $0) } }
+    var summary: String { F("{0} 人（含你）· 招募截止 {1} · 期間 {2} ~ {3}", teamSize, applyDeadline, startDate, endDate) }
+    /// 指導老師：王老師；還沒決定時說明可以之後在隊伍頁補上
+    var advisorLine: String { L("指導老師") + P("：") + (advisorName ?? L("尚未決定（確認後可在隊伍頁補上）")) }
 }
 extension ActionPayload.Role {
     /// 條件 簡報設計 中階、專案管理 初階（加分） · 每週 4 小時
     var conditionText: String {
-        let list = (skills ?? []).map { S($0.name) + " " + Labels.tierName($0.minLevel) + ($0.isRequired == false ? L("（加分）") : "") }.joined(separator: "、")
-        return joined([list.isEmpty ? nil : F("條件 {0}", list), hoursPerWeek.map { F("每週 {0} 小時", $0) }], " · ")
+        let list = (skills ?? []).map { S($0.name) + " " + Labels.tierName($0.minLevel) + ($0.isRequired == false ? L("（加分）") : "") }.joined(separator: P("、"))
+        if !list.isEmpty, let h = hoursPerWeek { return F("條件 {0} · 每週 {1} 小時", list, h) }
+        return list.isEmpty ? (hoursPerWeek.map { F("每週 {0} 小時", $0) } ?? "") : F("條件 {0}", list)
     }
-    var text: String { "・" + roleName + "：" + (inviteName.map { F("邀請 {0}", $0) + (inviteDepartment.map { "（" + S($0) + "）" } ?? "") } ?? L("公開招募")) }
+    var text: String { "• " + roleName + P("：") + (inviteName.map { F("邀請 {0}", $0) + (inviteDepartment.map { F("（{0}）", S($0)) } ?? "") } ?? L("公開招募")) }
 }
 extension ActionResult {
-    var invitedText: String? { guard let i = invited, !i.isEmpty else { return nil }; return F("已邀請：{0}", i.compactMap { $0.name }.joined(separator: "、")) }
-    var failedText: String? { guard let f = failed, !f.isEmpty else { return nil }; return F("沒有送出：{0}", f.map { joined([$0.name, $0.reason.map { S($0) }], "－") }.joined(separator: "；")) }
+    var invitedText: String? { guard let i = invited, !i.isEmpty else { return nil }; return F("已邀請：{0}", i.compactMap { $0.name }.joined(separator: P("、"))) }
+    var failedText: String? { guard let f = failed, !f.isEmpty else { return nil }; return F("未送出：{0}", f.map { joined([$0.name, $0.reason.map { S($0) }], P("——")) }.joined(separator: P("；"))) }
 }
 
 /// 對話紀錄檔：把伺服器回的 JSON 排成好讀的樣子再存

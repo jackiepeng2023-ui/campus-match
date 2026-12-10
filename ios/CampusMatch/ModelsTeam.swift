@@ -224,12 +224,12 @@ extension Competition {
     var sizeNote: String { L(teamMin == 1 && (teamMax ?? 0) > 1 ? "一個人也能報" : "含隊長") }
     var advisorText: String { L(advisorRequired == true ? "需要" : advisorRequired == false ? "不需要" : "未註明") }
     var eventText: String { eventDate.map { F("比賽 {0}", Fmt.md($0)) } ?? L("比賽日未公告") }
-    var checkedText: String { L("報名在主辦單位的網站完成。日期與資格以官方公告為準") + (checkedAt.map { F("（資料查證日 {0}）", $0) } ?? "") + "。" }
+    var checkedText: String { F("報名在主辦單位的網站完成。日期與資格以官方公告為準{0}。", checkedAt.map { F("（資料查證日 {0}）", $0) } ?? "") }
     var link: URL? { (url ?? sourceUrl).flatMap { URL(string: $0) } }
     /// 我已經會的技能（比賽頁才有）
     var have: Set<Int> { Set((strengths ?? []).map { $0.skillId }) }
     var haveText: String { have.isEmpty ? L("這些你還沒有紀錄也沒關係：可以找會的隊友，或到個人頁補上你的經驗。") : F("打勾的 {0} 項你已經會，其餘可以找隊友補。", have.count) }
-    var warningText: String? { guard eligible == false, let b = blockedBy, !b.isEmpty else { return nil }; return F("注意：{0}", b.map { S($0) }.joined(separator: "；")) }
+    var warningText: String? { guard eligible == false, let b = blockedBy, !b.isEmpty else { return nil }; return F("注意：{0}", b.map { S($0) }.joined(separator: P("；"))) }
     /// 我在這場比賽還沒結束的隊伍（同一場比賽只能參加一隊）
     var myTeam: MyTeam? { (myCases ?? []).first { ["OPEN", "FORMED", "IN_PROGRESS"].contains($0.status) } }
     /// 可以開隊：還能報名、報名日期已公告、不是個人賽
@@ -312,8 +312,7 @@ extension TeacherRanking {
         return F("第 {0}–{1} 位 · 每頁 {2} 位", a, b, size)
     }
     var footnote: String {
-        L("藍色標籤是系統依系所網頁的專長文字整理出的技能，沒有逐筆審核，以系所網頁為準。") + (crawledAt.map { F("資料擷取日 {0}。", $0) } ?? "")
-            + L("平台沒有老師的聯絡方式，也不會替你聯絡老師。老師若不希望被列出，可以請平台管理員下架。")
+        F("藍色標籤是系統依系所網頁的專長文字整理出的技能，沒有逐筆審核，以系所網頁為準。{0}平台沒有老師的聯絡方式，也不會替你聯絡老師。老師若不希望被列出，可以請平台管理員下架。", crawledAt.map { F("資料擷取日 {0}。", $0) } ?? "")
     }
 }
 extension TeacherRanking.Teacher {
@@ -326,7 +325,7 @@ extension TeacherRanking.Teacher {
 // ---------- 顯示用文字：履歷 ----------
 extension Resume {
     /// 學院　／　系所　／　年級
-    var subtitle: String { [S(college), S(department), Fmt.grade(degree, year)].joined(separator: "　／　") }
+    var subtitle: String { [S(college), S(department), Fmt.grade(degree, year)].joined(separator: P("　／　")) }
     var inviteText: String { L(openToInvite ? "開放被邀請" : "目前不接受邀請") }
     var hoursText: String? { hoursPerWeek.map { F("每週可投入 {0} 小時", $0) } }
     var introEmpty: String { L(isMe ? "還沒寫自我介紹。到「編輯履歷」寫一段話，讓隊長知道你想做什麼。" : "還沒寫自我介紹。") }
@@ -354,12 +353,12 @@ extension Resume.Skill {
     /// 進階 · 修課成績（課程）
     var line: String {
         let types = (evidenceTypes ?? []).map { S($0) }
-        return S(tier) + " · " + S(trustLabel) + (types.isEmpty ? "" : "（" + types.joined(separator: "、") + "）")
+        return S(tier) + " · " + S(trustLabel) + (types.isEmpty ? "" : F("（{0}）", types.joined(separator: P("、"))))
     }
 }
 extension ReviewTag { var text: String { "\(S(label)) ×\(count)" } }
 extension Resume.Team {
-    var line: String { F("隊伍「{0}」", title) + (isOwner ? L(" · 隊長") : "") + (closedAt.map { F(" · {0} 結束", Fmt.day($0)) } ?? "") }
+    var line: String { closedAt.map { F("隊伍「{0}」{1} · {2} 結束", title, isOwner ? L(" · 隊長") : "", Fmt.day($0)) } ?? F("隊伍「{0}」{1}", title, isOwner ? L(" · 隊長") : "") }
 }
 extension Resume.Record {
     var line: String { joined([L(type == "CERTIFICATE" ? "證照" : "作品集"), issuer, obtainedOn, L(verified ? "已驗證" : "自述")], " · ") }
@@ -394,8 +393,8 @@ extension MyEngagement {
 }
 extension TeamEngagement {
     var who: String { S(department) + " " + Fmt.grade(degree, year) }
-    var applicationLine: String { who + " · " + F("{0} 小時內要回覆", Fmt.hoursLeft(dueAt)) }
-    var inviteLine: String { who + " · " + F("還有 {0} 小時", Fmt.hoursLeft(dueAt)) }
+    var applicationLine: String { F("{0} {1} · {2} 小時內要回覆", S(department), Fmt.grade(degree, year), Fmt.hoursLeft(dueAt)) }
+    var inviteLine: String { who + F(" · 還有 {0} 小時", Fmt.hoursLeft(dueAt)) }
 }
 extension TeamDetail {
     var skills: [TeamRoleSkill] { roles.flatMap { $0.skills } }
@@ -481,8 +480,8 @@ extension TeamDetail {
         if let hi = sizeMax, n > hi { return F("這場每隊最多 {0} 人", hi) }
         if sizeMin == nil && sizeMax == nil { return L("這場比賽還沒有每隊人數的資料") }
         let text = Fmt.teamSize(sizeMin, sizeMax)
-        let rule = L("這場每隊") + (text.first?.isNumber == true ? " " : "") + text
-        return sizeConfirmed ? rule + L("，可以報名") : rule          // 還沒確認人數時不寫「可以報名」：要先對照官方公告
+        let rule = F("這場每隊{0}{1}", text.first?.isNumber == true ? " " : "", text)
+        return sizeConfirmed ? F("{0}，可以報名", rule) : rule          // 還沒確認人數時不寫「可以報名」：要先對照官方公告
     }
     var rowSize: TrackRow {
         let text = F("隊伍 {0} 人，{1}", members.count, sizeRule)
@@ -516,7 +515,7 @@ extension PeoplePage {
     }
     func hint(team: MyTeam?) -> String {
         if let t = team {
-            return F("依你的隊伍「{0}」還缺的技能排序，最適合的排前面。只列開放被邀請的同學", t.title) + (basis.invitable.map { F("；還能邀請 {0} 人", $0) } ?? "") + "。"
+            return F("依你的隊伍「{0}」還缺的技能排序，最適合的排前面。只列開放被邀請的同學{1}。", t.title, basis.invitable.map { F("；還能邀請 {0} 人", $0) } ?? "")
         }
         return L(myTeams.isEmpty ? "只列開放被邀請的同學。你還沒有招募中的隊伍：按「邀請」時，會先請你開隊。" : "只列開放被邀請的同學。選一支你的隊伍，就會依那支隊伍還缺的技能排序。")
     }
@@ -611,7 +610,7 @@ struct OpenTeamDraft {
 extension Competition {
     /// 「我要開隊」選比賽的那一列：FITI（12/30 截止，你已經在「…」）
     func openOption(mine: String?) -> String {
-        F("{0}（{1} 截止", displayName, Fmt.md(applyDeadline)) + (mine.map { F("，你已經在「{0}」", $0) } ?? "") + "）"
+        F("{0}（{1} 截止{2}）", displayName, Fmt.md(applyDeadline), mine.map { F("，你已經在「{0}」", $0) } ?? "")
     }
     var sizeTag: String { F("每隊 {0}", Fmt.teamSize(teamMin, teamMax)) }
 }

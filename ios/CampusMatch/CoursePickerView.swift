@@ -33,8 +33,8 @@ struct CoursePickerView: View {
         return ""
     }
     private var summary: String {
-        let names = changed.prefix(4).map { S($0.name) }.joined(separator: "、") + (changed.count > 4 ? "…" : "")
-        return F("已填 {0} 筆未儲存", changed.count) + (changed.isEmpty ? "" : "：" + names) + L("；分數只有你本人可見，自填的技能對照須經管理員核准後才計入排序")
+        let names = changed.prefix(4).map { S($0.name) }.joined(separator: P("、")) + (changed.count > 4 ? "…" : "")
+        return F("已填 {0} 筆未儲存{1}；分數只有你本人可見，自填的技能對照須經管理員核准後才計入排序", changed.count, changed.isEmpty ? "" : P("：") + names)
     }
 
     var body: some View {
@@ -45,16 +45,15 @@ struct CoursePickerView: View {
             .pickerStyle(.menu).tint(Fomo.ink).frame(maxWidth: .infinity, alignment: .leading).fieldBox()
             HStack(spacing: 10) {
                 Picker(L("學制"), selection: $degree) { ForEach(["BACHELOR", "MASTER", "PHD"], id: \.self) { k in Text(L(Labels.degree[k] ?? k)).tag(k) } }
-                    .pickerStyle(.menu).tint(Fomo.ink).frame(maxWidth: .infinity, alignment: .leading).fieldBox()
+                    .pickerStyle(.menu).tint(Fomo.ink).frame(maxWidth: options?.years.isEmpty == false ? 96 : .infinity, alignment: .leading).fieldBox()
                 if let o = options, !o.years.isEmpty {
                     Picker(L("入學學年度"), selection: $entryYear) { ForEach(o.years, id: \.self) { y in Text(F("{0} 學年度入學", y)).tag(y) } }
                         .pickerStyle(.menu).tint(Fomo.ink).frame(maxWidth: .infinity, alignment: .leading).fieldBox()
                 }
             }
-            Picker(L("科目類別"), selection: $tab) {
-                Text(L("必修")).tag("REQUIRED"); Text(L("選修")).tag("ELECTIVE"); Text(L("校共同・通識")).tag("GENERAL"); Text(L("搜尋全校")).tag("SEARCH")
+            FlowLayout(spacing: 8) {                         // 四個類別放不進一列的分段控制（字會被截掉），改成會換行的按鈕
+                ForEach(CourseTabs.all, id: \.key) { t in FilterPill(text: L(t.name), on: tab == t.key) { tab = t.key } }
             }
-            .pickerStyle(.segmented)
             if !hint.isEmpty { Text(hint).font(.caption).foregroundStyle(Fomo.muted).fixedSize(horizontal: false, vertical: true) }
             if tab == "SEARCH" {
                 HStack(spacing: 8) {
@@ -100,11 +99,20 @@ struct CoursePickerView: View {
                 if let s = c.skills { Text("→ " + S(s)).font(.caption).foregroundStyle(Fomo.muted).fixedSize(horizontal: false, vertical: true) }
                 if let p = c.pendingSkills { Text(F("（待核准：{0}）", S(p))).font(.caption).foregroundStyle(Fomo.faint) }
                 if c.skills == nil {
-                    Picker(L("這門課對應的技能"), selection: Binding(get: { pickedSkill[c.id] ?? 0 }, set: { pickedSkill[c.id] = $0 == 0 ? nil : $0 })) {
-                        Text(L("尚無對照，自填技能…")).tag(0)
-                        ForEach(app.meta?.skills ?? []) { s in Text(S(s.category) + "｜" + S(s.name)).tag(s.id) }
+                    Menu {
+                        Picker(L("這門課對應的技能"), selection: Binding(get: { pickedSkill[c.id] ?? 0 }, set: { pickedSkill[c.id] = $0 == 0 ? nil : $0 })) {
+                            Text(L("尚無對照，自填技能…")).tag(0)
+                            ForEach(SkillGroups.of(app.meta?.skills ?? []), id: \.category) { g in
+                                Section(S(g.category)) { ForEach(g.items) { s in Text(S(s.name)).tag(s.id) } }
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 3) {
+                            Text(pickedName(c) ?? L("尚無對照，自填技能…")).multilineTextAlignment(.leading)
+                            Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .bold))
+                        }
+                        .font(.caption.weight(.heavy)).foregroundStyle(Fomo.orangeDark).padding(.vertical, 3)
                     }
-                    .pickerStyle(.menu).tint(Fomo.orangeDark).font(.caption)
                 }
             }
             Spacer(minLength: 4)
@@ -113,13 +121,19 @@ struct CoursePickerView: View {
         }
     }
 
+    /// 這門課自己選的技能（還沒選是 nil）
+    private func pickedName(_ c: Course) -> String? {
+        guard let id = pickedSkill[c.id], let s = app.meta?.skills.first(where: { $0.id == id }) else { return nil }
+        return F("自填技能：{0}", S(s.name))
+    }
+
     private func detail(_ c: Course) -> String {
         var parts: [String] = []
         if let gy = c.gradeYear { parts.append(F("{0} 年級", gy) + (c.term.map { F(" 第 {0} 學期", $0) } ?? "")) }
         if let cr = c.credits { parts.append(F("{0} 學分", cr.truncatingRemainder(dividingBy: 1) == 0 ? String(Int(cr)) : String(cr))) }
         if let code = c.code { parts.append(code) }
         if tab == "SEARCH" { parts.append(joined([c.department.map { S($0) } ?? L("校共同／通識"), F("{0} 學年度", c.entryYear ?? 0), Labels.degree[c.degree ?? ""].map { L($0) }], " · ")) }
-        if let g = c.groupCode { parts.append("（" + g + "）") }
+        if let g = c.groupCode { parts.append(F("（{0}）", g)) }
         return parts.joined(separator: " · ")
     }
 
@@ -151,3 +165,6 @@ struct CoursePickerView: View {
         if ok { app.notify(F("已儲存 {0} 筆成績，技能已重新整理", n), .success); saved(); await reload() }
     }
 }
+
+/// 科目清單的四個類別
+enum CourseTabs { static let all: [(key: String, name: String)] = [("REQUIRED", "必修"), ("ELECTIVE", "選修"), ("GENERAL", "校共同・通識"), ("SEARCH", "搜尋全校")] }

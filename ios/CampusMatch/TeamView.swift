@@ -151,7 +151,7 @@ struct TeamView: View {
             } else if let f = fit {
                 T("目前還不能申請這一隊").font(.subheadline.weight(.heavy)).foregroundStyle(Fomo.ink)
                 VStack(alignment: .leading, spacing: 4) {
-                    ForEach(f.blocked, id: \.self) { b in Text("・" + S(b)).font(.footnote).foregroundStyle(Fomo.ink).fixedSize(horizontal: false, vertical: true) }
+                    ForEach(f.blocked, id: \.self) { b in Text("• " + S(b)).font(.footnote).foregroundStyle(Fomo.ink).fixedSize(horizontal: false, vertical: true) }
                 }
                 T("技能是從個人頁的修課、證照、作品與得獎整理出來的。").font(.caption).foregroundStyle(Fomo.muted).fixedSize(horizontal: false, vertical: true)
                 Button(L("到個人頁補上經驗")) { Task { await app.open(link: "/profile") } }.buttonStyle(.fomo(.white, small: true))
@@ -261,8 +261,8 @@ struct TeamView: View {
             }
             Text(t.manageHint).font(.caption).foregroundStyle(Fomo.muted).fixedSize(horizontal: false, vertical: true)
             if t.canChange {
-                Stepper(value: $need, in: 0...max(0, t.needMax)) { Text(F("還缺幾人：{0}", need)).font(.subheadline.weight(.heavy)).foregroundStyle(Fomo.ink) }
-                Stepper(value: $hours, in: 1...40) { Text(F("每週需要幾小時：{0}", hours)).font(.subheadline.weight(.heavy)).foregroundStyle(Fomo.ink) }
+                Stepper(value: $need, in: 0...max(0, t.needMax)) { Text(L("還缺幾人") + P("：") + "\(need)").font(.subheadline.weight(.heavy)).foregroundStyle(Fomo.ink) }
+                Stepper(value: $hours, in: 1...40) { Text(L("每週需要幾小時") + P("：") + "\(hours)").font(.subheadline.weight(.heavy)).foregroundStyle(Fomo.ink) }
                 Button(L("儲存調整")) { Task { await saveRecruit(t) } }.buttonStyle(.fomo(.primary, small: true)).disabled(busy || (need == t.need && hours == (t.hoursPerWeek ?? hours)))
                 Text(t.recruitHint).font(.caption).foregroundStyle(Fomo.muted).fixedSize(horizontal: false, vertical: true)
             }

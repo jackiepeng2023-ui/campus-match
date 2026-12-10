@@ -24,6 +24,8 @@ targets:
       path: CampusMatch/Info.plist
       properties:
         CFBundleDisplayName: Fomo鬆
+        CFBundleDevelopmentRegion: zh-Hant      # 系統自己的文字（複製／貼上選單、鍵盤上的「完成」）跟著裝置語言，中文或英文
+        CFBundleLocalizations: [zh-Hant, en]
         UILaunchScreen: {}
         UIBackgroundModes: [remote-notification]
         NSAppTransportSecurity:

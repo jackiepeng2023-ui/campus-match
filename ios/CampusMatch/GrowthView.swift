@@ -142,7 +142,7 @@ struct GrowthPromptView: View {
         .task {
             await loadStatus(first: true)
             if DevShots.active, DevShots.flag("advice") || DevShots.flag("answer") || DevShots.flag("prompt") {      // 畫面快照：直接帶到確認視窗、回答或 Prompt（開發工具用的文字，不翻譯）
-                goal = "畢業後成為前端工程師"; question = "下學期該補什麼、該參加哪種比賽？"
+                goal = DevShots.sampleGoal; question = DevShots.sampleQuestion
                 if DevShots.flag("prompt") { await gen() } else { await ask() }
                 if DevShots.flag("answer"), let p = confirm { await send(p) }
             }
@@ -223,7 +223,7 @@ struct GrowthPromptView: View {
                     if !sheetNote.isEmpty { urgent(sheetNote) }
                     Text(p.intro).font(.subheadline).foregroundStyle(Fomo.ink).fixedSize(horizontal: false, vertical: true)
                     VStack(alignment: .leading, spacing: 5) {
-                        ForEach(p.bullets, id: \.self) { b in Text("・" + b).font(.footnote).foregroundStyle(Fomo.ink).fixedSize(horizontal: false, vertical: true) }
+                        ForEach(p.bullets, id: \.self) { b in Text("• " + b).font(.footnote).foregroundStyle(Fomo.ink).fixedSize(horizontal: false, vertical: true) }
                     }
                     T("這一次會送出的內容").font(.footnote.weight(.heavy)).foregroundStyle(Fomo.ink)
                     mono(p.text)
@@ -287,7 +287,7 @@ struct GrowthPromptView: View {
             confirm = nil
             await loadStatus(first: false)
             if ["LLM_DISABLED", "NO_CONSENT", "LLM_FAILED", "LLM_NO_ANSWER", "DAILY_LIMIT"].contains(code) {      // 退回複製的方式：先把 Prompt 產生好
-                fallback = error.localizedDescription + L("已經幫你把 Prompt 產生好了。")
+                fallback = F("{0}已經幫你把 Prompt 產生好了。", error.localizedDescription)
                 await gen()
             }
         }

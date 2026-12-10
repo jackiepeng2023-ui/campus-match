@@ -84,10 +84,3 @@ struct OfflineBar: View {
             .background(Fomo.yellow)
     }
 }
-
-/// 還沒做完的畫面（下一個階段補上）
-struct ComingSoonView: View {
-    var body: some View {
-        PageScroll { EmptyState(title: L("這一頁還在製作中"), note: L("先用網頁版操作這一步，App 下一版會補上。"), pose: .phone).softCard() }
-    }
-}

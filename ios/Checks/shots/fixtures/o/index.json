@@ -1,6 +1,6 @@
 {
  "note": "student001 當隊長：招募中，一位隊友、一筆申請等她回覆、一筆邀請等對方回覆",
- "serverTime": "2026-12-08T07:17:54.363261771Z",
+ "serverTime": "2026-12-08T08:08:12.181631537Z",
  "routes": {
   "GET /cases/28": "../o/cases_28.json",
   "GET /cases/28/conversation": "cases_28_conversation.json",
@@ -22,6 +22,7 @@
   "GET /me/engagements": "../a/me_engagements.json",
   "GET /me/notifications": "me_notifications.json",
   "GET /meta": "../a/meta.json",
+  "GET /meta/i18n/en": "../a/meta_i18n_en.json",
   "GET /people": "people_page=1_size=20.json",
   "GET /people?caseId=28&page=1&size=20": "people_caseId=28_page=1_size=20.json",
   "GET /people?page=1&size=20": "people_page=1_size=20.json",

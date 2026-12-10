@@ -101,7 +101,7 @@ struct ProfileEditView: View {
             Button(L("儲存")) { Task { await save(ProfileBody(intro: intro, avatar: avatar), L("已儲存")) } }.buttonStyle(.fomo(.primary, small: true)).disabled(busy)
         }
         VStack(alignment: .leading, spacing: 6) {
-            small(L("AI 助理的同意、畢業與刪除帳號在個人管理中心的「帳號設定」。"))
+            small(L("AI 助理的同意、畢業與刪除帳號在") + L("個人管理中心的「帳號設定」") + P("。"))
             Button(L("到帳號設定")) { Task { await app.open(link: "/account?tab=settings") } }.buttonStyle(.fomo(.white, small: true))
         }
     }
@@ -198,7 +198,7 @@ struct ProfileEditView: View {
             if cred.type == "CERTIFICATE" {
                 Picker(L("證照"), selection: $cred.catalogId) {
                     Text(L("不在對照表內（自行填寫）")).tag(0)
-                    ForEach(app.meta?.certificateCatalog ?? []) { c in Text(S(c.name) + (c.skills.map { "｜" + S($0) } ?? "")).tag(c.id) }
+                    ForEach(app.meta?.certificateCatalog ?? []) { c in Text(S(c.name) + (c.skills.map { P("｜") + S($0) } ?? "")).tag(c.id) }
                 }
                 .pickerStyle(.menu).tint(Fomo.ink).frame(maxWidth: .infinity, alignment: .leading).fieldBox()
                 if cred.fromCatalog { small(L("對照表內的證照：對應的技能由對照表決定，不用自己選。")) }
@@ -211,7 +211,7 @@ struct ProfileEditView: View {
             }
             OptionalDateField(label: L("取得日期"), date: $cred.obtainedOn)
             TextField(L("證明連結（選填，https://…）"), text: $cred.proofUrl).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled().fieldBox()
-            Button(L(cred.type == "CERTIFICATE" ? "新增證照" : "新增作品集")) { Task { await addCredential() } }
+            Button(F("新增{0}", L(cred.type == "CERTIFICATE" ? "證照" : "作品集"))) { Task { await addCredential() } }
                 .buttonStyle(.fomo(.primary, small: true)).disabled(busy || !cred.ready)
         }
     }
@@ -459,7 +459,7 @@ struct SkillPickerView: View {
                 SkillMenu(selection: $pick, placeholder: L("選擇技能…"))
                 Button(L("加入")) { if pick > 0, !selection.contains(pick), selection.count < max { selection.append(pick) }; pick = 0 }
                     .buttonStyle(.fomo(.white, small: true)).disabled(pick == 0 || selection.count >= max || selection.contains(pick))
-                Text("\(selection.count)／\(max)").font(.caption).foregroundStyle(Fomo.muted)
+                Text(F("{0}／{1}", selection.count, max)).font(.caption).foregroundStyle(Fomo.muted)
             }
             if !selection.isEmpty {
                 FlowLayout(spacing: 6) {

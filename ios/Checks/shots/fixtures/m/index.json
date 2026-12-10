@@ -1,6 +1,6 @@
 {
  "note": "隊員：已成隊",
- "serverTime": "2026-12-08T07:17:54.827154322Z",
+ "serverTime": "2026-12-08T08:08:12.615350685Z",
  "routes": {
   "GET /cases/28": "../m/cases_28.json",
   "GET /cases/28/conversation": "../o/cases_28_conversation.json",
@@ -17,6 +17,7 @@
   "GET /me/engagements": "me_engagements.json",
   "GET /me/notifications": "me_notifications.json",
   "GET /meta": "../a/meta.json",
+  "GET /meta/i18n/en": "../a/meta_i18n_en.json",
   "GET /teachers/ranking": "teachers_ranking_competitionId=6_page=1_size=12.json",
   "GET /teachers/ranking?competitionId=6&page=1&size=12": "teachers_ranking_competitionId=6_page=1_size=12.json",
   "GET /users/12/resume": "users_12_resume.json"

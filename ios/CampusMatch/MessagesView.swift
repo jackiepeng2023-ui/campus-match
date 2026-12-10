@@ -155,7 +155,7 @@ struct ChatView: View {
                 }
                 HStack(spacing: 8) {
                     HStack(spacing: -6) { ForEach((c.members ?? []).prefix(4)) { m in AvatarView(name: m.name, size: 28, ring: true) } }
-                    Text(F("{0} 人", "\((c.members ?? []).count)" + (team.map { "／\($0.teamSize)" } ?? ""))).font(.footnote.weight(.heavy)).foregroundStyle(Fomo.ink)
+                    Text(F("{0} 人", "\((c.members ?? []).count)" + (team.map { F("／{0}", $0.teamSize) } ?? ""))).font(.footnote.weight(.heavy)).foregroundStyle(Fomo.ink)
                     Spacer(minLength: 0)
                     Button(L("成員與邀請")) { app.push(.team(c.team.id), on: .teams) }.buttonStyle(.fomo(.white, small: true))
                 }
@@ -344,7 +344,7 @@ struct SystemLine: View {
     let text: String
     let time: String
     var body: some View {
-        (Text(text) + Text(time.isEmpty ? "" : "　" + time).foregroundStyle(Fomo.faint))
+        (Text(text) + Text(time.isEmpty ? "" : P("　") + time).foregroundStyle(Fomo.faint))
             .font(.caption).foregroundStyle(Fomo.muted).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 12).padding(.vertical, 5)
             .background(Fomo.cream).clipShape(Capsule())

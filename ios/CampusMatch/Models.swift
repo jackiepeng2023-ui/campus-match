@@ -42,7 +42,7 @@ struct Me: Codable, Identifiable {
     let credentials: [Credential]; let levelBands: [LevelBand]; let aiConsent: Bool
     let unreadNotifications: Int
     /// 3.1：履歷與合作偏好、每週已經排掉的時數、帳號存的語言（zh-TW／en，沒存過是空的）
-    let profile: Profile?; let committedHours: Int?; let locale: String?
+    let profile: Profile?; let committedHours: Int?; var locale: String?
     /// 這個帳號的信箱收不收得到通知信（示範與測試帳號的信箱不是真的）
     let emailNotifications: Bool?
     var isAdmin: Bool { role == "ADMIN" }
@@ -143,20 +143,6 @@ enum ServerClock {
     static func sync(header: String?) { if let d = Fmt.date(header) { skew = d.timeIntervalSinceNow } }
 }
 
-// ---------- 介面文字 ----------
-/// 介面文字都經過這兩個函式：中文原文就是鍵。目前原樣回傳；之後加英文時在這裡查字典，畫面不用再改。
-func L(_ zh: String) -> String { zh }
-/// 帶參數的句子：F("剩 {0} 天", 3)
-func F(_ zh: String, _ args: CustomStringConvertible...) -> String {
-    var s = L(zh)
-    for (i, a) in args.enumerated() { s = s.replacingOccurrences(of: "{\(i)}", with: a.description) }
-    return s
-}
-/// 伺服器回來的文字（錯誤訊息、通知、系統訊息、固定選項）：之後加英文時在這裡換；目前原樣回傳
-func S(_ serverText: String) -> String { serverText }
-/// 同上，給可能是空的欄位用
-func So(_ serverText: String?) -> String? { serverText.map { S($0) } }
-
 enum Labels {
     static let status = ["DRAFT": "草稿", "OPEN": "招募中", "FORMED": "已成隊", "IN_PROGRESS": "已報名", "CLOSING": "結束確認中", "CLOSED": "已結束", "CANCELLED": "已解散", "EXPIRED": "截止未成隊"]
     static let eng = ["PENDING": "等回覆", "ACCEPTED": "已成為隊友", "DECLINED": "已婉拒", "WITHDRAWN": "已取消", "EXPIRED": "回覆截止時間已到，自動結束", "FULL": "名額已滿，自動結束",
@@ -189,7 +175,7 @@ enum Labels {
     }
     static func bands(_ b: [LevelBand]) -> String {
         let l = b.filter { $0.degreeGroup == nil || $0.degreeGroup == "BACHELOR" }.sorted { $0.tier < $1.tier }
-        return l.enumerated().map { i, x in "\(S(x.name)) \(x.minScore)–\(i + 1 < l.count ? l[i + 1].minScore - 1 : 100)" }.joined(separator: "、")
+        return l.enumerated().map { i, x in "\(S(x.name)) \(x.minScore)–\(i + 1 < l.count ? l[i + 1].minScore - 1 : 100)" }.joined(separator: P("、"))
     }
     /// 可合作時段的一句話摘要。slots 是「星期-時段」的清單（星期 0–6 一到日、時段 0–3 上午到晚上）
     static func slotSummary(_ slots: [String]) -> String {
@@ -198,13 +184,13 @@ enum Labels {
         func take(_ keys: [String]) -> Bool { if keys.allSatisfy({ has.contains($0) }) { keys.forEach { has.remove($0) }; return true }; return false }
         var parts: [String] = []
         if take([5, 6].flatMap { d in (0..<4).map { "\(d)-\($0)" } }) { parts.append(L("週末整天")) }
-        for (t, name) in periods.enumerated() where take((0..<5).map { "\($0)-\(t)" }) { parts.append(L("平日" + name)) }
-        for (t, name) in periods.enumerated() where take([5, 6].map { "\($0)-\(t)" }) { parts.append(L("週末" + name)) }
+        for (t, name) in periods.enumerated() where take((0..<5).map { "\($0)-\(t)" }) { parts.append(F("平日{0}", name)) }
+        for (t, name) in periods.enumerated() where take([5, 6].map { "\($0)-\(t)" }) { parts.append(F("週末{0}", name)) }
         for (d, day) in days.enumerated() {
             let ps = periods.enumerated().filter { has.contains("\(d)-\($0.offset)") }.map { L($0.element) }
-            if !ps.isEmpty { parts.append(L(day) + ps.joined(separator: "、")) }
+            if !ps.isEmpty { parts.append(I18n.isEn ? L(day) + " " + ps.joined(separator: ", ") : day + ps.joined(separator: "、")) }
         }
-        return parts.count > 4 ? F("{0} 等 {1} 個時段", parts.prefix(4).joined(separator: "；"), slots.count) : parts.joined(separator: "；")
+        return parts.count > 4 ? F("{0} 等 {1} 個時段", parts.prefix(4).joined(separator: P("；")), slots.count) : parts.joined(separator: P("；"))
     }
 }
 
@@ -223,25 +209,26 @@ enum Fmt {
         }
         return iso.date(from: s) ?? isoNoFrac.date(from: s)
     }
-    private static func formatter(_ format: String) -> DateFormatter { let f = DateFormatter(); f.locale = Locale(identifier: "zh_TW"); f.dateFormat = format; return f }
-    /// "12/08 14:30"
-    static func time(_ s: String?) -> String { guard let d = date(s) else { return String((s ?? "").prefix(10)) }; return formatter("MM/dd HH:mm").string(from: d) }
+    private static func formatter(_ format: String) -> DateFormatter { let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = format; return f }
+    /// "12/08 14:30"；英文 "Dec 8, 14:30"（兩種語言都是 24 小時制）
+    static func time(_ s: String?) -> String { guard let d = date(s) else { return String((s ?? "").prefix(10)) }; return formatter(I18n.isEn ? "MMM d, HH:mm" : "MM/dd HH:mm").string(from: d) }
     /// "14:30"（24 小時制）
     static func clock(_ s: String?) -> String { guard let d = date(s) else { return "" }; return formatter("HH:mm").string(from: d) }
     static func day(_ s: String?) -> String { String((s ?? "").prefix(10)) }
-    /// 2026-11-30 → 11/30
+    /// 2026-11-30 → 11/30；英文 Nov 30
     static func md(_ s: String?) -> String {
         let p = String((s ?? "").prefix(10)).split(separator: "-")
         guard p.count == 3, let m = Int(p[1]), let d = Int(p[2]) else { return "" }
-        return "\(m)/\(d)"
+        return I18n.monthDay(m, d)
     }
-    /// 2026-11-30 → 11/30（一）
+    /// 2026-11-30 → 11/30（一）；英文 Mon, Nov 30
     static func mdw(_ s: String?) -> String {
         let p = String((s ?? "").prefix(10)).split(separator: "-")
         guard p.count == 3, let y = Int(p[0]), let m = Int(p[1]), let d = Int(p[2]) else { return "" }
         var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(identifier: "UTC")!
-        guard let date = cal.date(from: DateComponents(year: y, month: m, day: d)) else { return "\(m)/\(d)" }
-        return "\(m)/\(d)（\(L(week[cal.component(.weekday, from: date) - 1]))）"
+        guard let date = cal.date(from: DateComponents(year: y, month: m, day: d)) else { return I18n.monthDay(m, d) }
+        let w = cal.component(.weekday, from: date) - 1
+        return I18n.isEn ? "\(I18n.weekday(w)), \(I18n.monthDay(m, d))" : "\(m)/\(d)（\(week[w])）"
     }
     /// 還有幾小時（用伺服器時間算）
     static func hoursLeft(_ s: String?) -> Int { guard let d = date(s) else { return 0 }; return max(0, Int((d.timeIntervalSince(ServerClock.now) / 3600).rounded())) }
@@ -249,11 +236,12 @@ enum Fmt {
         guard let d = daysLeft else { return "" }
         return d < 0 ? L("已截止") : d == 0 ? L("今天截止") : F("剩 {0} 天", d)
     }
-    /// 學士三年級 → 三年級；碩士一年級 → 碩一；博士三年級 → 博三
+    /// 學士三年級 → 三年級；碩士一年級 → 碩一；博士三年級 → 博三。英文：Year 3、Master's Y1、PhD Y3
     static func grade(_ degree: String?, _ year: Int?) -> String {
         guard let y = year else { return "" }
+        if I18n.isEn { return degree == "MASTER" ? "Master's Y\(y)" : degree == "PHD" ? "PhD Y\(y)" : "Year \(y)" }
         let n = y >= 0 && y < numbers.count && !numbers[y].isEmpty ? numbers[y] : String(y)
-        return L(degree == "MASTER" ? "碩" + n : degree == "PHD" ? "博" + n : n + "年級")
+        return degree == "MASTER" ? "碩" + n : degree == "PHD" ? "博" + n : n + "年級"
     }
     static func teamSize(_ min: Int?, _ max: Int?) -> String {
         if max == 1 { return L("個人賽") }
@@ -270,13 +258,13 @@ enum Fmt {
         if diff == 0 { return clock(s) }
         if diff == 1 { return L("昨天") }
         let c = cal.dateComponents([.month, .day], from: d)
-        return "\(c.month ?? 0)/\(c.day ?? 0)"
+        return I18n.monthDay(c.month ?? 0, c.day ?? 0)
     }
     /// 對話裡的日期分隔線：12 月 8 日
     static func dayLabel(_ s: String?) -> String {
         guard let d = date(s) else { return "" }
         let c = Calendar.current.dateComponents([.month, .day], from: d)
-        return F("{0} 月 {1} 日", c.month ?? 0, c.day ?? 0)
+        return I18n.isEn ? I18n.monthDay(c.month ?? 0, c.day ?? 0) : "\(c.month ?? 0) 月 \(c.day ?? 0) 日"
     }
     /// 伺服器的時間 → 台北的日期 2026/12/08（登入頁寫示範模式的系統日期用）
     static func taipeiDate(_ s: String?) -> String? {
@@ -314,17 +302,13 @@ func joined(_ parts: [String?], _ sep: String) -> String { parts.compactMap { $0
 // ---------- 顯示用文字：帳號與履歷 ----------
 extension Me {
     var gradeText: String { Fmt.grade(degree, year) }
-    var whoLine: String { joined([S(department), gradeText], "・") }
+    var whoLine: String { joined([S(department), gradeText], P("・")) }
     var hoursPerWeek: Int { availability?.hoursPerWeek ?? 0 }
     /// 每週時數：自己填的、已經排掉的、還剩的
     var freeHours: Int { max(0, hoursPerWeek - (committedHours ?? 0)) }
-    var hoursLine: String { F("每週可以投入 {0} 小時，已排 {1} 小時，還能投入 {2} 小時", hoursPerWeek, committedHours ?? 0, freeHours) }
-    var skillFooter: String { F("等級：{0}。同一項技能有多筆證據時不疊加、取最高分；分數只有你看得到，別人只看到階級與「已驗證／修課成績／自述」。", Labels.bands(levelBands)) }
 }
-extension UserSkill { var subtitle: String { F("{0} · {1} 筆證據", S(category), evidenceCount) } }
 extension Evidence {
-    var headline: String { F("{0}　{1} 分（{2}）", title, score, S(tier)) }
-    var subline: String { joined([detail, occurredOn], "・") }
+    var subline: String { joined([detail, occurredOn], P("・")) }
     var trustLabel: String { L(verified ? "已驗證" : (type == "COURSE" ? "修課成績" : "自述")) }
 }
 extension Credential {
@@ -341,8 +325,8 @@ extension Grade {
     }
 }
 extension Award {
-    var subtitle: String { "\(L(Labels.level[level] ?? level))・\(L(Labels.rank[rank] ?? rank)) · \(awardDate)" }
+    var subtitle: String { L(Labels.level[level] ?? level) + P("・") + L(Labels.rank[rank] ?? rank) + " · " + awardDate }
     var trustLabel: String { L(verified == true ? "已驗證" : "自述") }
 }
-extension CatalogCertificate { var optionLabel: String { joined([S(name), So(skills)], "｜") } }
-extension MetaSkill { var optionLabel: String { "\(S(category))｜\(S(name))" } }
+extension CatalogCertificate { var optionLabel: String { joined([S(name), So(skills)], P("｜")) } }
+extension MetaSkill { var optionLabel: String { S(category) + P("｜") + S(name) } }

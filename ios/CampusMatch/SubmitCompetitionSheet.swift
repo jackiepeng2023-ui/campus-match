@@ -15,7 +15,7 @@ struct SubmitCompetitionSheet: View {
         NavigationStack {
             PageScroll {
                 VStack(alignment: .leading, spacing: 12) {
-                    T("清單裡沒有的比賽可以投稿。管理員會對照官方公告、補上需要的技能，核准之後才會出現在「找比賽」，也才能用它開隊。只填比賽的公開資訊與官方網址，不要填聯絡人的姓名、電話或 Email。")
+                    (Text(L("清單裡沒有的比賽可以投稿。管理員會對照官方公告、補上需要的技能，")) + Text(L("核准之後")).fontWeight(.heavy) + Text(L("才會出現在「找比賽」，也才能用它開隊。只填比賽的公開資訊與官方網址，不要填聯絡人的姓名、電話或 Email。")))
                         .font(.caption).foregroundStyle(Fomo.muted).fixedSize(horizontal: false, vertical: true)
                     LabeledField(label: L("比賽名稱（必填）")) { TextField(L("照官方公告的全名"), text: $draft.name).fieldBox() }
                     LabeledField(label: L("官方網址（必填）"), hint: L("主辦單位公告或報名頁的網址，管理員要用它核對。")) {
@@ -24,8 +24,8 @@ struct SubmitCompetitionSheet: View {
                     LabeledField(label: L("主辦單位")) { TextField("", text: $draft.organizer).fieldBox() }
                     Toggle(isOn: $draft.hasDeadline) { T("公告有寫報名截止日").font(.footnote.weight(.heavy)).foregroundStyle(Fomo.ink) }.tint(Fomo.green)
                     if draft.hasDeadline { DatePicker(L("報名截止日"), selection: $draft.deadline, displayedComponents: .date).font(.footnote.weight(.heavy)).foregroundStyle(Fomo.ink) }
-                    Stepper(value: $draft.teamMin, in: 0...50) { Text(draft.teamMin > 0 ? F("每隊人數下限：{0}", draft.teamMin) : L("每隊人數下限：公告沒寫")).font(.footnote.weight(.heavy)).foregroundStyle(Fomo.ink) }
-                    Stepper(value: $draft.teamMax, in: 0...50) { Text(draft.teamMax > 0 ? F("每隊人數上限：{0}", draft.teamMax) : L("每隊人數上限：公告沒寫")).font(.footnote.weight(.heavy)).foregroundStyle(Fomo.ink) }
+                    Stepper(value: $draft.teamMin, in: 0...50) { Text(L("每隊人數下限") + P("：") + (draft.teamMin > 0 ? "\(draft.teamMin)" : L("公告沒寫"))).font(.footnote.weight(.heavy)).foregroundStyle(Fomo.ink) }
+                    Stepper(value: $draft.teamMax, in: 0...50) { Text(L("每隊人數上限") + P("：") + (draft.teamMax > 0 ? "\(draft.teamMax)" : L("公告沒寫"))).font(.footnote.weight(.heavy)).foregroundStyle(Fomo.ink) }
                     LabeledField(label: L("指導老師")) {
                         Picker(L("指導老師"), selection: $draft.advisor) { Text(L("公告沒有註明")).tag(""); Text(L("需要")).tag("yes"); Text(L("不需要")).tag("no") }
                             .pickerStyle(.segmented)

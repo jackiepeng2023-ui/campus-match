@@ -423,3 +423,12 @@ struct ToastView: View {
             .accessibilityAddTraits(.isStaticText)
     }
 }
+
+/// 語言切換：每個選項用那個語言自己的寫法，不論現在是哪一種語言都看得懂。按下去整個畫面用新的語言重畫；登入中會把選擇存進帳號
+struct LangSwitch: View {
+    @EnvironmentObject var app: AppState
+    var body: some View {
+        SegmentBar(options: I18n.locales.map { (value: $0.code, label: $0.label) }, selection: Binding(get: { app.lang }, set: { app.setLanguage($0) }))
+            .accessibilityElement(children: .contain).accessibilityLabel(Text("語言 / Language"))          // 兩種語言並列，不經過字典
+    }
+}

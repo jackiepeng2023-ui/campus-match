@@ -1,6 +1,6 @@
 {
  "note": "通過條件、還沒申請的人",
- "serverTime": "2026-12-08T07:17:54.569063024Z",
+ "serverTime": "2026-12-08T08:08:12.404375242Z",
  "routes": {
   "GET /cases/28": "cases_28.json",
   "GET /cases/wall": "cases_wall.json",
@@ -8,6 +8,7 @@
   "GET /conversations": "conversations.json",
   "GET /me": "me.json",
   "GET /me/notifications": "../b/me_notifications.json",
-  "GET /meta": "../a/meta.json"
+  "GET /meta": "../a/meta.json",
+  "GET /meta/i18n/en": "../a/meta_i18n_en.json"
  }
 }

@@ -25,7 +25,7 @@ final class APIClient {
 
     struct RequestError: LocalizedError {
         let status: Int; let code: String; let message: String; let reasons: [String]
-        var errorDescription: String? { reasons.isEmpty ? S(message) : S(message) + "：" + reasons.map { S($0) }.joined(separator: "；") }
+        var errorDescription: String? { reasons.isEmpty ? S(message) : S(message) + P("：") + reasons.map { S($0) }.joined(separator: P("；")) }
     }
 
     private let encoder = JSONEncoder()

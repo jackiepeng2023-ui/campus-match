@@ -7,18 +7,19 @@ struct CampusMatchApp: App {
     @StateObject private var app = AppState()
     @Environment(\.scenePhase) private var scenePhase
 
-    init() { DevShots.prepare() }
+    init() { I18n.start(); DevShots.prepare() }
 
     var body: some Scene {
         WindowGroup {
-            AppRoot()
+            Group {
+                AppRoot().id("\(app.lang)#\(app.dictVersion)")     // 換語言：整個畫面用新的語言重畫一次（停在哪一頁記在 AppState，不會跑掉）
+            }
+                .environment(\.locale, I18n.systemLocale)       // 日期選擇器這類系統元件跟著 App 的語言
                 .environmentObject(app)
                 .preferredColorScheme(.light)                    // 和網頁一樣只有淺色一種外觀
-                .task { await app.bootstrap(); await DevShots.run(app) }
+                .task { await app.bootstrap(); await app.openPending(); await DevShots.run(app) }
                 .onReceive(NotificationCenter.default.publisher(for: .sessionExpired)) { _ in app.logout() }
-                .onReceive(NotificationCenter.default.publisher(for: .openLink)) { note in
-                    if let link = note.object as? String { Task { await app.open(link: link) } }
-                }
+                .onReceive(NotificationCenter.default.publisher(for: .openLink)) { _ in Task { await app.openPending() } }
                 .onChange(of: scenePhase) { _, phase in
                     // 回到前景：連線斷了就立刻重連，並把對話列表與未讀數補回來
                     if phase == .active, app.me != nil { app.realtime.wake(); app.loadConversationsSoon(); Task { await app.refreshUnread() } }
@@ -51,8 +52,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     }
     // 點了推播：後端在推播裡帶 link（和站內通知相同的路徑）
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        if let link = response.notification.request.content.userInfo["link"] as? String {
-            await MainActor.run { NotificationCenter.default.post(name: .openLink, object: link) }
+        if let link = response.notification.request.content.userInfo["link"] as? String, !link.isEmpty {
+            await MainActor.run { PendingLink.value = link; NotificationCenter.default.post(name: .openLink, object: nil) }      // App 還在啟動時先留著，主畫面出來再開
         }
     }
 }

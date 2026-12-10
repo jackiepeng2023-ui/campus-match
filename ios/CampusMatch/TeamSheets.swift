@@ -74,7 +74,7 @@ struct TeamPeekSheet: View {
         } else if t.status == "OPEN", let f = t.fit {
             T("目前還不能申請這一隊").font(.subheadline.weight(.heavy)).foregroundStyle(Fomo.ink)
             VStack(alignment: .leading, spacing: 4) {
-                ForEach(f.blocked, id: \.self) { b in Text("・" + S(b)).font(.footnote).foregroundStyle(Fomo.ink).fixedSize(horizontal: false, vertical: true) }
+                ForEach(f.blocked, id: \.self) { b in Text("• " + S(b)).font(.footnote).foregroundStyle(Fomo.ink).fixedSize(horizontal: false, vertical: true) }
             }
             T("技能是從個人頁的修課、證照、作品與得獎整理出來的。").font(.caption).foregroundStyle(Fomo.muted).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
@@ -174,7 +174,7 @@ struct OpenTeamSheet: View {
             }
             .disabled(!d.wrappedValue.sizeReady).padding(.vertical, 4).fieldBox()
         }
-        LabeledField(label: L("每週需要投入幾小時"), hint: L("隊友每週要有這麼多時間才能加入。") + d.wrappedValue.hoursMine(me ?? app.me)) {
+        LabeledField(label: L("每週需要投入幾小時"), hint: F("隊友每週要有這麼多時間才能加入。{0}", d.wrappedValue.hoursMine(me ?? app.me))) {
             Stepper(value: d.hoursPerWeek, in: 1...40) { Text(F("{0} 小時", d.wrappedValue.hoursPerWeek)).font(.subheadline.weight(.heavy)).foregroundStyle(Fomo.ink) }
                 .padding(.vertical, 4).fieldBox()
         }
@@ -205,10 +205,10 @@ struct OpenTeamSheet: View {
                     T("這場比賽還沒有每隊人數的資料。請打開官方公告，把上下限填進來；系統會通知管理員補資料。").font(.caption).foregroundStyle(Fomo.muted).fixedSize(horizontal: false, vertical: true)
                 }
                 Stepper(value: Binding(get: { d.wrappedValue.sizeMin ?? 1 }, set: { draft?.setSize(min: $0, max: draft?.sizeMax) }), in: 1...50) {
-                    Text(d.wrappedValue.sizeMin.map { F("至少 {0} 人", $0) } ?? L("至少：還沒填")).font(.subheadline).foregroundStyle(Fomo.ink)
+                    Text(d.wrappedValue.sizeMin.map { F("至少 {0} 人", $0) } ?? L("至少") + P("：") + L("還沒填")).font(.subheadline).foregroundStyle(Fomo.ink)
                 }
                 Stepper(value: Binding(get: { d.wrappedValue.sizeMax ?? 1 }, set: { draft?.setSize(min: draft?.sizeMin, max: $0) }), in: 1...50) {
-                    Text(d.wrappedValue.sizeMax.map { F("最多 {0} 人", $0) } ?? L("最多：還沒填")).font(.subheadline).foregroundStyle(Fomo.ink)
+                    Text(d.wrappedValue.sizeMax.map { F("最多 {0} 人", $0) } ?? L("最多") + P("：") + L("還沒填")).font(.subheadline).foregroundStyle(Fomo.ink)
                 }
                 if let url = c.link { Link(destination: url) { Label(L("看官方公告"), systemImage: "arrow.up.right.square") }.buttonStyle(.fomo(.white, small: true)) }
             }
@@ -292,7 +292,7 @@ struct OpenTeamSheet: View {
             if competitionId == nil && picked != id { return }
             var d = OpenTeamDraft(c)
             if DevShots.flag("filled") {                        // 畫面快照用：先填好一份，才看得到表單下半段
-                d.title = "太陽能小隊"; d.confirmed = d.sizeReady; d.intro = "想認真打進決賽，每週固定討論一次。"
+                d.title = DevShots.sampleTeam; d.confirmed = d.sizeReady; d.intro = DevShots.sampleIntro
                 for s in c.skills.prefix(3) { _ = d.toggle(s.skillId) }
                 if let first = d.picked.first { d.toggleMust(first) }
             }

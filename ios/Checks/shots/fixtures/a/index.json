@@ -1,6 +1,6 @@
 {
  "note": "student001 剛登入：收到一筆邀請、有一支已結束的隊伍等她給回饋",
- "serverTime": "2026-12-08T07:17:50.578393253Z",
+ "serverTime": "2026-12-08T08:08:08.616364305Z",
  "routes": {
   "GET /agents/competitions?limit=6": "agents_competitions_limit=6.json",
   "GET /assistant/sessions": "assistant_sessions.json",
@@ -35,6 +35,7 @@
   "GET /me/reviews": "me_reviews.json",
   "GET /me/wanted-competitions": "me_wanted-competitions.json",
   "GET /meta": "meta.json",
+  "GET /meta/i18n/en": "meta_i18n_en.json",
   "GET /people": "people_page=1_size=20.json",
   "GET /people?page=1&size=20": "people_page=1_size=20.json",
   "GET /teachers/ranking": "teachers_ranking_page=1_size=12.json",

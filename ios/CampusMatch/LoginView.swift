@@ -47,6 +47,7 @@ struct LoginView: View {
 
     var body: some View {
         PageScroll {
+            HStack { Spacer(minLength: 0); LangSwitch().frame(maxWidth: 240) }
             HStack(alignment: .bottom, spacing: 12) {
                 Squirrel(pose: .stand, size: 132)
                 VStack(alignment: .leading, spacing: 4) {
@@ -99,7 +100,7 @@ struct LoginView: View {
         var s = L("示範資料裡的人名、隊名都是虛構的。")
         if let base = app.meta?.demoDate?.replacingOccurrences(of: "-", with: "/") {
             let today = Fmt.taipeiDate(app.meta?.now) ?? base
-            s += F("示範模式的系統日期是 {0}", today) + (today == base ? L("（示範資料的基準日）") : F("（從基準日 {0} 起算）", base)) + L("，不一定是真實的今天。")
+            s += F("示範模式的系統日期是 {0}{1}，不一定是真實的今天。", today, today == base ? L("（示範資料的基準日）") : F("（從基準日 {0} 起算）", base))
         }
         return s
     }
@@ -153,6 +154,8 @@ struct RegisterForm {
 struct RegisterFields: View {
     @Binding var form: RegisterForm
     let meta: Meta?
+    /// 英文介面時，同意內容改看中文原文
+    @State private var zhTerms = false
 
     private var colleges: [College] { College.group(meta?.departments ?? []) }
 
@@ -200,18 +203,26 @@ struct RegisterFields: View {
             }
             VStack(alignment: .leading, spacing: 12) {
                 CheckRow(on: $form.consent) {
-                    (Text(L("必要")).fontWeight(.heavy) + Text("｜" + Terms.required(mail: meta?.mailEnabled == true, version: meta?.termsVersion ?? "")))
+                    terms { Text(L("必要")).fontWeight(.heavy) + Text(P("｜") + Terms.required(mail: meta?.mailEnabled == true, version: meta?.termsVersion ?? "")) }
                 }
                 CheckRow(on: $form.aiConsent) {
-                    (Text(L("選填")).fontWeight(.heavy) + Text("｜" + Terms.aiBefore) + Text(Terms.aiUnderlined).underline() + Text(Terms.aiAfter))
+                    terms { Text(L("選填")).fontWeight(.heavy) + Text(P("｜") + Terms.aiBefore) + Text(Terms.aiUnderlined).underline() + Text(Terms.aiAfter) }
                 }
             }
             .padding(14).background(Fomo.bg).clipShape(RoundedRectangle(cornerRadius: 14))
+            if I18n.isEn {                                       // 英文是參考用的翻譯，以中文版為準：可以在同一個位置切回中文原文來看（D116）
+                VStack(alignment: .leading, spacing: 4) {
+                    T("這兩段同意內容的英文是參考用的翻譯，以繁體中文版為準。").font(.caption).foregroundStyle(Fomo.muted).fixedSize(horizontal: false, vertical: true)
+                    Button(zhTerms ? "Show the English translation" : "查看中文原文") { zhTerms.toggle() }.buttonStyle(.fomo(.ghost, small: true))      // 兩種寫法都固定，不經過字典
+                }
+            }
         }
         .onAppear { if form.departmentId == 0 { form.departmentId = meta?.departments.first?.id ?? 1 }; syncEntryYear() }
         .onChange(of: form.year) { _, _ in syncEntryYear() }
         .onChange(of: meta?.currentAcademicYear) { _, _ in if form.departmentId == 0 { form.departmentId = meta?.departments.first?.id ?? 1 }; syncEntryYear() }
     }
+    /// 同意內容：按了「查看中文原文」就用中文原文組字
+    private func terms(_ build: () -> Text) -> Text { zhTerms ? I18n.withChinese(build) : build() }
     /// 還沒自己改過入學學年度時，跟著年級推算
     private func syncEntryYear() {
         guard !form.entryTouched, let current = meta?.currentAcademicYear else { return }

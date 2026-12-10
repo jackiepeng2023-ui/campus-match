@@ -61,6 +61,7 @@ class Persona:
         self.dir = os.path.join(OUT, name)
         os.makedirs(self.dir)
         self.meta = self.get("/meta")
+        self.get("/meta/i18n/en")                 # 英文介面要的字典（固定選項與系統訊息）；每個角色都一樣，只會存一份
         self.me = self.get("/me")
         self.conversations = self.get("/conversations")
         self.get("/me/notifications")
@@ -257,7 +258,8 @@ def main():
         {"name": "69-growth-prompt", "persona": "a", "link": "/profile?tab=growth", "flags": ["prompt"], "pages": 7},
         {"name": "71-account-settings", "persona": "a", "link": "/account?tab=settings", "pages": 3},
         {"name": "80-assistant", "persona": "a", "link": "/assistant"},
-        {"name": "81-assistant-session", "persona": "a", "link": "/assistant", "flags": [f"session={session}"], "pages": 8},
+        {"name": "81-assistant-session", "persona": "a", "link": "/assistant", "flags": [f"session={session}"], "pages": 12},
+        {"name": "81-assistant-session-end", "persona": "a", "link": "/assistant", "flags": [f"session={session}", "end"]},
         {"name": "82-assistant-history", "persona": "a", "link": "/assistant", "flags": ["history"]},
     ]
     if ended: tour.append({"name": "73-review", "persona": "a", "link": f"/cases/{ended['id']}/review", "pages": 3})
@@ -411,6 +413,20 @@ def main():
     ]
     z.close()
 
+    # ---- 英文介面：挑幾頁用英文再拍一次（排在最後，語言只切換一次）----
+    tour += [
+        {"name": "90-en-login", "signedOut": True, "lang": "en"},
+        {"name": "91-en-register", "signedOut": True, "lang": "en", "flags": ["register"], "pages": 4},
+        {"name": "92-en-competitions", "persona": "a", "lang": "en", "link": "/competitions", "pages": 2},
+        {"name": "93-en-team-owner", "persona": "o", "lang": "en", "link": f"/teams/{team['id']}", "pages": 3},
+        {"name": "94-en-chat-team", "persona": "r", "lang": "en", "link": f"/messages/{groupA}", "flags": ["track"]},
+        {"name": "95-en-profile", "persona": "a", "lang": "en", "link": "/profile", "pages": 3},
+        {"name": "96-en-edit-skills", "persona": "a", "lang": "en", "link": "/profile?tab=edit&sec=skills", "flags": ["evidence"], "pages": 2},
+        {"name": "97-en-growth", "persona": "a", "lang": "en", "link": "/profile?tab=growth", "pages": 3},
+        {"name": "98-en-account-settings", "persona": "a", "lang": "en", "link": "/account?tab=settings", "pages": 3},
+        {"name": "99-en-assistant", "persona": "a", "lang": "en", "link": "/assistant", "flags": [f"session={session}"], "pages": 5},
+        {"name": "99-en-notifications", "persona": "o", "lang": "en", "link": "/notifications"},
+    ]
     tour.sort(key=lambda s: s["name"])
     with open(os.path.join(HERE, "tour.json"), "w", encoding="utf-8") as f:
         f.write("[\n" + ",\n".join(" " + json.dumps(s, ensure_ascii=False) for s in tour) + "\n]\n")

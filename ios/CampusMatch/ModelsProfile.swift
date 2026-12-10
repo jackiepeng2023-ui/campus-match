@@ -17,7 +17,7 @@ extension GrowthAdviceStatus {
     /// 「請 AI 回答」不能用的說明；可以用是 nil
     var offText: String? {
         if reason == "NO_CONSENT" { return L("你還沒開啟「AI 助理使用外部語言模型」的同意，所以這裡不會把資料送到外部的 AI。要用的話先到個人管理中心的「帳號設定」開啟；不開啟也可以用方式二自己複製去貼。") }
-        if !available { return L(reason == "SWITCH_OFF" ? "管理員把 AI 功能關掉了" : "這個環境沒有接上 AI") + L("，請用方式二自己複製去貼。") }
+        if !available { return F("{0}，請用方式二自己複製去貼。", L(reason == "SWITCH_OFF" ? "管理員把 AI 功能關掉了" : "這個環境沒有接上 AI")) }
         return nil
     }
     var leftText: String { F("今天還能問 {0} 次", left) }
@@ -26,8 +26,8 @@ extension GrowthAdviceStatus {
 extension AdvicePreview {
     var intro: String { F("按「同意並送出」之後，下面這段內容會傳到 {0}，由模型 {1} 回答。這是這一次要送出的全部內容。", recipient, model ?? "") }
     var bullets: [String] {
-        var out = [F("會送：{0}。", (sections.map { S($0.label) } + [L("你寫的成長目標與問題")]).joined(separator: "、")),
-                   F("不會送：{0}。", notSent.map { S($0) }.joined(separator: "、"))]
+        var out = [F("會送：{0}。", (sections.map { S($0.label) } + [L("你寫的成長目標與問題")]).joined(separator: P("、"))),
+                   F("不會送：{0}。", notSent.map { S($0) }.joined(separator: P("、")))]
         if masked > 0 { out.append(F("你寫的文字裡有 {0} 處姓名或聯絡方式，已經換成代號。", masked)) }
         out.append(L("平台不保存這段內容與 AI 的回答，只記錄你這一次同意的時間、帶了哪幾段，以及用量。"))
         out.append(F("今天還能問 {0} 次（每天 {1} 次）。", left, dailyLimit))
@@ -45,7 +45,7 @@ extension Competition {
     /// 還缺的技能：完全沒有的在前，階級還不夠的在後
     var lacking: [SkillItem] { (gaps ?? []) + (weaknesses ?? []) }
     var growthDeadline: String { applyDeadline.map { F("報名截止 {0}（{1}）", Fmt.md($0), Fmt.leftText(daysLeft)) } ?? L("報名日期未公告") }
-    var growthWarning: String? { guard let b = blockedBy, !b.isEmpty else { return nil }; return F("注意：{0}", b.map { S($0) }.joined(separator: "；")) }
+    var growthWarning: String? { guard let b = blockedBy, !b.isEmpty else { return nil }; return F("注意：{0}", b.map { S($0) }.joined(separator: P("；"))) }
 }
 extension SkillItem {
     /// 簡報設計（目前初階，要中階）
@@ -119,12 +119,12 @@ extension Me {
     func channelsText(_ m: Meta?) -> String {
         guard let m = m else { return L("通知會出現在站內的通知中心。") }
         let mail = m.mailEnabled == true, push = m.pushEnabled == true, mailed = mail && emailNotifications == true
-        let extra = joined([mailed ? F("寄到你註冊的信箱（{0}）", email) : nil, push ? L("推播到已登記的手機 App") : nil], "、")
+        let extra = joined([mailed ? F("寄到你註冊的信箱（{0}）", email) : nil, push ? L("推播到已登記的手機 App") : nil], P("、"))
         let missing: String
         if !mail && !push { missing = L("這台伺服器還沒有設定寄信與手機推播，目前只有站內通知。") }
         else if !mail { missing = L("這台伺服器還沒有設定寄信，目前不會寄到信箱。") }
         else { missing = (mailed ? "" : F("這個帳號的信箱（{0}）是示範或測試用的，不是真的信箱，通知信不會寄出。", email)) + (push ? "" : L("這台伺服器還沒有設定手機推播。")) }
-        return L("通知會出現在站內的通知中心") + (extra.isEmpty ? "" : L("，也會") + extra) + "。" + missing
+        return F("通知會出現在站內的通知中心{0}。{1}", extra.isEmpty ? "" : F("，也會{0}", extra), missing)
     }
     var studyLine: String { L(Labels.degree[degree] ?? degree) + " " + Fmt.grade(degree, year) + (entryYear.map { F("（{0} 學年度入學）", $0) } ?? "") }
 }
@@ -137,7 +137,7 @@ extension UserSkill {
     var evidenceLine: String {
         var seen: [String] = []
         for e in evidence ?? [] where !seen.contains(e.typeLabel) { seen.append(e.typeLabel) }
-        return F("{0} 筆", evidenceCount) + (seen.isEmpty ? "" : "：" + seen.map { S($0) }.joined(separator: "、"))
+        return F("{0} 筆", evidenceCount) + (seen.isEmpty ? "" : P("：") + seen.map { S($0) }.joined(separator: P("、")))
     }
     var hasSelf: Bool { (evidence ?? []).contains { $0.type == "SELF" } }
 }
@@ -145,14 +145,14 @@ extension Evidence {
     /// 只有本人看得到的明細：92 分（進階）
     var scoreText: String { F("{0} 分（{1}）", score, S(tier)) }
     var stateText: String { L(verified ? "已驗證" : type == "COURSE" ? "成績自填" : "自述") }
-    var detailText: String { joined([detail.map { S($0) }, occurredOn], "・") }
+    var detailText: String { joined([detail.map { S($0) }, occurredOn], P("・")) }
 }
 extension Credential {
     var kind: String { L(Labels.evidence[type] ?? type) }
-    var subline: String { joined([skills, issuer, obtainedOn], "・") }
+    var subline: String { joined([So(skills), issuer, obtainedOn], P("・")) }
 }
 extension Award {
-    var subline: String { joined([Labels.level[level].map { L($0) }, Labels.rank[rank].map { L($0) }], "・") + " · " + awardDate }
+    var subline: String { joined([Labels.level[level].map { L($0) }, Labels.rank[rank].map { L($0) }], P("・")) + " · " + awardDate }
 }
 extension Grade {
     var requirementText: String? { requirement.flatMap { Labels.requirement[$0] }.map { L($0) } }
@@ -162,17 +162,17 @@ extension MyReviews {
     var totalText: String { overall.n > 0 ? F("累計 {0} 則互評。", overall.n) : L("還沒有互評。") }
 }
 extension MyReviews.Case {
-    var line: String { joined([closedAt.map { F("{0} 結束", Fmt.day($0)) }, F("{0} 則", n)], " · ") }
+    var line: String { closedAt.map { F("{0} 結束 · {1} 則", Fmt.day($0), n) } ?? F("{0} 則", n) }
 }
 
 // ---------- 個人管理中心 ----------
 extension MyTeamSummary {
     var isActive: Bool { ["OPEN", "FORMED", "IN_PROGRESS"].contains(status) }
     var line: String {
-        F("目前 {0}／{1} 人 · 報名截止 {2}", filled + 1, teamSize, Fmt.md(applyDeadline)) + (skillNames.flatMap { $0.isEmpty ? nil : F(" · 想找：{0}", $0) } ?? "")
+        F("目前 {0}／{1} 人 · 報名截止 {2}{3}", filled + 1, teamSize, Fmt.md(applyDeadline), skillNames.flatMap { $0.isEmpty ? nil : F(" · 想找：{0}", $0) } ?? "")
     }
     var waitingText: String? { pendingApplications > 0 ? F("有 {0} 筆申請在等你回覆", pendingApplications) : nil }
-    var periodText: String { Fmt.day(startDate) + " ～ " + Fmt.day(endDate) }
+    var periodText: String { Fmt.day(startDate) + P(" ～ ") + Fmt.day(endDate) }
 }
 extension Engagement {
     var isPending: Bool { status == "PENDING" }
@@ -196,7 +196,7 @@ extension PendingReviews {
         F("「{0}」結束了。幫每位隊友選最多 {1} 個標籤，再回答一題。雙方都送出（或 72 小時到期）才會同時公開；標籤會累計在對方的履歷上，那一題不會公開。", caseTitle, maxTags)
     }
     var tagsTitle: String { F("合作起來的感覺（最多選 {0} 個，可以不選）", maxTags) }
-    var doneText: String? { done.isEmpty ? nil : F("已經送出：{0}", done.map { $0.name }.joined(separator: "、")) }
+    var doneText: String? { done.isEmpty ? nil : F("已經送出：{0}", done.map { $0.name }.joined(separator: P("、"))) }
 }
 extension PendingReviews.Item {
     var who: String { S(department) + (isOwner ? L(" · 隊長") : "") }

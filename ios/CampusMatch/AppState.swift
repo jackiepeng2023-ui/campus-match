@@ -71,6 +71,10 @@ final class AppState: ObservableObject {
     @Published var showSubmit = false
     /// AI 助理上一次開著的對話：離開去看比賽、履歷再回來，接著原本的對話（不影響畫面，不用 @Published）
     var assistantSession: Int?
+    /// 目前的語言（"zh-TW" 或 "en"）。換了之後整個畫面用新的語言重畫一次
+    @Published var lang = I18n.locale
+    /// 伺服器那一份英文字典換新的次數：換了也要重畫，固定選項與系統訊息才會變成英文
+    @Published var dictVersion = 0
     /// 目前開著的對話：這個對話的新訊息不算未讀
     var activeConversation: Int?
 
@@ -91,9 +95,44 @@ final class AppState: ObservableObject {
 
     func bootstrap() async {
         if meta == nil { meta = try? await api.get("/meta", as: Meta.self) }
+        await loadServerDictionary(redraw: false)
         if api.token != nil { await reloadMe() }
+        await syncLocale()
         booting = false
-        if me != nil { started() }
+        if me != nil { started() } else { PendingLink.value = nil }
+    }
+
+    // MARK: 語言
+
+    /// 換語言（登入頁、帳號設定的語言切換）。chosen = 本人在這台裝置選的，登入中就存進帳號
+    func setLanguage(_ code: String, chosen: Bool = true) {
+        guard code != I18n.locale else { return }
+        I18n.set(code, chosen: chosen)
+        lang = I18n.locale
+        Task { await loadServerDictionary(redraw: true); if chosen { await syncLocale() } }
+    }
+    /// 英文時向伺服器要固定選項與系統訊息的字典（拿不到：介面還是英文，只有系統訊息維持中文）
+    func loadServerDictionary(redraw: Bool) async {
+        guard I18n.isEn, let data = try? await api.raw("GET", "/meta/i18n/en") else { return }
+        if I18n.useServer(data), redraw { dictVersion += 1 }
+    }
+    /// 語言和帳號對齊（D113）。帳號裡存的語言決定通知信與推播用哪一種語言寫：
+    /// 這台裝置的語言是本人剛選的，或帳號還沒存過 → 存進帳號；帳號已經存過、而且和這台裝置不同 → 照帳號的。
+    func syncLocale() async {
+        guard let me = me, !DevShots.active else { return }
+        if I18n.chosenHere || me.locale == nil {
+            if me.locale == I18n.locale { I18n.clearChosen(); return }
+            guard (try? await api.put("/me/locale", LocaleBody(locale: I18n.locale), as: JSONValue.self)) != nil else { return }      // 存不進去不影響使用，下次再試
+            I18n.clearChosen()
+            self.me?.locale = I18n.locale
+        } else if let saved = me.locale, saved != I18n.locale { setLanguage(saved, chosen: false) }
+    }
+
+    /// 點推播進來的連結：App 還在啟動時先留著，主畫面出來之後再開
+    func openPending() async {
+        guard !booting, me != nil, let link = PendingLink.value else { return }
+        PendingLink.value = nil
+        await open(link: link)
     }
 
     func reloadMe() async {
@@ -109,6 +148,7 @@ final class AppState: ObservableObject {
         tab = .competitions
         paths = [:]
         started()
+        Task { await syncLocale() }
         if let t = UserDefaults.standard.string(forKey: "deviceToken") {
             Task { _ = try? await api.post("/me/device-tokens", DeviceTokenBody(token: t), as: EmptyResponse.self) }
         }
@@ -120,6 +160,7 @@ final class AppState: ObservableObject {
         me = nil
         conversations = []; convLoaded = false; unread = 0
         paths = [:]; tab = .competitions
+        PendingLink.value = nil
         teamsPeople = false; peopleSkill = nil; profileTab = .view; profileSection = .basic; accountSettings = false; showSubmit = false; assistantSession = nil
     }
 
@@ -262,3 +303,6 @@ final class AppState: ObservableObject {
         return true
     }
 }
+
+/// 點推播帶進來的連結（和站內通知相同的路徑）
+enum PendingLink { @MainActor static var value: String? }
