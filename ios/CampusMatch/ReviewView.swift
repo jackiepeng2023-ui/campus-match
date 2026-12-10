@@ -41,7 +41,7 @@ struct ReviewView: View {
         let it = d.wrappedValue
         VStack(alignment: .leading, spacing: 0) {
             (Text(it.item.name).font(.px(22, 900)).tracking(-0.3).foregroundColor(Fomo.ink) + Text(" " + it.item.who).font(.px(13, 900)).tracking(-0.3).foregroundColor(Fomo.muted)).css(22, 900).mb(6)
-            Text(p.tagsTitle).css(13, 800)
+            Para(p.tagsTitle, 13, 800)
             Grid(horizontalSpacing: 9, verticalSpacing: 9) {                                              // .choices：手機兩欄
                 ForEach(Array(stride(from: 0, to: p.tagOptions.count, by: 2)), id: \.self) { i in
                     GridRow {
@@ -51,7 +51,7 @@ struct ReviewView: View {
                 }
             }
             .padding(.vertical, 10)
-            Text(L("實際能力和履歷上寫的相符嗎？（不會公開）")).css(13, 800).mt(14)
+            Para(L("實際能力和履歷上寫的相符嗎？（不會公開）"), 13, 800).mt(14)
             HStack(spacing: 4) {                                                                          // .stars
                 ForEach(1...5, id: \.self) { n in
                     Button(action: { d.wrappedValue.matchScore = n }) {
@@ -66,7 +66,7 @@ struct ReviewView: View {
             .mt(8)
             SubSmall(it.accuracyText).mt(6)
             VStack(alignment: .leading, spacing: 0) {
-                Text(L("想對他說的話（選填，只有對方看得到）")).css(13, 800).mb(5)
+                Para(L("想對他說的話（選填，只有對方看得到）"), 13, 800).mb(5)
                 InputField(d.comment, L("例：簡報做得很清楚，下次還想一起合作。")).fieldBox()
                     .onChange(of: it.comment) { _, new in if new.count > 500 { d.wrappedValue.comment = String(new.prefix(500)) } }
             }

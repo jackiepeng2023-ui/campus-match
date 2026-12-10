@@ -68,14 +68,14 @@ struct SubmitCompetitionForm: View {
         FlowLayout(spacing: 12, between: true) {
             VStack(alignment: .leading, spacing: 0) {
                 FlowLayout(spacing: 4) {
-                    Text(s.name).css(15, 800)
+                    Para(s.name, 15, 800)
                     Tag(text: s.stateText, tone: s.status == "PENDING" ? .yellow : s.status == "APPROVED" ? .green : s.status == "REJECTED" ? .red : .grey)
                 }
                 Group {
                     if let url = s.link { Text(s.line + " · ") + WebLinkText(L("官方網址"), url) } else { Text(s.line) }
                 }
                 .css(13, color: Fomo.muted)
-                if let why = s.rejectText { Text(why).css(13, 800, color: Fomo.orangeDark).mt(4) }
+                if let why = s.rejectText { Para(why, 13, 800, color: Fomo.orangeDark).mt(4) }
             }
             .frame(minWidth: 220, maxWidth: .infinity, alignment: .leading)
             if s.status == "APPROVED" { Button(L("看這場比賽")) { close(); Task { await app.open(link: "/competitions/\(s.id)") } }.buttonStyle(.fomo(.white, small: true)) }

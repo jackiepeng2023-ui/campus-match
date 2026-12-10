@@ -138,13 +138,13 @@ extension View {
 /// h1（手機 28px）、h2、h3、h4；下面的留白由呼叫的地方用 mb() 給（h1 6、h2 12、h3 8、h4 6）
 func H1(_ text: String) -> some View { Text(text).css(28, 900, lh: 1.2, tracking: -1.2) }
 func H2(_ text: String) -> some View { Text(text).css(22, 900, tracking: -0.3) }
-func H3(_ text: String) -> some View { Text(text).css(17, 800) }
-func H4(_ text: String) -> some View { Text(text).css(15, 800) }
+func H3(_ text: String) -> some View { Para(text, 17, 800) }
+func H4(_ text: String) -> some View { Para(text, 15, 800) }
 /// .sub（次要文字 14px）、.sub.small（13px）、.hint（12px）、.lead
-func Sub(_ text: String) -> some View { Text(text).css(14, color: Fomo.muted) }
-func SubSmall(_ text: String) -> some View { Text(text).css(13, color: Fomo.muted) }
-func Hint(_ text: String) -> some View { Text(text).css(12, color: Fomo.muted) }
-func Lead(_ text: String) -> some View { Text(text).css(15, lh: 1.75, color: Fomo.muted) }
+func Sub(_ text: String) -> some View { Para(text, 14, color: Fomo.muted) }
+func SubSmall(_ text: String) -> some View { Para(text, 13, color: Fomo.muted) }
+func Hint(_ text: String) -> some View { Para(text, 12, color: Fomo.muted) }
+func Lead(_ text: String) -> some View { Para(text, 15, lh: 1.75, color: Fomo.muted) }
 
 // MARK: - 框（.card、.panel、.hub-main、.acard…）
 
@@ -229,7 +229,7 @@ struct FomoButtonStyle: ButtonStyle {
             }
             .overlay { if !ghost { RoundedRectangle(cornerRadius: radius).strokeBorder(kind == .danger ? Fomo.red : Fomo.ink, lineWidth: border) } }
             .offset(x: pressed && !ghost ? 2 : 0, y: pressed && !ghost ? 3 : 0)
-            .opacity(enabled ? 1 : 0.45)
+            .compositingGroup().opacity(enabled ? 1 : 0.45)                  // 先合成一張再變淡（CSS 的 opacity 是整顆一起淡）：不然白底會透出後面黃色的陰影，整顆變成淡黃色
             .contentShape(Rectangle())
     }
 }
@@ -440,7 +440,7 @@ struct FilterPill: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 6) {
-                Text(text).css(fontSize, 800).multilineTextAlignment(.leading).nowrapZh()
+                Para(text, fontSize, 800).multilineTextAlignment(.leading).nowrapZh()
                 if badge > 0 { CountBadge(count: badge, ring: .white) }
             }
             .padding(EdgeInsets(top: padding.top + Fomo.thin, leading: padding.leading + Fomo.thin, bottom: padding.bottom + Fomo.thin, trailing: padding.trailing + Fomo.thin))
@@ -492,7 +492,7 @@ struct Segment<Value: Hashable>: View {
         layout {
             ForEach(options, id: \.value) { o in
                 Button(action: { selection = o.value }) {
-                    Text(o.label).css(13, 800, color: selection == o.value ? Fomo.ink : Fomo.muted).multilineTextAlignment(.center).nowrapZh(.center)
+                    Para(o.label, 13, 800, color: selection == o.value ? Fomo.ink : Fomo.muted).multilineTextAlignment(.center).nowrapZh(.center)
                         .padding(.horizontal, 15).padding(.vertical, 7).frame(minWidth: minWidth, minHeight: 44)
                         .background { if selection == o.value { Capsule().fill(Fomo.yellow) } }
                         .overlay { if selection == o.value { Capsule().strokeBorder(Fomo.ink, lineWidth: Fomo.thin) } }
@@ -573,7 +573,7 @@ struct Pager: View {
             FlowLayout(spacing: 6, alignment: .center) {
                 pg(L("‹ 上一頁"), on: false, disabled: page <= 1) { page -= 1 }
                 ForEach(Array(shown.enumerated()), id: \.offset) { _, p in
-                    if p == 0 { Text("…").css(15, color: Fomo.muted) }
+                    if p == 0 { Para("…", 15, color: Fomo.muted) }
                     else { pg(String(p), on: p == page, disabled: false) { page = p }.accessibilityLabel(Text(F("第 {0} 頁", p))) }
                 }
                 pg(L("下一頁 ›"), on: false, disabled: page >= pages) { page += 1 }
@@ -587,7 +587,7 @@ struct Pager: View {
                 .background(on ? Fomo.yellow : Fomo.card).clipShape(Capsule())
                 .overlay { Capsule().strokeBorder(on ? Fomo.ink : Fomo.line, lineWidth: Fomo.thin) }
         }
-        .buttonStyle(.plain).disabled(disabled).opacity(disabled ? 0.45 : 1)
+        .buttonStyle(.plain).disabled(disabled).compositingGroup().opacity(disabled ? 0.45 : 1)
     }
 }
 
@@ -610,7 +610,7 @@ struct HubButton: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 8) {
-                Text(text).css(15, 900)
+                Para(text, 15, 900)
                 if let n = note, !n.isEmpty { Text(n).css(13, color: Fomo.muted).nowrap() }
                 if badge > 0 { CountBadge(count: badge, ring: .white) }
             }
@@ -806,13 +806,15 @@ struct InlineText: View {
     var weight = 400
     var color: Color = Fomo.ink
     var line: CGFloat? = nil
-    init(_ text: String, size: CGFloat = 14, weight: Int = 400, color: Color = Fomo.ink, line: CGFloat? = nil) {
-        pieces = InlineText.split(text); self.size = size; self.weight = weight; self.color = color; self.line = line
+    /// 行高倍數（line-height）
+    var lh: CGFloat = 1.6
+    init(_ text: String, size: CGFloat = 14, weight: Int = 400, color: Color = Fomo.ink, line: CGFloat? = nil, lh: CGFloat = 1.6) {
+        pieces = InlineText.split(text); self.size = size; self.weight = weight; self.color = color; self.line = line; self.lh = lh
     }
     var body: some View {
         let font = WebFont.scaled(size, bold: weight >= 600)
         ForEach(Array(pieces.enumerated()), id: \.offset) { _, p in
-            Text(verbatim: p.text).css(size, weight, color: color).nowrap().frame(minHeight: line)
+            Text(verbatim: p.text).css(size, weight, lh: lh, color: color).nowrap().frame(minHeight: line)
                 .spaceAfter(p.space ? font.pointSize * 0.278 : 0).exactWidth(InlineText.width(p.text, font))
         }
     }
@@ -870,6 +872,51 @@ struct InlineText: View {
     }
 }
 
+/// 一段字（p、div、span 裡的文字），用法和原本的 Text 加 css() 相同：Para(字, 字級, 粗細, lh:, color:)。排成一行放得下時就是一個 Text。
+/// 要換行、而且是中文為主的一段，改成一個字一個字自己排（InlineText）：SwiftUI 的 Text 在最後一行只剩一兩個字時，會把前一行最後一個詞也帶下來
+/// （系統避免孤字的排法，沒有公開的開關；00-metrics-6 量過，在字後面加空白或零寬字元也不一定擋得住），網頁不會，最後兩行會斷在不同的地方。
+/// 英文的段落、有換行符號的、很長的仍然交給 Text：英文的斷行規則（連字號、斜線之後可以斷）系統和瀏覽器相同，自己排反而不準
+struct Para: View {
+    let text: String
+    var size: CGFloat = 15
+    var weight = 400
+    var lh: CGFloat = 1.6
+    var color: Color = Fomo.ink
+    /// 長按可以複製整段（textSelection）。自己排的時候每個字是分開的，所以上面另外疊一份看不到的整段字給系統選
+    var selectable = false
+    @Environment(\.multilineTextAlignment) private var align
+    /// 和 Text(變數) 一樣，先查一次字典再顯示
+    init(_ content: String, _ size: CGFloat = 15, _ weight: Int = 400, lh: CGFloat = 1.6, color: Color = Fomo.ink, selectable: Bool = false) {
+        self.init(verbatim: I18n.fd(content), size, weight, lh: lh, color: color, selectable: selectable)
+    }
+    init(verbatim content: String, _ size: CGFloat = 15, _ weight: Int = 400, lh: CGFloat = 1.6, color: Color = Fomo.ink, selectable: Bool = false) {
+        text = content; self.size = size; self.weight = weight; self.lh = lh; self.color = color; self.selectable = selectable
+    }
+    var body: some View {
+        if Para.flows(text) {
+            ViewThatFits(in: .horizontal) {
+                plain(color).nowrap()
+                FlowLayout(spacing: 0, lineSpacing: 0, alignment: align == .center ? .center : align == .trailing ? .trailing : .leading) {
+                    InlineText(text, size: size, weight: weight, color: color, lh: lh)
+                }
+                .accessibilityElement(children: .ignore).accessibilityLabel(Text(verbatim: text))
+                .overlay(alignment: .topLeading) { if selectable { plain(Fomo.ink.opacity(0.001)).accessibilityHidden(true) } }
+            }
+        } else {
+            plain(color)
+        }
+    }
+    @ViewBuilder private func plain(_ color: Color) -> some View {
+        if selectable { Text(verbatim: text).modifier(CSSText(size: size, weight: weight, lh: lh, color: color)).textSelection(.enabled) }
+        else { Text(verbatim: text).modifier(CSSText(size: size, weight: weight, lh: lh, color: color)) }
+    }
+    /// 自己排的條件：有中文字、沒有換行符號、不太長（每個字是一個小畫面），也沒有長到可能一行放不下的英數字串（網址這種，Text 會從中間斷開）
+    static func flows(_ s: String) -> Bool {
+        guard s.count <= 240, !s.contains("\n"), s.unicodeScalars.contains(where: { (0x4E00...0x9FFF).contains($0.value) }) else { return false }
+        return !InlineText.split(s).contains { $0.text.count > 22 }
+    }
+}
+
 // MARK: - 文字與區塊
 
 /// .head.art：每一頁最上面的大標題與一句說明，右邊放松鼠（手機是 76 的圓形貼圖）
@@ -897,7 +944,7 @@ extension PageHeader where Accessory == EmptyView {
 struct Hintbar: View {
     let text: String
     var body: some View {
-        Text(text).css(13, lh: 1.7)
+        Para(text, 13, lh: 1.7)
             .padding(.vertical, 13).padding(.leading, 16 + 4).padding(.trailing, 16)
             .block()
             .background(Fomo.cream)
@@ -919,8 +966,8 @@ struct EmptyState<Actions: View>: View {
     var body: some View {
         VStack(spacing: 0) {
             if let p = pose { Squirrel(pose: p, size: size).mb(14) }
-            Text(title).css(17, 700).multilineTextAlignment(.center).mb(4)
-            if !note.isEmpty { Text(note).css(15, color: Fomo.muted).multilineTextAlignment(.center) }
+            Para(title, 17, 700).multilineTextAlignment(.center).mb(4)
+            if !note.isEmpty { Para(note, 15, color: Fomo.muted).multilineTextAlignment(.center) }
             actions()
         }
         .block(.center)
@@ -936,7 +983,7 @@ extension EmptyState where Actions == EmptyView {
 /// 載入中
 struct LoadingRow: View {
     var body: some View {
-        T("載入中…").css(14, color: Fomo.muted).block(.center).padding(.vertical, 30)
+        Para(L("載入中…"), 14, color: Fomo.muted).block(.center).padding(.vertical, 30)
             .onAppear { DevShots.loading += 1 }.onDisappear { DevShots.loading -= 1 }          // 畫面快照工具看這個數字：還在載入就先不拍
     }
 }
@@ -949,7 +996,7 @@ struct Tile: View {
     var urgent = false
     var body: some View {
         VStack(spacing: 0) {
-            Text(key).css(12, color: Fomo.muted)
+            Para(key, 12, color: Fomo.muted)
             Text(value).css(17, 900, lh: 1.3, tracking: -0.5).lineLimit(1).minimumScaleFactor(0.6)
             if !note.isEmpty { Text(note).css(12, urgent ? 800 : 400, color: urgent ? Fomo.orangeDark : Fomo.ink).lineLimit(1).minimumScaleFactor(0.7) }
         }
@@ -1006,7 +1053,7 @@ struct InputField: View {
             .overlay(alignment: .leading) {
                 if text.isEmpty && !placeholder.isEmpty {
                     Placeholder(placeholder, search: search).lineLimit(1).fixedSize(horizontal: true, vertical: false)
-                        .frame(maxWidth: .infinity, alignment: .leading).clipped().allowsHitTesting(false).accessibilityHidden(true)
+                        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading).clipped().allowsHitTesting(false).accessibilityHidden(true)      // 要寫 minWidth: 0，不然框會跟著字變寬、截不到
                 }
             }
     }
@@ -1031,7 +1078,7 @@ struct LabeledField<Content: View>: View {
     @ViewBuilder let content: () -> Content
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(label).css(13, 800).mb(5)
+            Para(label, 13, 800).mb(5)
             content()
             if !hint.isEmpty { Hint(hint).mt(4) }
         }
@@ -1086,7 +1133,7 @@ struct SelectBox<Value: Hashable>: View {
             .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Fomo.lineStrong, lineWidth: Fomo.thin) }
             .contentShape(Rectangle())
         }
-        .disabled(disabled).opacity(disabled ? 0.55 : 1)
+        .disabled(disabled).compositingGroup().opacity(disabled ? 0.55 : 1)
         .accessibilityLabel(Text(label.isEmpty ? current : label + P("：") + current))
     }
 }
@@ -1121,7 +1168,7 @@ struct TextArea: View {
             .frame(minHeight: least, alignment: .topLeading)
             .overlay(alignment: .topLeading) {                                 // 提示字自己畫：系統的提示字只有一行、太長會變成「…」，網頁的 textarea 會換行
                 if text.isEmpty && !placeholder.isEmpty {
-                    Text(placeholder).css(size, color: Fomo.hint).multilineTextAlignment(.leading)
+                    Para(placeholder, size, color: Fomo.hint).multilineTextAlignment(.leading)
                         .padding(.horizontal, side).padding(.top, 10 + Fomo.thin).allowsHitTesting(false)
                 }
             }
@@ -1178,7 +1225,7 @@ struct NumberField: View {
     @State private var text = ""
     var body: some View {
         InputField($text, placeholder)
-            .keyboardType(.numberPad).disabled(disabled).opacity(disabled ? 0.55 : 1)
+            .keyboardType(.numberPad).disabled(disabled).compositingGroup().opacity(disabled ? 0.55 : 1)
             .fieldBox()
             .onAppear { text = String(value) }
             .onChange(of: value) { _, v in if Int(text) != v { text = String(v) } }
@@ -1245,7 +1292,7 @@ struct PickChip: View {
         Button(action: action) {
             HStack(spacing: plain ? 6 : 7) {
                 if check { CheckMark(on: on) }
-                Text(text).css(13, plain ? 600 : 800)
+                Para(text, 13, plain ? 600 : 800)
             }
             .padding(.horizontal, 14 + Fomo.thin).padding(.vertical, 8 + Fomo.thin).frame(minHeight: plain ? 32 : 44)
             .background(on && !plain ? Fomo.yellow : Fomo.card).clipShape(Capsule())
@@ -1266,13 +1313,13 @@ struct ChoiceBox: View {
         Button(action: action) {
             HStack(alignment: .center, spacing: 8) {
                 CheckMark(on: on, radio: radio)
-                Text(text).css(14, 800).multilineTextAlignment(.leading)
+                Para(text, 14, 800).multilineTextAlignment(.leading)
             }
             .padding(.horizontal, 12 + Fomo.thin).padding(.vertical, 10 + Fomo.thin).frame(maxWidth: .infinity, minHeight: 44, maxHeight: .infinity, alignment: .leading)      // 同一列的格子一樣高
             .background(on ? Fomo.yellow : Fomo.paper).clipShape(RoundedRectangle(cornerRadius: 12))
             .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(on ? Fomo.ink : Fomo.line, lineWidth: Fomo.thin) }
         }
-        .buttonStyle(.plain).disabled(disabled).opacity(disabled ? 0.45 : 1)
+        .buttonStyle(.plain).disabled(disabled).compositingGroup().opacity(disabled ? 0.45 : 1)
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
@@ -1294,7 +1341,7 @@ struct FomoSwitch: View {
             .padding(.vertical, 9).padding(.horizontal, 4).contentShape(Rectangle())          // 看起來是 56×30，可以點的範圍放大到 44 以上
             .animation(.easeInOut(duration: 0.2), value: on)
         }
-        .buttonStyle(.plain).disabled(disabled).opacity(disabled ? 0.45 : 1)
+        .buttonStyle(.plain).disabled(disabled).compositingGroup().opacity(disabled ? 0.45 : 1)
         .padding(.vertical, -9).padding(.horizontal, -4)
         .accessibilityLabel(Text(label)).accessibilityValue(Text(L(on ? "已開啟" : "已關閉"))).accessibilityAddTraits(.isButton)
     }
@@ -1309,7 +1356,7 @@ struct SwitchRow: View {
     var body: some View {
         HStack(alignment: .center, spacing: 16) {
             VStack(alignment: .leading, spacing: 0) {
-                Text(title).css(15, 700)
+                Para(title, 15, 700)
                 if !note.isEmpty { SubSmall(note) }
             }
             .block()
@@ -1650,7 +1697,7 @@ extension View {
 struct ToastView: View {
     let toast: Toast
     var body: some View {
-        Text(toast.message).css(14, 700, color: .white).multilineTextAlignment(.leading)
+        Para(toast.message, 14, 700, color: .white).multilineTextAlignment(.leading)
             .padding(.horizontal, 18).padding(.vertical, 11)
             .background {
                 RoundedRectangle(cornerRadius: 13).fill(Fomo.yellow).offset(x: 4, y: 5)

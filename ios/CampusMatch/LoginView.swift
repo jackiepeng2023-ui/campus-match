@@ -64,8 +64,8 @@ struct LoginView: View {
                         }
                         .accessibilityElement(children: .ignore).accessibilityLabel(Text("FOMO鬆"))
                             .accessibilityLabel(Text("Fomo鬆"))
-                        T("找隊友打比賽").css(15, 800).mt(4)
-                        T("選比賽、開隊或找隊、聊一聊、成隊、報名。").css(13, color: Fomo.muted).mt(4)
+                        Para(L("找隊友打比賽"), 15, 800).mt(4)
+                        Para(L("選比賽、開隊或找隊、聊一聊、成隊、報名。"), 13, color: Fomo.muted).mt(4)
                     }
                     .padding(.bottom, 22)
                 }
@@ -73,7 +73,7 @@ struct LoginView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Segment(options: [(value: Mode.login, label: L("登入")), (value: Mode.register, label: L("註冊"))], selection: $mode).mb(18)
                     if mode == .login { loginForm } else { RegisterFields(form: $form, meta: app.meta, busy: busy) { Task { await submit() } } }
-                    if !error.isEmpty { Text(error).css(13, 800, color: Fomo.orangeDark).mt(12) }
+                    if !error.isEmpty { Para(error, 13, 800, color: Fomo.orangeDark).mt(12) }
                 }
                 .card()
             }
@@ -103,7 +103,7 @@ struct LoginView: View {
             Button(action: { Task { await submit() } }) { T("登入") }.buttonStyle(.fomo(.primary, block: true)).disabled(busy)
             if app.meta?.demo == true {
                 VStack(alignment: .leading, spacing: 0) {
-                    T("示範帳號（點一下帶入帳號，密碼是部署時設定的示範密碼）").css(13, 800).mb(8)
+                    Para(L("示範帳號（點一下帶入帳號，密碼是部署時設定的示範密碼）"), 13, 800).mb(8)
                     FlowLayout(spacing: 8) {
                         ForEach(demos, id: \.account) { d in FilterPill(text: L(d.label), on: false, fontSize: 13, padding: EdgeInsets(v: 6, h: 13)) { account = d.account } }
                     }
@@ -202,7 +202,7 @@ struct RegisterFields: View {
                 LabeledField(label: L("每週可以投入幾小時")) { NumberField(value: $form.hoursPerWeek, range: 0...80) }
             }
             VStack(alignment: .leading, spacing: 0) {
-                T("要不要開放被邀請？（必選，之後可以在個人頁改）").css(13, 800).mb(6)
+                Para(L("要不要開放被邀請？（必選，之後可以在個人頁改）"), 13, 800).mb(6)
                 HStack(alignment: .top, spacing: 9) {
                     ChoiceBox(text: L("開放：隊長找得到我、可以邀請我"), on: form.openToInvite == true, radio: true) { form.openToInvite = true }
                     ChoiceBox(text: L("先不要：我自己找隊伍申請"), on: form.openToInvite == false, radio: true) { form.openToInvite = false }

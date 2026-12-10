@@ -47,7 +47,7 @@ struct ResumeView: View {
                 .mb(10)
                 ResumeSheet(r: r)
             } else {
-                Text(L(missing ? "找不到這位同學，可能已經刪除帳號。" : "載入中…")).css(15, color: Fomo.muted).multilineTextAlignment(.center).block(.center).padding(.vertical, 30).padding(.horizontal, 12)
+                Para(L(missing ? "找不到這位同學，可能已經刪除帳號。" : "載入中…"), 15, color: Fomo.muted).multilineTextAlignment(.center).block(.center).padding(.vertical, 30).padding(.horizontal, 12)
             }
         }
         .task {
@@ -73,7 +73,7 @@ struct ResumeSheet: View {
                 AvatarView(name: r.name, avatar: r.avatar, size: 104)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(r.name).css(28, 900, lh: 1.2, tracking: -1.2).mb(8)
-                    Text(r.subtitle).css(15, color: Color(hex: 0x5C4D41))
+                    Para(r.subtitle, 15, color: Color(hex: 0x5C4D41))
                     FlowLayout(spacing: 8) {
                         ResumePill(text: r.inviteText, off: !r.openToInvite)
                         if let h = r.hoursText { ResumePill(text: h, off: false) }
@@ -86,7 +86,7 @@ struct ResumeSheet: View {
 
             VStack(alignment: .leading, spacing: 28) {                                                    // .cv-body
                 section(L("關於我")) {
-                    if let intro = r.intro, !intro.isEmpty { Text(intro).css(16, lh: 1.9, color: Color(hex: 0x514338)) }
+                    if let intro = r.intro, !intro.isEmpty { Para(intro, 16, lh: 1.9, color: Color(hex: 0x514338)) }
                     else { note(r.introEmpty) }
                 }
                 section(L("專業技能")) {
@@ -97,8 +97,8 @@ struct ResumeSheet: View {
                     VStack(alignment: .leading, spacing: 10) {
                         ForEach(r.preferences, id: \.key) { p in
                             HStack(alignment: .top, spacing: 10) {                                        // .cv-detail
-                                Text(p.key).css(13.5, color: ResumeSheet.brown).frame(width: 105, alignment: .leading)
-                                Text(p.value).css(13.5, 700).block()
+                                Para(p.key, 13.5, color: ResumeSheet.brown).frame(width: 105, alignment: .leading)
+                                Para(p.value, 13.5, 700).block()
                             }
                         }
                     }
@@ -139,14 +139,14 @@ struct ResumeSheet: View {
     private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 0) { SectionTitle(text: title); content() }.block()
     }
-    private func note(_ text: String) -> some View { Text(text).css(13, color: Fomo.muted) }
+    private func note(_ text: String) -> some View { Para(text, 13, color: Fomo.muted) }
     /// .cv-entry：一筆一筆的紀錄——粗體的名稱、一行小字、可以再加一行說明；中間用淡線隔開
     @ViewBuilder private func entries(_ list: [(String, String, String?)]) -> some View {
         ForEach(Array(list.enumerated()), id: \.offset) { i, e in
             VStack(alignment: .leading, spacing: 0) {
-                Text(e.0).css(15, 700, lh: 1.7)
-                Text(e.1).css(12, lh: 1.7, color: ResumeSheet.brown)
-                if let more = e.2, !more.isEmpty { Text(more).css(13, lh: 1.7, color: Color(hex: 0x645348)).mt(4) }
+                Para(e.0, 15, 700, lh: 1.7)
+                Para(e.1, 12, lh: 1.7, color: ResumeSheet.brown)
+                if let more = e.2, !more.isEmpty { Para(more, 13, lh: 1.7, color: Color(hex: 0x645348)).mt(4) }
             }
             .block().padding(.top, 7).padding(.bottom, 13)
             .ruleBottom(Color(hex: 0xF0E7DD), i == list.count - 1 ? 0 : 1)
@@ -160,7 +160,7 @@ struct ResumePill: View {
     let text: String
     let off: Bool
     var body: some View {
-        Text(text).css(13, 800, color: off ? Fomo.greyText : Color(hex: 0x5C3B17))
+        Para(text, 13, 800, color: off ? Fomo.greyText : Color(hex: 0x5C3B17))
             .padding(.horizontal, 13).padding(.vertical, 6)
             .background(off ? Fomo.greyBg : Color(hex: 0xFFE8C8)).clipShape(Capsule())
     }

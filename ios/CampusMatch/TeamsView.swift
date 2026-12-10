@@ -158,9 +158,9 @@ struct TeamCardView: View {
                 (Text(t.closeText + " · ").foregroundColor(Fomo.muted) + Text(Fmt.leftText(t.competition.daysLeft)).font(.px(12, t.urgent ? 800 : 400)).foregroundColor(t.urgent ? Fomo.orangeDark : Fomo.muted))
                     .css(12, color: Fomo.muted)
             }
-            Text(S(t.competition.name)).css(17, 800).multilineTextAlignment(.leading)
-            Text(t.metaLine).css(13, color: Fomo.muted)
-            if let intro = t.intro, !intro.isEmpty { Text(intro).css(14, lh: 1.65) }
+            Para(S(t.competition.name), 17, 800).multilineTextAlignment(.leading)
+            Para(t.metaLine, 13, color: Fomo.muted)
+            if let intro = t.intro, !intro.isEmpty { Para(intro, 14, lh: 1.65) }
             FlowLayout(spacing: 8) {
                 ForEach(t.topSkills) { s in Tag(text: S(s.name), tone: s.required ? .peach : .cream, mark: s.required ? L("必") : nil) }
                 if t.competition.advisorRequired == true { Tag(text: L("需指導老師"), tone: .blue) }
@@ -168,7 +168,7 @@ struct TeamCardView: View {
             TeamNotes(t: t)
             FlowLayout(spacing: 8, between: true) {                                                                   // .foot
                 Group {
-                    if t.status == "OPEN" { Text(t.needText).css(15, 700) }
+                    if t.status == "OPEN" { Para(t.needText, 15, 700) }
                     else { Tag(text: Labels.statusName(t.status), tone: statusTone(t.status)) }
                 }
                 if let p = t.my.pending { Button(L("去聊聊")) { Task { await app.open(link: "/messages?e=\(p.id)") } }.buttonStyle(.fomo(.primary, small: true)) }
@@ -187,7 +187,7 @@ struct TeamNotes: View {
     var body: some View {
         let notes = t.notes
         if !notes.tags.isEmpty { FlowLayout(spacing: 8) { ForEach(notes.tags, id: \.self) { g in Tag(text: g, tone: notes.green ? .green : .peach).padding(.vertical, inList ? 2 : 0).padding(.trailing, inList ? 4 : 0) } } }
-        else if let why = notes.plain { Text(why).css(12, color: Fomo.muted) }
+        else if let why = notes.plain { Para(why, 12, color: Fomo.muted) }
     }
 }
 
@@ -200,7 +200,7 @@ struct TeamListRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {                                                             // 第一格：比賽名稱、領域
-                Text(S(t.competition.name)).css(15.5, 800).multilineTextAlignment(.leading)
+                Para(S(t.competition.name), 15.5, 800).multilineTextAlignment(.leading)
                 Tag(text: S(t.category), tone: .yellow).listTag()
             }
             .padding(.vertical, 3)

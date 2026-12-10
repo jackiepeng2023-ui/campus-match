@@ -67,7 +67,7 @@ struct MessagesView: View {
             if !ended.isEmpty {
                 Button(action: { showEnded.toggle() }) {
                     HStack(alignment: .center, spacing: 10) {
-                        Text(F("已結束的對話（{0}）", ended.count)).css(13, 800).block()
+                        Para(F("已結束的對話（{0}）", ended.count), 13, 800).block()
                         Ico(name: "down", size: 18).foregroundStyle(Fomo.ink).rotationEffect(.degrees(showEnded ? 180 : 0))
                     }
                     .padding(.horizontal, 10).padding(.vertical, 11).contentShape(Rectangle())
@@ -81,7 +81,7 @@ struct MessagesView: View {
 
     @ViewBuilder private func group(_ title: String, _ items: [Conversation]) -> some View {
         if !items.isEmpty {
-            Text(title).css(12, 800, color: Fomo.muted).padding(.horizontal, 4).mt(14).mb(6)                 // .im-list h4
+            Para(title, 12, 800, color: Fomo.muted).padding(.horizontal, 4).mt(14).mb(6)                 // .im-list h4
             ForEach(items) { c in row(c) }
         }
     }
@@ -139,7 +139,7 @@ struct ChatView: View {
                                 case .row(let r): row(r)
                                 }
                             }
-                            if log.rows.isEmpty { Text(L("還沒有訊息，打個招呼吧。")).css(15, color: Fomo.muted).block(.center).padding(.vertical, 30) }
+                            if log.rows.isEmpty { Para(L("還沒有訊息，打個招呼吧。"), 15, color: Fomo.muted).block(.center).padding(.vertical, 30) }
                             Color.clear.frame(height: 0).id("bottom")
                         }
                         .padding(12)
@@ -149,7 +149,7 @@ struct ChatView: View {
                     .onChange(of: typing) { _, on in if on { DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { withAnimation { proxy.scrollTo("bottom", anchor: .bottom) } } } }
                     .onAppear { proxy.scrollTo("bottom", anchor: .bottom) }
                 }
-                if !c.noteText.isEmpty { Text(c.noteText).css(12, color: Fomo.muted).multilineTextAlignment(.center).block(.center).padding(.top, 2).padding(.bottom, 6) }      // .im-note
+                if !c.noteText.isEmpty { Para(c.noteText, 12, color: Fomo.muted).multilineTextAlignment(.center).block(.center).padding(.top, 2).padding(.bottom, 6) }      // .im-note
                 if !c.readOnly { composer }
             } else {
                 LoadingRow().frame(maxHeight: .infinity)
@@ -173,18 +173,18 @@ struct ChatView: View {
                 Button(action: { app.back() }) { Ico(name: "back", size: 16) }.buttonStyle(.fomoTiny()).accessibilityLabel(Text(L("回對話列表")))
                 if c.isTeam {
                     AvatarDot(team: true)
-                    Text(c.team.title).css(17, 700)
+                    Para(c.team.title, 17, 700)
                     if let t = team { Tag(text: Labels.statusName(t.status) + (t.status == "OPEN" ? F(" · 還缺 {0} 人", t.need) : ""), tone: statusTone(t.status)) }
                 } else {
                     AvatarDot(name: c.peer?.name, ring: true)
-                    Text(c.peer?.name ?? "").css(17, 700)
+                    Para(c.peer?.name ?? "", 17, 700)
                     Tag(text: c.contextText, tone: .peach)
                 }
             }
             FlowLayout(spacing: 10) {                                                                     // .row
                 if c.isTeam {
                     HStack(spacing: 4) { ForEach((c.members ?? []).prefix(4)) { m in AvatarDot(name: m.name, small: true, ring: true) } }
-                    Text(F("{0} 人", "\((c.members ?? []).count)" + (team.map { F("／{0}", $0.teamSize) } ?? ""))).css(13, 800)
+                    Para(F("{0} 人", "\((c.members ?? []).count)" + (team.map { F("／{0}", $0.teamSize) } ?? "")), 13, 800)
                     Button(L("成員與邀請")) { app.push(.team(c.team.id), on: .teams) }.buttonStyle(.fomo(.white, small: true))
                 } else {
                     if c.awaitingMe {
@@ -204,9 +204,9 @@ struct ChatView: View {
     /// .im-strip：洽談對象的系級與幾項技能，右邊可以看履歷
     private func strip(_ c: Conversation, _ p: Conversation.Peer) -> some View {
         FlowLayout(spacing: 8, pushLast: true) {
-            Text(p.whoLine).css(13, 800)
+            Para(p.whoLine, 13, 800)
             ForEach((peer?.skills ?? []).prefix(4)) { s in Tag(text: S(s.name) + " " + S(s.tier), tone: .line) }
-            Button(action: { app.push(.resume(p.id)) }) { Text(L("看履歷")).css(13, 800).underline() }.buttonStyle(.plain)
+            Button(action: { app.push(.resume(p.id)) }) { Para(L("看履歷"), 13, 800).underline() }.buttonStyle(.plain)
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
         .block().background(Fomo.cream).ruleBottom(Fomo.line, Fomo.thin)
@@ -221,9 +221,9 @@ struct ChatView: View {
         else {
             let mine = m.senderId == app.me?.id
             VStack(alignment: mine ? .trailing : .leading, spacing: 3) {
-                Text((mine ? L("你") : (m.senderName ?? "")) + " · " + (r.state == .sending ? L("傳送中") : r.state == .failed ? L("沒有送出") : Fmt.clock(m.createdAt))).css(12, color: Fomo.muted)
+                Para((mine ? L("你") : (m.senderName ?? "")) + " · " + (r.state == .sending ? L("傳送中") : r.state == .failed ? L("沒有送出") : Fmt.clock(m.createdAt)), 12, color: Fomo.muted)
                 // 同學打的字照原文顯示，不翻譯
-                Text(verbatim: m.deleted == true ? L("（這則訊息已過保存期限）") : m.body).css(15).multilineTextAlignment(.leading).textSelection(.enabled)
+                Para(verbatim: m.deleted == true ? L("（這則訊息已過保存期限）") : m.body, 15, selectable: true).multilineTextAlignment(.leading)
                     .fitWidth(wraps: true)                                                                         // 一行放得下：泡泡只到字那麼寬；換了行：佔滿最寬的寬度（和網頁一樣，不縮到最長那一行）
                     .padding(.horizontal, 14).padding(.vertical, 10)
                     .background(r.state == .failed ? Fomo.redBg : mine ? Fomo.peach : Fomo.greyBg)
@@ -231,7 +231,7 @@ struct ChatView: View {
                     .opacity(r.state == .sending ? 0.6 : 1)
                 if r.state == .failed {
                     FlowLayout(spacing: 6) {
-                        Text(r.error ?? "").css(13, 800, color: Fomo.orangeDark)
+                        Para(r.error ?? "", 13, 800, color: Fomo.orangeDark)
                         Button(L("再送一次")) { resend(r) }.buttonStyle(.fomoTiny())
                         Button(L("刪掉")) { log.drop(r.id) }.buttonStyle(.fomoTiny())
                     }

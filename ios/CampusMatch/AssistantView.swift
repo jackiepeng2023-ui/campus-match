@@ -71,7 +71,7 @@ struct AssistantView: View {
     private func statusCard(_ s: AssistantStatus) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             FlowLayout(spacing: 10, between: true) {
-                Text(L("AI 助理")).css(15, 700)
+                Para(L("AI 助理"), 15, 700)
                 Tag(text: s.modeText, tone: s.isLLM ? .purple : .cream)
             }
             if !s.explain.isEmpty { SubSmall(s.explain).mt(6) }
@@ -128,7 +128,7 @@ struct AssistantView: View {
 
     /// .bubble：我問的那一句，靠右、淺橘底，右下角是尖的
     private func userBubble(_ m: AssistantMessage) -> some View {
-        Text(m.content).css(15).multilineTextAlignment(.leading)
+        Para(m.content, 15).multilineTextAlignment(.leading)
             .padding(.horizontal, 14).padding(.vertical, 10).background(Fomo.peach)
             .clipShape(UnevenRoundedRectangle(topLeadingRadius: 16, bottomLeadingRadius: 16, bottomTrailingRadius: 4, topTrailingRadius: 16))
             .frame(maxWidth: .infinity, alignment: .trailing).padding(.leading, 30)
@@ -145,9 +145,9 @@ struct AssistantView: View {
                 }
                 if !m.running { SubSmall(m.costText) }
             }
-            if let n = m.notice, !n.isEmpty { Text(S(n)).css(13, color: Fomo.orangeDark).mt(8) }
+            if let n = m.notice, !n.isEmpty { Para(S(n), 13, color: Fomo.orangeDark).mt(8) }
             if m.running || !m.stepList.isEmpty { steps(m).mt(10) }
-            if !m.content.isEmpty { Text(m.content).css(15, lh: 1.7).textSelection(.enabled).mt(12) }
+            if !m.content.isEmpty { Para(m.content, 15, lh: 1.7, selectable: true).mt(12) }
             if !m.cardList.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {
                     ForEach(Array(m.cardList.enumerated()), id: \.offset) { i, card in
@@ -178,7 +178,7 @@ struct AssistantView: View {
         let shown = m.running || openSteps.contains(m.id)
         VStack(alignment: .leading, spacing: 0) {
             FlowLayout(spacing: 10, between: true) {
-                Text(m.stepsTitle).css(13, 700)
+                Para(m.stepsTitle, 13, 700)
                 if !m.running {
                     Button(L(shown ? "收起來" : "看步驟")) { if shown { openSteps.remove(m.id) } else { openSteps.insert(m.id) } }.buttonStyle(.fomo(.ghost, small: true))
                         .padding(.vertical, -8).padding(.trailing, -8).accessibilityAddTraits(shown ? .isSelected : [])
@@ -188,11 +188,11 @@ struct AssistantView: View {
                 ForEach(Array(m.stepList.enumerated()), id: \.element.id) { i, s in
                     if i > 0 { DashedRule() }
                     HStack(alignment: .firstTextBaseline, spacing: 8) {                                   // .st：22px、92px、其餘
-                        Text(s.ok ? "✓" : "✗").css(13).frame(width: 22, alignment: .leading).accessibilityLabel(Text(L(s.ok ? "完成" : "沒有成功")))
+                        Para(s.ok ? "✓" : "✗", 13).frame(width: 22, alignment: .leading).accessibilityLabel(Text(L(s.ok ? "完成" : "沒有成功")))
                         Text(s.title).css(12, 800).lineLimit(I18n.isEn ? nil : 1).padding(.horizontal, 11).padding(.vertical, 4).frame(width: 92, alignment: .leading)      // 英文比較長，在 92 寬裡換行（網頁的 .pill 在英文介面可以換行）
                             .background(s.agent == "COMPETITION" ? Fomo.blueBg : s.agent == "STUDENT" ? Fomo.greenBg : s.agent == "TEACHER" ? Fomo.purpleBg : s.agent == "ACTION" ? Fomo.yellow : Fomo.cream)
                             .clipShape(Capsule())
-                        Text(S(s.summary)).css(13).block()
+                        Para(S(s.summary), 13).block()
                     }
                     .padding(.vertical, 4)
                 }
@@ -361,15 +361,15 @@ struct AssistantCardView: View {
     private func head(_ tag: String, _ tone: Tag.Tone, _ title: String, sub: String = "") -> some View {
         FlowLayout(spacing: 8) {
             Tag(text: tag, tone: tone)
-            Text(title).css(14, 800)
-            if !sub.isEmpty { Text(sub).css(13, 800, color: Fomo.muted) }
+            Para(title, 14, 800)
+            if !sub.isEmpty { Para(sub, 13, 800, color: Fomo.muted) }
         }
         .mb(8)
     }
     /// .kv 的一列：左邊 76 寬的淡色標題
     private func kv<Value: View>(_ key: String, @ViewBuilder value: () -> Value) -> some View {
         HStack(alignment: .top, spacing: 10) {
-            Text(key).css(13, color: Fomo.muted).frame(width: 76, alignment: .leading)
+            Para(key, 13, color: Fomo.muted).frame(width: 76, alignment: .leading)
             value().block()
         }
     }
@@ -454,7 +454,7 @@ struct AssistantCardView: View {
         if c.rated == true {
             VStack(alignment: .leading, spacing: 4) {                                                     // .kv
                 kv(L("已具備")) {
-                    if (c.strengths ?? []).isEmpty { Text(L("還沒有")).css(13, color: Fomo.muted) }
+                    if (c.strengths ?? []).isEmpty { Para(L("還沒有"), 13, color: Fomo.muted) }
                     else {
                         chips {
                             ForEach(c.strengths ?? []) { s in
@@ -495,7 +495,7 @@ struct AssistantCardView: View {
         VStack(alignment: .leading, spacing: 0) {
             head(L("找隊友"), .green, L("互補的隊友"), sub: c.subtitle)
             VStack(alignment: .leading, spacing: 4) {
-                if let t = c.contextText { kv(L("這次要找")) { Text(t).css(13) } }
+                if let t = c.contextText { kv(L("這次要找")) { Para(t, 13) } }
                 if let cov = c.coverage, !cov.isEmpty {
                     kv(L("需要的技能")) {
                         chips { ForEach(cov) { x in Chip(fill: x.met ? Fomo.greenBg : Fomo.redBg) { ChipText(S(x.name)); if x.importance == "CORE" { core }; muted(x.stateText) } } }
@@ -515,7 +515,7 @@ struct AssistantCardView: View {
             ForEach(Array(c.candidates.prefix(4).enumerated()), id: \.element.id) { _, p in
                 itemRow(first: false) {                                                                   // 網頁的「第一筆不畫線」在這張卡片對到的是上面那個 .kv，所以每一筆都有線
                     FlowLayout(spacing: 10, between: true) {
-                        FlexRow(spacing: 8) { LinkText(p.name, to: "/users/\(p.userId)", size: 14, weight: 700).css(14); Text(p.who).css(13, 800, color: Fomo.muted) }      // label 是不換行的橫排、裡面的字都是粗的；放不下時兩段照比例縮
+                        FlexRow(spacing: 8) { LinkText(p.name, to: "/users/\(p.userId)", size: 14, weight: 700).css(14); Para(p.who, 13, 800, color: Fomo.muted) }      // label 是不換行的橫排、裡面的字都是粗的；放不下時兩段照比例縮
                         if let h = p.hoursText { SubSmall(h) }
                     }
                     BulletList(items: p.why.map { S($0) }, size: 13, color: Fomo.muted).mt(4)
@@ -536,9 +536,9 @@ struct AssistantCardView: View {
             ForEach(Array(c.teachers.enumerated()), id: \.element.id) { i, t in
                 itemRow(first: i == 0) {
                     FlowLayout(spacing: 8) {
-                        Text(t.name).css(14, 700)
+                        Para(t.name, 14, 700)
                         SubSmall(t.who)
-                        if let url = t.link { Link(destination: url) { Text(L("系所網頁 ↗")).css(13).underline() } }
+                        if let url = t.link { Link(destination: url) { Para(L("系所網頁 ↗"), 13).underline() } }
                     }
                     VStack(alignment: .leading, spacing: 4) {
                         kv(L("相符的原因")) { BulletList(items: t.reasons.map { S($0) }, size: 13, color: Fomo.muted) }
@@ -560,14 +560,14 @@ struct AssistantCardView: View {
         VStack(alignment: .leading, spacing: 0) {
             FlowLayout(spacing: 8) {
                 Tag(text: AssistantLabels.actionState(status), tone: status == "PENDING" ? .yellow : status == "DONE" ? .green : status == "FAILED" ? .red : .cream)
-                Text(c.title).css(14, 800)
+                Para(c.title, 14, 800)
             }
             .mb(8)
             VStack(alignment: .leading, spacing: 4) {
                 kv(L("比賽")) {
-                    if let id = p.competitionId { LinkText(S(p.competitionName ?? ""), to: "/competitions/\(id)", size: 13, weight: 400).css(13) } else { Text(S(p.competitionName ?? "")).css(13) }
+                    if let id = p.competitionId { LinkText(S(p.competitionName ?? ""), to: "/competitions/\(id)", size: 13, weight: 400).css(13) } else { Para(S(p.competitionName ?? ""), 13) }
                 }
-                kv(L("隊伍")) { Text(p.summary).css(13) }
+                kv(L("隊伍")) { Para(p.summary, 13) }
                 kv(L("要找的人")) {
                     VStack(alignment: .leading, spacing: 0) {
                         ForEach(p.roles, id: \.roleName) { r in
@@ -576,10 +576,10 @@ struct AssistantCardView: View {
                         }
                     }
                 }
-                kv(L("指導老師")) { Text(p.advisorName ?? L("尚未決定（確認後可在隊伍頁補上）")).css(13) }
+                kv(L("指導老師")) { Para(p.advisorName ?? L("尚未決定（確認後可在隊伍頁補上）"), 13) }
             }
             if status == "PENDING" {
-                Text(p.confirmNote).css(13, color: Fomo.orangeDark).mt(10).mb(8)
+                Para(p.confirmNote, 13, color: Fomo.orangeDark).mt(10).mb(8)
                 FlowLayout(spacing: 10) {
                     Button(p.confirmLabel) { decide(c.actionId, "confirm", p) }.buttonStyle(.fomo(.primary, small: true)).disabled(busy)
                     Button(L("取消")) { decide(c.actionId, "cancel", p) }.buttonStyle(.fomo(.white, small: true)).disabled(busy)
@@ -587,9 +587,9 @@ struct AssistantCardView: View {
             } else if let r = outcome {
                 VStack(alignment: .leading, spacing: 0) {
                     if let id = r.caseId { (Text(L("已經開隊：")) + LinkText(r.title ?? "", to: "/teams/\(id)", size: 13, weight: 400)).css(13) }
-                    if let t = r.invitedText { Text(t).css(13) }
-                    if let t = r.failedText { Text(t).css(13, color: Fomo.red) }
-                    if let e = r.error, !e.isEmpty { Text(S(e)).css(13, color: Fomo.red) }
+                    if let t = r.invitedText { Para(t, 13) }
+                    if let t = r.failedText { Para(t, 13, color: Fomo.red) }
+                    if let e = r.error, !e.isEmpty { Para(S(e), 13, color: Fomo.red) }
                 }
                 .mt(10)
             }

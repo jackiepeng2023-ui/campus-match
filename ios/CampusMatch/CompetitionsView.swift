@@ -153,12 +153,12 @@ struct CompetitionCardView: View {
                 }
             }
             .frame(minHeight: 32)
-            Text(c.displayName).css(18, 800).multilineTextAlignment(.leading).mt(11)
+            Para(c.displayName, 18, 800).multilineTextAlignment(.leading).mt(11)
             VStack(alignment: .leading, spacing: 0) {                                                 // .meta
                 if let d = c.applyDeadline {
                     (Text(F("報名截止 {0}", Fmt.md(d)) + " · ").foregroundColor(Fomo.muted) + Text(Fmt.leftText(c.daysLeft)).font(.px(13, c.urgent ? 800 : 400)).foregroundColor(c.urgent ? Fomo.orangeDark : Fomo.muted)).css(13, color: Fomo.muted)
-                } else { T("報名日期未公告").css(13, color: Fomo.muted) }
-                Text(c.sizeText).css(13, color: Fomo.muted)
+                } else { Para(L("報名日期未公告"), 13, color: Fomo.muted) }
+                Para(c.sizeText, 13, color: Fomo.muted)
             }
             .mt(11)
             FlowLayout(spacing: 8) {                                                                   // .tags
@@ -170,8 +170,8 @@ struct CompetitionCardView: View {
             FlowLayout(spacing: 8, between: true) {                                                    // .foot：左邊一句、右邊按鈕
                 Group {
                     if let t = myTeam { Tag(text: F("我的隊伍：{0}", t.title), tone: .peach) }
-                    else if teams > 0 { Text(F("{0} 隊正在找人", teams)).css(15, 700) }
-                    else { T(c.isClosed ? "報名已截止" : "還沒有隊伍").css(12, color: Fomo.muted) }
+                    else if teams > 0 { Para(F("{0} 隊正在找人", teams), 15, 700) }
+                    else { Para(L(c.isClosed ? "報名已截止" : "還沒有隊伍"), 12, color: Fomo.muted) }
                 }
                 HStack(spacing: 8) {
                     Button(L("看這場比賽")) { app.push(.competition(c.id)) }.buttonStyle(.fomo(.white, small: true))
@@ -200,7 +200,7 @@ struct CompetitionListRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {                                                  // 第一格：名稱、主辦單位
-                Button(action: { app.push(.competition(c.id)) }) { Text(c.displayName).css(15.5, 800).multilineTextAlignment(.leading) }.buttonStyle(.plain)
+                Button(action: { app.push(.competition(c.id)) }) { Para(c.displayName, 15.5, 800).multilineTextAlignment(.leading) }.buttonStyle(.plain)
                 if let o = c.organizer, !o.isEmpty { SubSmall(S(o)) }
             }
             .padding(.vertical, 3)
@@ -280,7 +280,7 @@ struct WantButton: View {
                 .overlay { Capsule().strokeBorder(on ? Fomo.ink : Fomo.line, lineWidth: Fomo.thin) }
                 .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
         }
-        .buttonStyle(.plain).disabled(busy).opacity(busy ? 0.6 : 1)
+        .buttonStyle(.plain).disabled(busy).compositingGroup().opacity(busy ? 0.6 : 1)
         .padding(.vertical, -6)
         .accessibilityAddTraits(on ? .isSelected : [])
     }
@@ -321,15 +321,15 @@ struct CompetitionDetailView: View {
             VStack(alignment: .leading, spacing: 0) {
                 FlowLayout(spacing: 8) { Tag(text: S(c.category), tone: .yellow); Tag(text: L(Labels.level[c.level] ?? c.level)) }
                 H1(c.displayName).mt(12).mb(6)                                                   // 下面每一段的 margin 是 0 0 10；相鄰的上下 margin 取大的那個
-                if !c.shortName.isEmpty && c.shortName != c.name { Text(c.name).css(15, 800).mb(10) }
+                if !c.shortName.isEmpty && c.shortName != c.name { Para(c.name, 15, 800).mb(10) }
                 SubSmall(So(c.organizer) ?? "").mb(10)
-                if let d = c.description, !d.isEmpty { Text(d).css(15, lh: 1.75).mb(10) }
+                if let d = c.description, !d.isEmpty { Para(d, 15, lh: 1.75).mb(10) }
                 H4(L("這場比賽需要的能力")).mt(6).mb(6)
                 FlowLayout(spacing: 8) {
                     ForEach(c.skills) { s in Tag(text: (c.have.contains(s.skillId) ? "✓ " : "") + S(s.name), tone: c.have.contains(s.skillId) ? .green : .cream) }
                 }
                 SubSmall(c.haveText).mt(8).mb(10)
-                if let w = c.warningText { Text(w).css(13, 800, color: Fomo.orangeDark).mb(10) }
+                if let w = c.warningText { Para(w, 13, 800, color: Fomo.orangeDark).mb(10) }
             }
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 10) {                                                                  // .tiles
@@ -385,14 +385,14 @@ struct CompetitionDetailView: View {
                 }
                 .contentShape(Rectangle()).onTapGesture { app.push(.team(t.id), on: .teams) }
                 .accessibilityElement(children: .combine).accessibilityAddTraits(.isLink)
-                if let intro = t.intro, !intro.isEmpty { Text(intro).css(15).mt(4).mb(8) }
+                if let intro = t.intro, !intro.isEmpty { Para(intro, 15).mt(4).mb(8) }
                 FlowLayout(spacing: 8) {
                     ForEach(t.skills) { s in Tag(text: S(s.name), mark: s.required ? L("必") : nil) }
                     if let f = t.fit, f.passed { ForEach(f.tags, id: \.self) { g in Tag(text: S(g), tone: .green) } }
                 }
                 if applying == t.id {
                     VStack(alignment: .leading, spacing: 0) {
-                        Text(L("想跟隊長說的話（選填）")).css(13, 800).mb(5)
+                        Para(L("想跟隊長說的話（選填）"), 13, 800).mb(5)
                         TextArea(text: $note, placeholder: L("例：我做過兩次提案簡報，週末都有空。"), limit: 300)
                         FlowLayout(spacing: 10) {
                             Button(L("送出申請")) { Task { await apply(t) } }.buttonStyle(.fomo(.primary, small: true)).disabled(busy)
@@ -409,8 +409,8 @@ struct CompetitionDetailView: View {
                 if t.my.isOwner || t.my.isMember { Button(L("我的隊伍")) { app.push(.team(t.id), on: .teams) }.buttonStyle(.fomo(.white, small: true)) }
                 else if let p = t.my.pending { Button(t.pendingText ?? "") { Task { await app.open(link: "/messages?e=\(p.id)") } }.buttonStyle(.fomo(.white, small: true)) }
                 else if let f = t.fit, f.passed, !hasTeam { Button(L("申請加入")) { applying = t.id; note = "" }.buttonStyle(.fomo(.primary, small: true)) }
-                else if hasTeam { T("你已經有隊了").css(12, color: Fomo.muted) }
-                else if let f = t.fit, let why = f.blocked.first { Text(S(why)).css(12, color: Fomo.muted).frame(maxWidth: 190, alignment: .leading) }
+                else if hasTeam { Para(L("你已經有隊了"), 12, color: Fomo.muted) }
+                else if let f = t.fit, let why = f.blocked.first { Para(S(why), 12, color: Fomo.muted).frame(maxWidth: 190, alignment: .leading) }
             }
         }
         .listRow()
@@ -420,7 +420,7 @@ struct CompetitionDetailView: View {
         if let mine = c.myTeam {
             VStack(alignment: .leading, spacing: 0) {
                 H2(L("你已經有隊了")).mb(12)
-                Text(F("同一場比賽只能參加一隊。你在「{0}」（{1}）。", mine.title, Labels.statusName(mine.status))).css(15).mb(10)
+                Para(F("同一場比賽只能參加一隊。你在「{0}」（{1}）。", mine.title, Labels.statusName(mine.status)), 15).mb(10)
                 Button(L("到我的隊伍")) { app.push(.team(mine.id), on: .teams) }.buttonStyle(.fomo(.primary, block: true))
             }
             .card()

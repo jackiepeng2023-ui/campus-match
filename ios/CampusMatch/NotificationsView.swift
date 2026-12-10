@@ -70,7 +70,7 @@ struct NotificationsView: View {
     private func todoRow(_ t: TodoItem) -> some View {
         FlowLayout(spacing: 16, lineSpacing: 12, between: true) {
             VStack(alignment: .leading, spacing: 0) {
-                Text(t.title).css(16, 800).mb(4)
+                Para(t.title, 16, 800).mb(4)
                 SubSmall(t.body)
             }
             .frame(minWidth: 280, alignment: .leading)

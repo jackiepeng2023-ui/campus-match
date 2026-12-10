@@ -54,7 +54,7 @@ struct AccountView: View {
     }
     /// 標題後面接標籤
     private func titled(_ title: String, @ViewBuilder tags: () -> some View) -> some View {
-        FlowLayout(spacing: 10) { Text(title).css(16, 800); tags() }.mb(4)
+        FlowLayout(spacing: 10) { Para(title, 16, 800); tags() }.mb(4)
     }
 
     // MARK: 我的找隊友
@@ -78,7 +78,7 @@ struct AccountView: View {
                                 if t.ownerId == app.me?.id { Tag(text: L("我是隊長"), tone: .peach) }
                             }
                             SubSmall(t.line)
-                            if let w = t.waitingText { Text(w).css(13, 800, color: Fomo.orangeDark).mt(4) }
+                            if let w = t.waitingText { Para(w, 13, 800, color: Fomo.orangeDark).mt(4) }
                         } acts: {
                             Button(L("進隊伍頁")) { Task { await app.open(link: "/teams/\(t.id)") } }.buttonStyle(.fomo(.primary, small: true))
                         }
@@ -88,7 +88,7 @@ struct AccountView: View {
             }
 
             heading(F("申請與邀請（{0} 筆等回覆）", pending.count), bottom: 0)
-            if engagements.isEmpty { Text(L("還沒有申請或邀請的紀錄。")).css(15, color: Fomo.muted).block(.center).padding(.vertical, 30) }
+            if engagements.isEmpty { Para(L("還沒有申請或邀請的紀錄。"), 15, color: Fomo.muted).block(.center).padding(.vertical, 30) }
             else {
                 VStack(spacing: 12) {
                     ForEach(engagements) { e in
@@ -178,8 +178,8 @@ struct AccountView: View {
     /// .kvlist 的一列：左邊 100 寬的淡色標題，右邊粗體的內容
     private func kv(_ key: String, _ value: String) -> some View {
         HStack(alignment: .top, spacing: 14) {
-            Text(key).css(14, color: Fomo.muted).frame(width: 100, alignment: .leading)
-            Text(value).css(14, 700).block()
+            Para(key, 14, color: Fomo.muted).frame(width: 100, alignment: .leading)
+            Para(value, 14, 700).block()
         }
     }
 

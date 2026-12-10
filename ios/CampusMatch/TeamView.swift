@@ -16,7 +16,7 @@ struct ConfirmButton: View {
     var body: some View {
         if asking {
             FlowLayout(spacing: 8) {
-                Text(question).css(13, 800)
+                Para(question, 13, 800)
                 Button(yes) { asking = false; action() }.buttonStyle(.fomo(danger ? .danger : .primary, small: true))
                 Button(L("先不要")) { asking = false }.buttonStyle(.fomo(.white, small: true))
             }
@@ -43,7 +43,7 @@ struct PersonRow<Trailing: View>: View {
                 AvatarDot(name: name, small: small)
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(spacing: 4) {
-                        Button(action: { app.push(.resume(userId)) }) { Text(name).css(15, 800).underline() }.buttonStyle(.plain)
+                        Button(action: { app.push(.resume(userId)) }) { Para(name, 15, 800).underline() }.buttonStyle(.plain)
                         if let b = badge { Tag(text: b, tone: .yellow) }
                     }
                     SubSmall(line)
@@ -116,7 +116,7 @@ struct TeamView: View {
                 }
                 H1(t.title).mt(12).mb(6)
                 subline(t).css(14, color: Fomo.muted).mb(10)
-                if !t.description.isEmpty { Text(t.description).css(16, lh: 1.75).mb(10) }
+                if !t.description.isEmpty { Para(t.description, 16, lh: 1.75).mb(10) }
                 H4(L("想找的人")).mt(4).mb(6)
                 FlowLayout(spacing: 8) { ForEach(t.skills) { s in Tag(text: s.label, mark: s.isRequired ? L("一定要會") : nil) } }
             }
@@ -145,7 +145,7 @@ struct TeamView: View {
             if t.pendingReviews > 0 { Button(F("給隊友回饋（{0} 位）", t.pendingReviews)) { app.push(.review(t.id)) }.buttonStyle(.fomo(.primary, block: true)).mt(t.active ? 12 : 0) }
             if !t.active { SubSmall(t.endedText).mt(10).mb(10) }
         } else if let p = t.pending {
-            Text(p.headline).css(15, 800).mb(8)
+            Para(p.headline, 15, 800).mb(8)
             SubSmall(p.dueText).mb(10)
             Button(L("去聊聊")) { Task { await app.open(link: "/messages?e=\(p.id)") } }.buttonStyle(.fomo(.primary, block: true))
             FlowLayout(spacing: 10) {
@@ -160,12 +160,12 @@ struct TeamView: View {
         } else if t.status == "OPEN" {
             if let f = fit, f.passed {
                 if !f.tags.isEmpty { FlowLayout(spacing: 8) { ForEach(f.tags, id: \.self) { g in Tag(text: S(g), tone: .green) } }.mb(10) }
-                Text(L("想跟隊長說的話（選填）")).css(13, 800).mb(5)
+                Para(L("想跟隊長說的話（選填）"), 13, 800).mb(5)
                 TextArea(text: $note, placeholder: L("例：我做過兩次提案簡報，週末都有空。"), limit: 300)
                 Button(L("申請加入")) { Task { await apply(f) } }.buttonStyle(.fomo(.primary, block: true)).disabled(busy).mt(10)
                 Hint(L("送出後會開一個和隊長的對話，可以先聊再決定。隊長 72 小時內沒回覆會自動失效。")).mt(4).mb(10)
             } else if let f = fit {
-                Text(L("目前還不能申請這一隊")).css(15, 800).mb(6)
+                Para(L("目前還不能申請這一隊"), 15, 800).mb(6)
                 BulletList(items: f.blocked.map { S($0) })
                 (Text(L("技能是從個人頁的修課、證照、作品與得獎整理出來的。")) + LinkText(L("到個人頁補上經驗"), to: "/profile?tab=edit&sec=skills", size: 12, weight: 400)).css(12, color: Fomo.muted).mt(10).mb(10)
             }
@@ -212,7 +212,7 @@ struct TeamView: View {
                         }
                     }
                     if let m = e.message, !m.isEmpty {
-                        Text(m).css(13).block().padding(.horizontal, 12).padding(.vertical, 8).background(Fomo.greyBg).clipShape(RoundedRectangle(cornerRadius: 12)).mt(8)
+                        Para(m, 13).block().padding(.horizontal, 12).padding(.vertical, 8).background(Fomo.greyBg).clipShape(RoundedRectangle(cornerRadius: 12)).mt(8)
                     }
                 }
                 .block().padding(.vertical, 10).ruleTop()
@@ -246,7 +246,7 @@ struct TeamView: View {
             SubSmall(L("符合「一定要會」的技能、每週時數還夠的同學，最適合的排前面。")).mt(6)
             SubSmall(t.inviteHint).mt(4)
             if let list = rec {
-                if list.isEmpty { Text(L("目前沒有符合條件的同學。可以把「一定要會」的技能放寬，或等同學來申請。")).css(15, color: Fomo.muted).multilineTextAlignment(.center).block(.center).padding(.vertical, 30).padding(.horizontal, 12) }
+                if list.isEmpty { Para(L("目前沒有符合條件的同學。可以把「一定要會」的技能放寬，或等同學來申請。"), 15, color: Fomo.muted).multilineTextAlignment(.center).block(.center).padding(.vertical, 30).padding(.horizontal, 12) }
                 ForEach(list.prefix(more ? 20 : 6)) { p in
                     VStack(alignment: .leading, spacing: 0) {
                         PersonRow(userId: p.userId, name: p.name, line: p.who, small: true) {
@@ -255,7 +255,7 @@ struct TeamView: View {
                         FlowLayout(spacing: 8) { ForEach(p.plainTags, id: \.text) { g in Tag(text: g.text, tone: g.green ? .green : .cream) } }.mt(8)
                         if inviting == p.userId {
                             VStack(alignment: .leading, spacing: 0) {
-                                Text(F("想跟 {0} 說的話（選填）", p.name)).css(13, 800).mb(5)
+                                Para(F("想跟 {0} 說的話（選填）", p.name), 13, 800).mb(5)
                                 TextArea(text: $note, placeholder: L("例：看到你會資料分析，想邀請你一起打這場比賽。"), limit: 300)
                                 FlowLayout(spacing: 10) {
                                     Button(L("送出邀請")) { Task { await invite(p, team: t) } }.buttonStyle(.fomo(.primary, small: true)).disabled(busy)
@@ -269,7 +269,7 @@ struct TeamView: View {
                     .block().padding(.vertical, 10).ruleTop().mt(10)
                 }
                 if list.count > 6 && !more { Button(F("看更多（還有 {0} 位）", list.count - 6)) { more = true }.buttonStyle(.fomo(.white, small: true, block: true)).mt(12) }
-            } else { Text(L("整理中…")).css(15, color: Fomo.muted).block(.center).padding(.vertical, 30) }
+            } else { Para(L("整理中…"), 15, color: Fomo.muted).block(.center).padding(.vertical, 30) }
             Button(L("到「找同學」看全部、用技能篩選")) { Task { await app.open(link: "/teams?tab=people") } }.buttonStyle(.fomo(.white, small: true, block: true)).mt(12)
         }
         .softCard()
@@ -384,7 +384,7 @@ struct BulletList: View {
             ForEach(Array(items.enumerated()), id: \.offset) { _, b in
                 HStack(alignment: .firstTextBaseline, spacing: 0) {
                     Text("•").font(.px(size)).foregroundStyle(color).frame(width: 18, alignment: .center)
-                    Text(b).css(size, color: color)
+                    Text(b).css(size, color: color)                                                           // 這裡要和前面的圓點對齊基線，留著 Text
                 }
             }
         }
@@ -420,7 +420,7 @@ struct RegistrationTrackView: View {
     private var folded: some View {
         HStack(alignment: .center, spacing: 12) {
             Text(L("報名追蹤")).css(13, 800).nowrap()
-            Text(team.trackFolded).css(13, team.trackUrgent ? 800 : 400, color: team.trackUrgent ? Fomo.orangeDark : Fomo.ink)
+            Para(team.trackFolded, 13, team.trackUrgent ? 800 : 400, color: team.trackUrgent ? Fomo.orangeDark : Fomo.ink)
             Spacer(minLength: 0)
             Button(L("展開")) { open = true }.buttonStyle(.fomoTiny())
         }
@@ -431,7 +431,7 @@ struct RegistrationTrackView: View {
             HStack(alignment: .center, spacing: 16) {                                                     // .with-art
                 if team.registeredAt != nil { Squirrel(pose: .cheer, size: 68) }
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(L("報名追蹤")).css(13, 800)
+                    Para(L("報名追蹤"), 13, 800)
                     Text(team.trackHeadline).css(26, 900, lh: 1.2, tracking: -1)
                     SubSmall(team.trackDeadline)
                 }
@@ -441,7 +441,7 @@ struct RegistrationTrackView: View {
                 row(team.rowAdvisor, link: team.showFindTeacher ? (L("去找老師"), "/teachers?competition=\(team.competitionId ?? 0)") : nil, below: team.canTickAdvisor ? 5 : 0) {
                     if team.canTickAdvisor {
                         Button(action: { Task { await setAdvisor(team.advisorFoundAt == nil) } }) {
-                            HStack(spacing: 8) { CheckMark(on: team.advisorFoundAt != nil, accent: Fomo.green); Text(L("已找到指導老師")).css(13, 700) }       // 這一顆是 <label>：字級 13（label 的），不是這一列的 14
+                            HStack(spacing: 8) { CheckMark(on: team.advisorFoundAt != nil, accent: Fomo.green); Para(L("已找到指導老師"), 13, 700) }       // 這一顆是 <label>：字級 13（label 的），不是這一列的 14
                                 .padding(.horizontal, 12 + Fomo.thin).frame(minHeight: 44)
                                 .background(Fomo.card).clipShape(Capsule()).overlay { Capsule().strokeBorder(Fomo.ink, lineWidth: Fomo.thin) }
                         }
@@ -501,12 +501,12 @@ struct RegistrationTrackView: View {
     /// 對照官方公告改每隊人數
     private var sizeForm: some View {
         FlowLayout(spacing: 10, lineSpacing: 8) {
-            Text(L("對照官方公告，每隊")).css(13, 800)
-            Text(L("至少")).css(13, 800)
+            Para(L("對照官方公告，每隊"), 13, 800)
+            Para(L("至少"), 13, 800)
             OptionalNumberField(value: $lo, range: 1...50).frame(width: 84)
-            Text(L("最多")).css(13, 800)
+            Para(L("最多"), 13, 800)
             OptionalNumberField(value: $hi, range: 1...50).frame(width: 84)
-            Text(L("人")).css(13)
+            Para(L("人"), 13)
             Button(L("確認")) { Task { await confirmSize() } }.buttonStyle(.fomo(.primary, small: true)).disabled(busy || lo == nil || hi == nil)
             Button(L("先不要")) { sizing = false }.buttonStyle(.fomo(.white, small: true))
             Hint(L("和比賽資料不一樣也照公告填，系統會通知管理員核對。")).fullRow()

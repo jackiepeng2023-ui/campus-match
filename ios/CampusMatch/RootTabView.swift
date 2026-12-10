@@ -154,7 +154,7 @@ struct TabBar: View {
 /// .offline：即時連線中斷時，頁首下面的一行提示
 struct OfflineBar: View {
     var body: some View {
-        T("即時連線中斷，先改成每 10 秒更新一次，正在重新連線。").css(13).multilineTextAlignment(.center)
+        Para(L("即時連線中斷，先改成每 10 秒更新一次，正在重新連線。"), 13).multilineTextAlignment(.center)
             .block(.center).padding(.vertical, 6).padding(.horizontal, 12)
             .background(Fomo.cream).ruleBottom(Fomo.lineStrong, Fomo.thin)
     }

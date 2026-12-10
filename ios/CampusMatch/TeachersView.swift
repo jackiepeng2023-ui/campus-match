@@ -64,7 +64,7 @@ struct TeachersView: View {
                         VStack(alignment: .leading, spacing: 0) {                                         // .listpanel
                             ForEach(Array(d.items.enumerated()), id: \.element.teacherId) { i, t in
                                 if t.section != "ALL" && (i == 0 || t.section != d.items[i - 1].section) {
-                                    Text(d.sectionTitle(t.section)).css(14.5, 800).block().padding(.horizontal, 10).padding(.vertical, 8)
+                                    Para(d.sectionTitle(t.section), 14.5, 800).block().padding(.horizontal, 10).padding(.vertical, 8)
                                         .background(Fomo.cream).clipShape(RoundedRectangle(cornerRadius: 10)).mt(8)
                                         .ruleBottom(Fomo.line, Fomo.thin)                                // tr.sec 也是 tr，下面一樣有一條線
                                 }
@@ -158,19 +158,19 @@ struct TeacherCardView: View {
         VStack(alignment: .leading, spacing: 11) {
             FlowLayout(spacing: 12, lineSpacing: 8, between: true) {                                      // .top-line
                 Tag(text: S(t.department ?? ""), tone: .yellow)
-                Text(So(t.title) ?? "").css(12, color: Fomo.muted)
+                Para(So(t.title) ?? "", 12, color: Fomo.muted)
             }
-            Text(t.name).css(18, 800)
-            Text(t.expertiseText).css(13, color: Fomo.muted)
+            Para(t.name, 18, 800)
+            Para(t.expertiseText, 13, color: Fomo.muted)
             if let matched = t.matched, !matched.isEmpty {
                 FlowLayout(spacing: 8) {
                     SubSmall(L("相符"))
                     ForEach(matched) { m in Tag(text: S(m.name), tone: .blue) }
                 }
             }
-            Text(t.relationLine).css(13, color: Fomo.muted)
+            Para(t.relationLine, 13, color: Fomo.muted)
             FlowLayout(spacing: 8, between: true) {                                                       // .foot
-                Text(L("平台不提供聯絡方式")).css(12, color: Fomo.muted)
+                Para(L("平台不提供聯絡方式"), 12, color: Fomo.muted)
                 if let url = t.link { Link(destination: url) { HStack(spacing: 6) { T("系所網頁"); Ico(name: "out", size: 14).inline() } }.buttonStyle(.fomo(.primary, small: true)) }
             }
         }
@@ -186,7 +186,7 @@ struct TeacherListRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {                                                     // 第一格：姓名、職稱
-                Text(t.name).css(15.5, 800)
+                Para(t.name, 15.5, 800)
                 if let title = So(t.title), !title.isEmpty { SubSmall(title) }
             }
             .padding(.vertical, 3)

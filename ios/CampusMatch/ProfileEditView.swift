@@ -84,7 +84,7 @@ struct ProfileEditView: View {
         VStack(alignment: .leading, spacing: 0) {
             title(L("頭像與自我介紹")).mb(6)
             VStack(alignment: .leading, spacing: 0) {
-                Text(L("頭像")).css(13, 800).mb(5)
+                Para(L("頭像"), 13, 800).mb(5)
                 FlowLayout(spacing: 10) {                                                                 // .avapick
                     avatarChoice(me, "")
                     ForEach(AvatarChoices.keys, id: \.self) { k in avatarChoice(me, k) }
@@ -93,7 +93,7 @@ struct ProfileEditView: View {
             }
             .mb(14)
             VStack(alignment: .leading, spacing: 0) {
-                Text(L("關於我（選填，最多 300 個字）")).css(13, 800).mb(5)
+                Para(L("關於我（選填，最多 300 個字）"), 13, 800).mb(5)
                 TextArea(text: $intro, placeholder: L("例：想把課堂上學的企劃和財務分析用在真的題目上，正在找會做介面和簡報的隊友。"), limit: 300, rows: 3)
             }
             .mb(14)
@@ -125,16 +125,16 @@ struct ProfileEditView: View {
             SubSmall(me.skillsIntro).mb(10)
             VStack(alignment: .leading, spacing: 10) {                                                    // form.row：放不下就各自一列
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(L("技能自評")).css(13, 800).mb(5)
+                    Para(L("技能自評"), 13, 800).mb(5)
                     SkillMenu(selection: $newSkill, placeholder: L("選擇技能…"))
                 }
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(L("我認為達到")).css(13, 800).mb(5)
+                    Para(L("我認為達到"), 13, 800).mb(5)
                     TierPicker(level: $newLevel).frame(width: 120)
                 }
                 HStack(alignment: .bottom, spacing: 10) {
                     VStack(alignment: .leading, spacing: 0) {
-                        Text(L("一句佐證（選填）")).css(13, 800).mb(5)
+                        Para(L("一句佐證（選填）"), 13, 800).mb(5)
                         InputField($newNote, L("例：做過兩次課堂提案簡報")).fieldBox()
                             .onChange(of: newNote) { _, new in if new.count > 100 { newNote = String(new.prefix(100)) } }
                     }
@@ -142,7 +142,7 @@ struct ProfileEditView: View {
                 }
             }
             .mt(2).mb(4)
-            if me.skills.isEmpty { Text(L("還沒有技能。先做一項技能自評。")).css(15, color: Fomo.muted).block(.center).padding(.vertical, 30) }
+            if me.skills.isEmpty { Para(L("還沒有技能。先做一項技能自評。"), 15, color: Fomo.muted).block(.center).padding(.vertical, 30) }
             else {
                 TableWrap { _ in                                                                           // 階級、可信狀態兩欄在表頭上寫了寬度（80、100）；手機上放不下，技能那一欄會被擠到一個字寬，和網頁相同
                     CSSTable(columns: [.auto, .fixed(80), .fixed(100), .auto, .auto]) {
@@ -183,11 +183,11 @@ struct ProfileEditView: View {
             ForEach(s.evidence ?? []) { e in
                 FlowLayout(spacing: 10) {
                     pill(S(e.typeLabel))
-                    Text(S(e.title)).css(13, 700)
-                    Text(e.scoreText).css(13)
+                    Para(S(e.title), 13, 700)
+                    Para(e.scoreText, 13)
                     pill(e.stateText, e.verified ? .green : e.type == "COURSE" ? .blue : .yellow)
-                    if !e.detailText.isEmpty { Text(e.detailText).css(14, color: Fomo.muted) }
-                    if let u = e.proofUrl, let url = URL(string: u) { Link(destination: url) { Text(L("證明連結")).css(13).underline() } }
+                    if !e.detailText.isEmpty { Para(e.detailText, 14, color: Fomo.muted) }
+                    if let u = e.proofUrl, let url = URL(string: u) { Link(destination: url) { Para(L("證明連結"), 13).underline() } }
                 }
                 .padding(.vertical, 3)
             }
@@ -211,7 +211,7 @@ struct ProfileEditView: View {
                             }
                             .td()
                             pill(L(c.verified ? "已驗證" : "自述"), c.verified ? .green : .yellow).td()
-                            if let u = c.proofUrl, let url = URL(string: u) { Link(destination: url) { Text(L("證明")).css(13).underline().nowrap() }.td() } else { TdEmpty() }
+                            if let u = c.proofUrl, let url = URL(string: u) { Link(destination: url) { Para(L("證明"), 13).underline().nowrap() }.td() } else { TdEmpty() }
                             Button(action: { Task { await remove("/me/credentials/\(c.id)") } }) { BtnText(L("刪除")) }.buttonStyle(.fomo(.ghost, small: true)).disabled(busy).td()
                                 .accessibilityLabel(Text(F("刪除 {0}", c.title)))
                             TableRule()
@@ -385,7 +385,7 @@ struct ProfileEditView: View {
                             }
                             .mt(6)
                             ForEach(c.comments, id: \.self) { cm in
-                                Text(cm).css(13).block().padding(.horizontal, 12).padding(.vertical, 8).background(Fomo.greyBg).clipShape(RoundedRectangle(cornerRadius: 12)).mt(6)
+                                Para(cm, 13).block().padding(.horizontal, 12).padding(.vertical, 8).background(Fomo.greyBg).clipShape(RoundedRectangle(cornerRadius: 12)).mt(6)
                             }
                         }
                     }
@@ -540,7 +540,7 @@ struct TimeGrid: View {
         }
         .frame(maxWidth: 560)
     }
-    private func head(_ text: String) -> some View { Text(text).css(12, 800).multilineTextAlignment(.center).padding(.horizontal, 3).padding(.vertical, 9) }
+    private func head(_ text: String) -> some View { Para(text, 12, 800).multilineTextAlignment(.center).padding(.horizontal, 3).padding(.vertical, 9) }
     private func cell(_ key: String, _ label: String) -> some View {
         let on = slots.contains(key)
         return Button(action: { if on { slots.remove(key) } else { slots.insert(key) } }) {

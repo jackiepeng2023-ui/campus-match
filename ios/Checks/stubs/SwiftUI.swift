@@ -469,6 +469,7 @@ public extension EnvironmentValues {
     var isEnabled: Bool { true }
     var scenePhase: ScenePhase { .active }
     var colorScheme: ColorScheme { .light }
+    var multilineTextAlignment: TextAlignment { .leading }
 }
 public extension Text {
     init(_ attributedContent: AttributedString) { self.init(verbatim: "") }

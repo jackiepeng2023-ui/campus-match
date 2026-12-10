@@ -150,32 +150,32 @@ struct PersonCard: View {
         VStack(alignment: .leading, spacing: 9) {
             FlowLayout(spacing: 12, lineSpacing: 8, between: true) {                                      // .top-line
                 if let r = p.rankText { RankBadge(text: r, medal: p.medal ?? 0) } else { Color.clear.frame(width: 0, height: 0) }
-                Text(L("開放被邀請")).css(12, color: Fomo.muted)
+                Para(L("開放被邀請"), 12, color: Fomo.muted)
             }
             HStack(alignment: .center, spacing: 12) {                                                     // .person
                 AvatarView(name: p.name, avatar: p.avatar, size: 52)
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(p.name).css(17, 800).mb(3)
+                    Para(p.name, 17, 800).mb(3)
                     SubSmall(p.who)
                 }
             }
             FlowLayout(spacing: 8) {
                 ForEach(p.skills) { s in Tag(text: S(s.name) + " " + S(s.tier), tone: s.wanted == true ? .yellow : .cream) }
-                if let more = p.moreSkills, more > 0 { Text(F("＋{0} 項", more)).css(12, color: Fomo.muted) }
+                if let more = p.moreSkills, more > 0 { Para(F("＋{0} 項", more), 12, color: Fomo.muted) }
             }
             VStack(alignment: .leading, spacing: 0) {                                                     // .meta
-                Text(p.hoursLine).css(13, color: Fomo.muted)
-                Text(p.slotsLine).css(13, color: Fomo.muted)
+                Para(p.hoursLine, 13, color: Fomo.muted)
+                Para(p.slotsLine, 13, color: Fomo.muted)
             }
             if !p.reasons.isEmpty || !p.blocked.isEmpty {
                 FlowLayout(spacing: 8) {
                     ForEach(p.reasons, id: \.self) { g in Tag(text: S(g), tone: .green) }
-                    if let why = p.blocked.first { Text(S(why)).css(12, color: Fomo.muted) }
+                    if let why = p.blocked.first { Para(S(why), 12, color: Fomo.muted) }
                 }
             }
             VStack(alignment: .leading, spacing: 0) {                                                     // .peer
-                Text(L("合作互評")).css(12, 900).mb(6)
-                if p.tags.isEmpty { Text(L("還沒有互評")).css(12, color: Fomo.muted) }
+                Para(L("合作互評"), 12, 900).mb(6)
+                if p.tags.isEmpty { Para(L("還沒有互評"), 12, color: Fomo.muted) }
                 else { FlowLayout(spacing: 6) { ForEach(p.tags) { t in PeerTag(text: t.text) } } }
             }
             .box(fill: Fomo.paper, border: Fomo.line, width: 1, radius: 12, padding: EdgeInsets(v: 10, h: 12))
@@ -204,21 +204,21 @@ struct PersonListRow: View {
             if hasTeam {
                 Group {
                     if let r = p.rankText { RankBadge(text: r, medal: p.medal ?? 0) }
-                    else if let why = p.blocked.first { Text(S(why)).css(12, color: Fomo.muted) }
+                    else if let why = p.blocked.first { Para(S(why), 12, color: Fomo.muted) }
                 }
                 .padding(.vertical, 3)
             }
             HStack(alignment: .center, spacing: 12) {
                 AvatarView(name: p.name, avatar: p.avatar, size: 40)
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(p.name).css(15.5, 800)
+                    Para(p.name, 15.5, 800)
                     SubSmall(p.who)
                 }
             }
             .padding(.vertical, 3)
             ListCell(label: L("技能")) {
                 ForEach(p.skills) { s in Tag(text: S(s.name) + " " + S(s.tier), tone: s.wanted == true ? .yellow : .cream).listTag() }
-                if let more = p.moreSkills, more > 0 { Text(F("＋{0} 項", more)).css(12, color: Fomo.muted) }
+                if let more = p.moreSkills, more > 0 { Para(F("＋{0} 項", more), 12, color: Fomo.muted) }
             }
             ListCell(label: L("每週時間")) { ListWord(p.hoursShort) } below: { SubSmall(Labels.slotSummary(p.timeSlots)) }
             ListCell(label: L("合作互評")) { EmptyView() } below: {                                               // .peer-tags 是另一塊（display: flex），排在欄位名稱下面

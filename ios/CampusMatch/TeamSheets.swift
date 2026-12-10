@@ -31,7 +31,7 @@ struct TeamPeekForm: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             subline.css(14, color: Fomo.muted).mb(10)
-            if let intro = t.intro, !intro.isEmpty { Text(intro).css(16, lh: 1.75).mb(10) }
+            if let intro = t.intro, !intro.isEmpty { Para(intro, 16, lh: 1.75).mb(10) }
             H4(L("想找的人")).mt(4).mb(6)
             FlowLayout(spacing: 8) { ForEach(t.skills) { s in Tag(text: s.label, tone: s.mine == true ? .green : .cream, mark: s.required ? L("一定要會") : nil) } }
             H4(t.membersTitle).mt(16).mb(6)
@@ -67,7 +67,7 @@ struct TeamPeekForm: View {
 
     @ViewBuilder private var actions: some View {
         if let p = t.my.pending {
-            Text(L(p.direction == "INVITE" ? "隊長邀請你加入" : "申請送出了，等隊長回覆")).css(15, 800).mb(8)
+            Para(L(p.direction == "INVITE" ? "隊長邀請你加入" : "申請送出了，等隊長回覆"), 15, 800).mb(8)
             FlowLayout(spacing: 10) {
                 Button(L("去聊聊")) { go("/messages?e=\(p.id)") }.buttonStyle(.fomo)
                 if p.direction == "INVITE" {
@@ -79,7 +79,7 @@ struct TeamPeekForm: View {
             }
         } else if t.status == "OPEN", let f = t.fit, f.passed {
             if !f.tags.isEmpty { FlowLayout(spacing: 8) { ForEach(f.tags, id: \.self) { g in Tag(text: S(g), tone: .green) } }.mb(10) }
-            Text(L("想跟隊長說的話（選填）")).css(13, 800).mb(5)
+            Para(L("想跟隊長說的話（選填）"), 13, 800).mb(5)
             TextArea(text: $note, placeholder: L("例：我做過兩次提案簡報，週末都有空。"), limit: 300)
             FlowLayout(spacing: 10) {
                 Button(L("申請加入")) { Task { await apply(f) } }.buttonStyle(.fomo).disabled(busy)
@@ -88,7 +88,7 @@ struct TeamPeekForm: View {
             .mt(10)
             Hint(L("送出後會開一個和隊長的對話，可以先聊再決定。隊長 72 小時內沒回覆會自動失效。")).mt(4).mb(10)
         } else if t.status == "OPEN", let f = t.fit {
-            Text(L("目前還不能申請這一隊")).css(15, 800).mb(6)
+            Para(L("目前還不能申請這一隊"), 15, 800).mb(6)
             BulletList(items: f.blocked.map { S($0) })
             (Text(L("技能是從個人頁的修課、證照、作品與得獎整理出來的。")) + LinkText(L("到個人頁補上經驗"), to: "/profile?tab=edit&sec=skills", size: 12, weight: 400)).css(12, color: Fomo.muted).mt(10)
             Button(L("開啟隊伍頁")) { go("/teams/\(t.id)") }.buttonStyle(.fomo(.white)).mt(10)
@@ -137,7 +137,7 @@ struct OpenTeamForm: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {                                                     // .field
-                Text(L("先選一場比賽")).css(13, 800).mb(5)
+                Para(L("先選一場比賽"), 13, 800).mb(5)
                 SelectBox(options: [(value: 0, label: L(!loaded ? "載入中…" : options.isEmpty ? "目前沒有可以開隊的比賽" : "選一場還能報名的比賽…"))] + options.map { (value: $0.c.id, label: $0.c.openOption(mine: $0.mine)) },
                           selection: $picked, label: L("先選一場比賽"), disabled: !loaded, off: Set(options.filter { $0.mine != nil }.map { $0.c.id }))
                     .onChange(of: picked) { _, id in Task { await pick(id) } }
@@ -177,7 +177,7 @@ struct OpenTeamForm: View {
                 Hint(F("隊友每週要有這麼多時間才能加入。{0}", d.wrappedValue.hoursMine(me ?? app.me)))
             }
             let short = d.wrappedValue.hoursShort(me ?? app.me)
-            if !short.isEmpty { Text(short).css(12, color: Fomo.red).mt(4).mb(10) }
+            if !short.isEmpty { Para(short, 12, color: Fomo.red).mt(4).mb(10) }
         }
         skills(c, d)
         field(L("一句話介紹（選填）")) { TextArea(text: d.intro, placeholder: L("例：想認真打進決賽，每週固定討論一次。"), limit: 200) }
@@ -188,7 +188,7 @@ struct OpenTeamForm: View {
     /// .field：標題在上、內容在下，下面留 14
     private func field<Content: View>(_ label: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(label).css(13, 800).mb(5)
+            Para(label, 13, 800).mb(5)
             content()
         }
         .block().mb(14)
@@ -199,7 +199,7 @@ struct OpenTeamForm: View {
         VStack(alignment: .leading, spacing: 0) {
             if !d.wrappedValue.editSize {
                 FlowLayout(spacing: 10) {
-                    Text(Fmt.teamSize(d.wrappedValue.sizeMin, d.wrappedValue.sizeMax)).css(15, 700)
+                    Para(Fmt.teamSize(d.wrappedValue.sizeMin, d.wrappedValue.sizeMax), 15, 700)
                     official(c)
                     Button(L("和公告不一樣，我來改")) { draft?.editSize = true }.buttonStyle(.fomoTiny())
                 }
@@ -208,11 +208,11 @@ struct OpenTeamForm: View {
                     Hint(L("這場比賽還沒有每隊人數的資料。請打開官方公告，把上下限填進來；系統會通知管理員補資料。")).mb(8)
                 }
                 FlowLayout(spacing: 10) {
-                    Text(L("至少")).css(13, 800).mb(5)
+                    Para(L("至少"), 13, 800).mb(5)
                     OptionalNumberField(value: Binding(get: { d.wrappedValue.sizeMin }, set: { draft?.setSize(min: $0, max: draft?.sizeMax) }), range: 1...50).frame(width: 84)
-                    Text(L("最多")).css(13, 800).mb(5)
+                    Para(L("最多"), 13, 800).mb(5)
                     OptionalNumberField(value: Binding(get: { d.wrappedValue.sizeMax }, set: { draft?.setSize(min: draft?.sizeMin, max: $0) }), range: 1...50).frame(width: 84)
-                    Text(L("人")).css(13)
+                    Para(L("人"), 13)
                     official(c)
                 }
             }
@@ -335,7 +335,7 @@ struct InviteForm: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Sub(intro).mb(10)
-            Text(F("想跟 {0} 說的話（選填）", name)).css(13, 800).mb(5)
+            Para(F("想跟 {0} 說的話（選填）", name), 13, 800).mb(5)
             TextArea(text: $note, placeholder: L("例：看到你會資料分析，想邀請你一起打這場比賽。"), limit: 300)
             FlowLayout(spacing: 10) {
                 Button(L("送出邀請")) { Task { await send() } }.buttonStyle(.fomo).disabled(busy)

@@ -26,7 +26,7 @@ struct GrowthView: View {
                         Button(L(showRec ? "收起系統推薦的比賽" : "看系統推薦的比賽")) { showRec.toggle() }.buttonStyle(.fomo(.white, small: true)).mt(14)
                     }
                     if mine.isEmpty || showRec { recommended(hasMine: !mine.isEmpty) }
-                } else { Text(L("整理中…")).css(15, color: Fomo.muted).block(.center).padding(.vertical, 30) }
+                } else { Para(L("整理中…"), 15, color: Fomo.muted).block(.center).padding(.vertical, 30) }
             }
             .panel()
             GrowthPromptView()
@@ -52,7 +52,7 @@ struct GrowthView: View {
                 H3(c.displayName)
                 SubSmall(c.growthDeadline)
             }
-            if mine, let w = c.growthWarning { Text(w).css(13, 800, color: Fomo.orangeDark) }
+            if mine, let w = c.growthWarning { Para(w, 13, 800, color: Fomo.orangeDark) }
             FlowLayout(spacing: 8) {
                 SubSmall(L("已具備"))
                 ForEach(c.strengths ?? []) { s in Tag(text: S(s.name), tone: .green) }
@@ -151,7 +151,7 @@ struct GrowthPromptView: View {
         })
     }
 
-    private func urgent(_ text: String) -> some View { Text(text).css(13, 800, color: Fomo.orangeDark) }
+    private func urgent(_ text: String) -> some View { Para(text, 13, 800, color: Fomo.orangeDark) }
 
     // MARK: 方式一：請 AI 回答
 
@@ -168,7 +168,7 @@ struct GrowthPromptView: View {
             else {
                 SubSmall(L("系統只送「階級版」的資料：不含姓名、學號、Email、技能分數與修課成績。按下按鈕後會先列出這一次要送出的全部內容，你按「同意並送出」才會送。"))
                 VStack(alignment: .leading, spacing: 0) {                                                 // fieldset.picks
-                    Text(L("要帶哪些資料（目標與問題一定會帶）")).css(13, 800).mb(6)
+                    Para(L("要帶哪些資料（目標與問題一定會帶）"), 13, 800).mb(6)
                     FlowLayout(spacing: 18, lineSpacing: 6) {
                         ForEach(s.sections) { sec in
                             PickChip(text: S(sec.label), on: picked.contains(sec.key), plain: true) { if picked.contains(sec.key) { picked.remove(sec.key) } else { picked.insert(sec.key) } }
@@ -189,7 +189,7 @@ struct GrowthPromptView: View {
                     Tag(text: S(a.label), tone: .yellow)
                     Button(L("複製回答")) { copy(a.answer, L("回答已複製")) }.buttonStyle(.fomo(.white, small: true))
                 }
-                Text(a.answer).css(15, lh: 1.7).textSelection(.enabled).mt(8)
+                Para(a.answer, 15, lh: 1.7, selectable: true).mt(8)
                 if a.truncated { urgent(L("回答太長，後面被截斷了。可以把問題問得更具體再問一次。")).mt(8) }
                 SubSmall(L("這段回答沒有保存，離開這一頁就不見了；需要的話先複製起來。AI 不會更動你的任何資料。")).mt(8)
             }
@@ -208,7 +208,7 @@ struct GrowthPromptView: View {
         if !prompt.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
                 urgent(notice)                                                                            // .way p { margin: 0 }：下面直接接 label
-                Text(L("Prompt（可以直接改）")).css(13, 800).mb(5)
+                Para(L("Prompt（可以直接改）"), 13, 800).mb(5)
                 TextArea(text: $prompt, rows: 14, mono: true, size: 12.5)
                 FlowLayout(spacing: 10) {
                     Button(L("複製到剪貼簿")) { copy(prompt, L("已複製，貼到你選的 AI 就可以")) }.buttonStyle(.fomo(.primary, small: true))
@@ -230,7 +230,7 @@ struct GrowthPromptView: View {
             (Text(L("按「同意並送出」之後，下面這段內容會傳到") + (I18n.isEn ? "" : " ")) + Text(S(p.recipient)).font(.px(15, 700)) + Text(F("，由模型 {0} 回答。這是這一次要送出的全部內容。", p.model ?? ""))).css(15).mb(10)
             // 上下相鄰的兩個間距，網頁取大的那一個（margin 合併）：段落下面的 10 和清單上面的 4 → 10；標題下面的 5 和 pre 上面的 13 → 13；pre 下面的 13 和 details 上面的 8 → 13
             BulletList(items: p.bullets, size: 13, color: Fomo.muted)
-            Text(L("這一次會送出的內容")).css(13, 800).mt(12).mb(13)
+            Para(L("這一次會送出的內容"), 13, 800).mt(12).mb(13)
             mono(p.text)
             DisclosureRow(title: L("另外固定附上的指示（不含你的資料）")) { mono(p.system).mt(6).mb(1) }.mt(13)       // 打開時：pre 下面的 13 和下一段上面的 12 合併成 13（多補 1）
             SubSmall(L("不同意就按「取消」：什麼都不會送出，你還是可以用方式二自己複製去貼。")).mt(12).mb(10)
@@ -308,7 +308,7 @@ struct DisclosureRow<Content: View>: View {
                     // summary 前面的小三角形：自己畫（「▶」這個字在 iPhone 上會變成彩色的表情符號）
                     Path { p in p.move(to: CGPoint(x: 0, y: 0)); p.addLine(to: CGPoint(x: 7, y: 4.5)); p.addLine(to: CGPoint(x: 0, y: 9)); p.closeSubpath() }
                         .fill(Fomo.ink).frame(width: 7, height: 9).rotationEffect(.degrees(open ? 90 : 0))
-                    Text(title).css(13).multilineTextAlignment(.leading)
+                    Para(title, 13).multilineTextAlignment(.leading)
                 }
                 .padding(.vertical, 8).contentShape(Rectangle()).padding(.vertical, -8)                    // 看起來和網頁一樣是一行字的高度，可以點的範圍上下各多 8
             }
