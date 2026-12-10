@@ -167,7 +167,7 @@ struct TeamView: View {
             } else if let f = fit {
                 Para(L("目前還不能申請這一隊"), 15, 800).mb(6)
                 BulletList(items: f.blocked.map { S($0) })
-                (Text(L("技能是從個人頁的修課、證照、作品與得獎整理出來的。")) + LinkText(L("到個人頁補上經驗"), to: "/profile?tab=edit&sec=skills", size: 12, weight: 400)).css(12, color: Fomo.muted).mt(10).mb(10)
+                HintLink(L("技能是從個人頁的修課、證照、作品與得獎整理出來的。"), L("到個人頁補上經驗"), to: "/profile?tab=edit&sec=skills").mt(10).mb(10)
             }
         } else {
             SubSmall(t.endedText.isEmpty ? L("這支隊伍已經不在招募。") : t.endedText).mb(10)

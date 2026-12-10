@@ -380,7 +380,7 @@ struct AssistantCardView: View {
     private func muted(_ text: String) -> some View { ChipText(text, color: Fomo.muted) }
     /// .kv 右邊那一格裡的一串 .chip：一個接一個排，每個右邊和下面各留 4（最後一列下面也有）
     private func chips<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        FlowLayout(spacing: 4) { content() }.mb(4)
+        FlowLayout(spacing: 4) { content() }.padding(.trailing, 4).mb(4)          // 每個 .chip 右邊有 4 的 margin：自己一列時最寬只到框的寬度減 4
     }
     /// .item-row：清單裡的一筆，上面一條線（第一筆沒有）
     private func itemRow<Content: View>(first: Bool, @ViewBuilder content: () -> Content) -> some View {

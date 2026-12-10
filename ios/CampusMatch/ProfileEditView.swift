@@ -100,8 +100,7 @@ struct ProfileEditView: View {
             Button(L("儲存")) { Task { await save(ProfileBody(intro: intro, avatar: avatar), L("已儲存")) } }.buttonStyle(.fomo(.primary, small: true)).disabled(busy)
         }
         .panel()
-        (Text(L("AI 助理的同意、畢業與刪除帳號在")) + LinkText(L("個人管理中心的「帳號設定」"), to: "/account?tab=settings", size: 12, weight: 400) + Text(P("。")))
-            .css(12, color: Fomo.muted).mt(-6).mb(10)
+        HintLink(L("AI 助理的同意、畢業與刪除帳號在"), L("個人管理中心的「帳號設定」"), to: "/account?tab=settings", P("。")).mt(-6).mb(10)
     }
 
     /// .avapick button：64 見方的格子，選到的是黃底深色框

@@ -162,8 +162,7 @@ struct GrowthPromptView: View {
         }
         if let s = status {
             if s.reason == "NO_CONSENT" {
-                (Text(L("你還沒開啟「AI 助理使用外部語言模型」的同意，所以這裡不會把資料送到外部的 AI。要用的話先到")) + LinkText(L("帳號設定"), to: "/account?tab=settings", size: 13, weight: 400)
-                 + Text(L("開啟；不開啟也可以用方式二自己複製去貼。"))).css(13, color: Fomo.muted)
+                HintLink(L("你還沒開啟「AI 助理使用外部語言模型」的同意，所以這裡不會把資料送到外部的 AI。要用的話先到"), L("帳號設定"), to: "/account?tab=settings", L("開啟；不開啟也可以用方式二自己複製去貼。"), size: 13)
             } else if let off = s.offText { SubSmall(off) }
             else {
                 SubSmall(L("系統只送「階級版」的資料：不含姓名、學號、Email、技能分數與修課成績。按下按鈕後會先列出這一次要送出的全部內容，你按「同意並送出」才會送。"))

@@ -90,7 +90,7 @@ struct TeamPeekForm: View {
         } else if t.status == "OPEN", let f = t.fit {
             Para(L("目前還不能申請這一隊"), 15, 800).mb(6)
             BulletList(items: f.blocked.map { S($0) })
-            (Text(L("技能是從個人頁的修課、證照、作品與得獎整理出來的。")) + LinkText(L("到個人頁補上經驗"), to: "/profile?tab=edit&sec=skills", size: 12, weight: 400)).css(12, color: Fomo.muted).mt(10)
+            HintLink(L("技能是從個人頁的修課、證照、作品與得獎整理出來的。"), L("到個人頁補上經驗"), to: "/profile?tab=edit&sec=skills").mt(10)
             Button(L("開啟隊伍頁")) { go("/teams/\(t.id)") }.buttonStyle(.fomo(.white)).mt(10)
         } else {
             Button(L("開啟隊伍頁")) { go("/teams/\(t.id)") }.buttonStyle(.fomo(.white))
@@ -141,7 +141,7 @@ struct OpenTeamForm: View {
                 SelectBox(options: [(value: 0, label: L(!loaded ? "載入中…" : options.isEmpty ? "目前沒有可以開隊的比賽" : "選一場還能報名的比賽…"))] + options.map { (value: $0.c.id, label: $0.c.openOption(mine: $0.mine)) },
                           selection: $picked, label: L("先選一場比賽"), disabled: !loaded, off: Set(options.filter { $0.mine != nil }.map { $0.c.id }))
                     .onChange(of: picked) { _, id in Task { await pick(id) } }
-                (Text(L("只列報名還沒截止、可以組隊的比賽。同一場比賽只能參加一隊。")) + LinkText(L("看全部比賽"), to: "/competitions", size: 12, weight: 400)).css(12, color: Fomo.muted).mt(4)
+                HintLink(L("只列報名還沒截止、可以組隊的比賽。同一場比賽只能參加一隊。"), L("看全部比賽"), to: "/competitions").mt(4)
             }
             .mb(14)
             if loading { LoadingRow() }

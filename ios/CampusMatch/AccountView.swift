@@ -161,7 +161,7 @@ struct AccountView: View {
                       note: L("開啟後，你輸入給 AI 助理的訊息與你的技能階級會傳到外部語言模型服務（Anthropic Claude API，由境外的服務商處理）；不含姓名、學號、Email、原始成績與分數，其他同學一律用代號。關閉時 AI 助理改用固定流程回覆，不傳送任何資料。") + "\n"
                           + L("個人頁「成長方向」的「請 AI 回答」也要先開啟這一項，而且每一次送出前都會再列出要送的內容，你按「同意並送出」才送；關閉時只能自己複製去貼。"),
                       on: me.aiConsent, disabled: busy) { on in Task { await setAi(on) } }
-            (Text(L("「開放找隊友」的開關、技能、合作偏好在")) + LinkText(L("個人頁的「編輯履歷」"), to: "/profile?tab=edit", size: 12, weight: 400) + Text(P("。"))).css(12, color: Fomo.muted).mt(8)
+            HintLink(L("「開放找隊友」的開關、技能、合作偏好在"), L("個人頁的「編輯履歷」"), to: "/profile?tab=edit", P("。")).mt(8)
 
             heading(L("畢業與資料保存"))
             SubSmall(L("畢業 3 個月後去識別化、6 個月後刪除本人資料（含佐證與 AI 助理對話）；去識別化的隊伍與互評紀錄保留供統計。你也可以隨時刪除帳號。")).mb(10)

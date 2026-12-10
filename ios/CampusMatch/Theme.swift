@@ -274,24 +274,54 @@ struct InlineLink: View {
     let to: String
     var size: CGFloat = 14
     var weight = 800
-    init(_ text: String, to link: String, size: CGFloat = 14, weight: Int = 800) { pieces = InlineText.split(text); to = link; self.size = size; self.weight = weight }
+    /// 黏在連結最後面、不加底線的字（連結後面的句號：不能掉到下一行的開頭）；tailSpace 是它後面有沒有空白
+    var tail = ""
+    var tailSpace = false
+    init(_ text: String, to link: String, size: CGFloat = 14, weight: Int = 800, tail: String = "", tailSpace: Bool = false) {
+        pieces = InlineText.split(text); to = link; self.size = size; self.weight = weight; self.tail = tail; self.tailSpace = tailSpace
+    }
     var body: some View {
         let font = WebFont.scaled(size, bold: weight >= 600)
         let line = 1.6 * font.pointSize
         let under = (line - (font.ascender - font.descender)) / 2 + font.ascender + 0.07 * font.pointSize      // 底線的位置：基線往下一點（Arial 的底線在基線下 0.106 em、粗 0.073 em）
         ForEach(Array(pieces.enumerated()), id: \.offset) { i, p in
             let more = i < pieces.count - 1
-            Text(piece(p.text)).css(size, weight).nowrap()
-                .frame(maxWidth: more ? .infinity : nil, alignment: .leading)
-                .overlay(alignment: .topLeading) { Rectangle().fill(Fomo.ink).frame(height: max(1, 0.073 * font.pointSize)).offset(y: under).allowsHitTesting(false) }
-                .spaceAfter(p.space ? font.pointSize * 0.278 : 0).exactWidth(InlineText.width(p.text, font))
+            if more || tail.isEmpty {
+                word(p.text, font, under, stretch: more)
+                    .spaceAfter(p.space || (!more && tailSpace) ? font.pointSize * 0.278 : 0).exactWidth(InlineText.width(p.text, font))
+            } else {
+                HStack(spacing: 0) { word(p.text, font, under, stretch: false); Text(verbatim: tail).css(size, 400, color: Fomo.muted).nowrap() }
+                    .spaceAfter(tailSpace ? font.pointSize * 0.278 : 0)
+                    .exactWidth(InlineText.width(p.text, font) + InlineText.width(tail, WebFont.scaled(size, bold: false)))
+            }
         }
+    }
+    private func word(_ text: String, _ font: UIFont, _ under: CGFloat, stretch: Bool) -> some View {
+        Text(piece(text)).css(size, weight).nowrap()
+            .frame(maxWidth: stretch ? .infinity : nil, alignment: .leading)
+            .overlay(alignment: .topLeading) { Rectangle().fill(Fomo.ink).frame(height: max(1, 0.073 * font.pointSize)).offset(y: under).allowsHitTesting(false) }
     }
     private func piece(_ text: String) -> AttributedString {
         var a = AttributedString(text)
         a.swiftUI.foregroundColor = Fomo.ink
         a.link = AppLinks.url(to)
         return a
+    }
+}
+/// 一行小字中間夾一個連結（.hint、.sub 裡的 <a>）：一個字一個字排，換行的地方和網頁相同（接成一個 Text 的話，最後一行太短時系統會多帶一個詞下來）。
+/// 連結後面接的標點黏在連結上，不會掉到下一行的開頭
+struct HintLink: View {
+    let before: String, link: String, to: String, after: String
+    var size: CGFloat = 12
+    init(_ before: String, _ link: String, to: String, _ after: String = "", size: CGFloat = 12) { self.before = before; self.link = link; self.to = to; self.after = after; self.size = size }
+    var body: some View {
+        let rest = InlineText.split(after)
+        let glue = rest.first.map { InlineText.gluesToPrevious($0.text) } ?? false
+        FlowLayout(spacing: 0, lineSpacing: 0) {
+            InlineText(before, size: size, color: Fomo.muted)
+            InlineLink(link, to: to, size: size, weight: 400, tail: glue ? rest[0].text : "", tailSpace: glue ? rest[0].space : after.hasPrefix(" "))
+            if rest.count > (glue ? 1 : 0) { InlineText(pieces: Array(rest.dropFirst(glue ? 1 : 0)), size: size, color: Fomo.muted) }
+        }
     }
 }
 /// 文字裡夾著、連到外面網站的連結（網頁的 <a target="_blank">）：底線、深色；點了用系統的瀏覽器開
@@ -811,6 +841,11 @@ struct InlineText: View {
     init(_ text: String, size: CGFloat = 14, weight: Int = 400, color: Color = Fomo.ink, line: CGFloat? = nil, lh: CGFloat = 1.6) {
         pieces = InlineText.split(text); self.size = size; self.weight = weight; self.color = color; self.line = line; self.lh = lh
     }
+    init(pieces: [(text: String, space: Bool)], size: CGFloat = 14, weight: Int = 400, color: Color = Fomo.ink) {
+        self.pieces = pieces; self.size = size; self.weight = weight; self.color = color
+    }
+    /// 這一小段的第一個字是不能放在行首的標點（要黏在前面那一段後面）
+    static func gluesToPrevious(_ piece: String) -> Bool { piece.first.map { noStart.contains($0) } ?? false }
     var body: some View {
         let font = WebFont.scaled(size, bold: weight >= 600)
         ForEach(Array(pieces.enumerated()), id: \.offset) { _, p in
@@ -855,7 +890,8 @@ struct InlineText: View {
         var out: [(text: String, space: Bool)] = []
         var joinNext = false                    // 前一段的最後是不能放在行尾的標點：下一個字黏上去
         var latin = false                       // 前一段是英數字，還沒遇到空白或中文
-        for ch in s {
+        for at in s.indices {
+            let ch = s[at]
             if ch == " " || ch == "\n" || ch == "\t" {
                 if !out.isEmpty { out[out.count - 1].space = true }
                 latin = false; joinNext = false
@@ -867,6 +903,8 @@ struct InlineText: View {
             else { out.append((String(ch), false)) }
             joinNext = noEnd.contains(ch)
             latin = !w
+            // 英數字裡的連字號後面可以斷（2027-01-｜29、CIO-｜CEO，量網頁是這樣斷的）；斜線後面接字母也可以（UI/｜UX），接數字不行（12/23）。開頭的負號不算
+            if (ch == "-" || ch == "/"), out[out.count - 1].text.count > 1, let next = s[s.index(after: at)...].first, !wide(next), !noStart.contains(next), ch == "-" || next.isLetter { latin = false }
         }
         return out
     }
