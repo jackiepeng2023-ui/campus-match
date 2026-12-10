@@ -32,7 +32,13 @@ public enum UIKeyboardType { case `default`, asciiCapable, numbersAndPunctuation
     public func drawHierarchy(in rect: CGRect, afterScreenUpdates afterUpdates: Bool) -> Bool { true }
 }
 @MainActor open class UIWindow: UIView { public var isKeyWindow: Bool { false }; public var rootViewController: UIViewController? }
-@MainActor open class UIViewController: UIResponder { public var view: UIView! { nil }; public var presentedViewController: UIViewController? { nil } }
+@MainActor open class UIViewController: UIResponder {
+    public var view: UIView! { nil }
+    public var presentedViewController: UIViewController? { nil }
+    public var isBeingPresented: Bool { false }
+    public var isBeingDismissed: Bool { false }
+    public func dismiss(animated flag: Bool, completion: (() -> Void)? = nil) {}
+}
 public struct UIEdgeInsets: Sendable { public var top: CGFloat = 0, left: CGFloat = 0, bottom: CGFloat = 0, right: CGFloat = 0; public init() {} }
 @MainActor open class UIScrollView: UIView {
     public var contentOffset = CGPoint.zero, contentSize = CGSize.zero

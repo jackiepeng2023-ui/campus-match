@@ -27,6 +27,7 @@ enum Fixtures {
     /// 每一步送了哪些請求（查畫面為什麼沒有資料用）
     private static var log: [String] = []
     private static var step = ""
+    private static var last = Date.distantPast
 
     /// 換成另一位示範同學看到的資料（fixtures/<名稱>/）
     static func use(_ name: String) -> Bool {
@@ -41,6 +42,8 @@ enum Fixtures {
         return (missing, blocked, approx, log)
     }
     static func mark(_ name: String) { lock.lock(); step = name; lock.unlock() }
+    /// 距離最近一次請求過了幾秒（等畫面把資料載完用）
+    static var quiet: Double { lock.lock(); defer { lock.unlock() }; return Date().timeIntervalSince(last) }
 
     /// 「GET /cases/wall?mine=true」：查詢參數解碼後依名稱排序，和 capture.py 寫進 index.json 的鍵相同
     static func key(_ method: String, _ url: URL) -> (full: String, bare: String) {
@@ -53,6 +56,7 @@ enum Fixtures {
     static func respond(_ method: String, _ url: URL) -> (status: Int, body: Data, time: String) {
         let k = key(method, url)
         lock.lock(); defer { lock.unlock() }
+        last = Date()
         if log.count < 2000 { log.append(step + "  " + k.full) }
         let time = index?.serverTime ?? ""
         for name in [k.full, k.bare] {
@@ -102,6 +106,7 @@ enum DevShots {
         var signedOut: Bool?
         /// 畫面出現後要打開的東西，例如 "register"、"apply=27"；各畫面用 devOpen 或 DevShots.flag 讀
         var flags: [String]?
+        /// 最少等幾秒再拍（預設 1 秒；之後還會等到資料載完、視窗開好）
         var wait: Double?
         /// 內容比一個畫面長時往下捲、最多拍幾張
         var pages: Int?
@@ -136,8 +141,12 @@ enum DevShots {
             }
             Fixtures.mark(step.name)
             app.toast = nil
-            app.booting = true                               // 先回到啟動畫面：上一步的畫面整個拆掉，開著的視窗、捲到哪裡、還沒回來的請求都不會帶到下一步
-            await pause(0.6)
+            if let root = window?.rootViewController, root.presentedViewController != nil {      // 上一步開著的視窗先關掉（不然會留到下一步）
+                root.dismiss(animated: false, completion: nil)
+                await pause(0.2)
+            }
+            app.booting = true                               // 再回到啟動畫面：上一步的畫面整個拆掉，捲到哪裡、還沒回來的請求都不會帶到下一步
+            await pause(0.5)
             app.paths = [:]; app.tab = .competitions; app.teacherCompetition = nil
             if step.signedOut == true {
                 app.me = nil; persona = nil
@@ -151,11 +160,11 @@ enum DevShots {
                 if let link = step.link, !(await app.open(link: link)) { report.errors.append("\(step.name)：認不得的連結 \(link)") }
             }
             app.booting = false
-            await pause(step.wait ?? 1.5)
+            await settle(atLeast: step.wait ?? 1.0)
             for page in 0..<max(1, step.pages ?? 1) {
                 if page > 0 {
                     guard scrollDown() else { break }
-                    await pause(0.6)
+                    await settle(atLeast: 0.5)
                 }
                 let file = step.name + (page == 0 ? "" : "-\(page + 1)") + ".png"
                 if snapshot(to: out.appendingPathComponent(file)) { report.shots.append(file) } else { report.errors.append("\(file)：存不了") }
@@ -185,6 +194,29 @@ enum DevShots {
     }
 
     @MainActor private static func pause(_ seconds: Double) async { try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000)) }
+
+    /// 等畫面靜下來再拍：最近半秒沒有新的請求、也沒有視窗正在滑進滑出。最少等 atLeast 秒，最多等 8 秒
+    @MainActor private static func settle(atLeast: Double) async {
+        let start = Date()
+        while true {
+            await pause(0.15)
+            let waited = Date().timeIntervalSince(start)
+            if waited >= 8 { return }
+            if waited < atLeast || Fixtures.quiet < 0.5 || moving { continue }
+            await pause(0.25)                                // 資料回來之後，再留一點時間讓畫面排好
+            if Fixtures.quiet >= 0.5 && !moving { return }
+        }
+    }
+
+    /// 有視窗正在開或關
+    @MainActor private static var moving: Bool {
+        var vc = window?.rootViewController
+        while let c = vc {
+            if c.isBeingPresented || c.isBeingDismissed { return true }
+            vc = c.presentedViewController
+        }
+        return false
+    }
 
     @MainActor private static var window: UIWindow? {
         let all = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap { $0.windows }
