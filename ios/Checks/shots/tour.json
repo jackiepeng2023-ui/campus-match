@@ -4,6 +4,7 @@
  {"name": "00-metrics-3", "signedOut": true, "flags": ["metrics=3"]},
  {"name": "00-metrics-4", "signedOut": true, "flags": ["metrics=4"]},
  {"name": "00-metrics-5", "signedOut": true, "flags": ["metrics=5"]},
+ {"name": "00-metrics-6", "signedOut": true, "flags": ["metrics=6"]},
  {"name": "01-login", "signedOut": true, "pages": 2},
  {"name": "02-register", "signedOut": true, "flags": ["register"], "pages": 3},
  {"name": "03-server", "signedOut": true, "flags": ["server"]},

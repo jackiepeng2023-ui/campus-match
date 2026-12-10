@@ -370,6 +370,8 @@ public extension View {
     func background<S: ShapeStyle>(_ style: S) -> some View { _Modified() }
     func clipShape<S: Shape>(_ shape: S) -> some View { _Modified() }
     func opacity(_ opacity: Double) -> some View { _Modified() }
+    func blendMode(_ mode: BlendMode) -> some View { _Modified() }
+    func compositingGroup() -> some View { _Modified() }
     func position(_ position: CGPoint) -> some View { _Modified() }
     func position(x: CGFloat = 0, y: CGFloat = 0) -> some View { _Modified() }
     func disabled(_ disabled: Bool) -> some View { _Modified() }
@@ -506,6 +508,7 @@ public extension View {
     func clipped() -> some View { _Modified() }
     func accessibilityLabel(_ label: Text) -> some View { _Modified() }
     func accessibilityHidden(_ hidden: Bool) -> some View { _Modified() }
+    func accessibilityHint(_ hint: Text) -> some View { _Modified() }
     func accessibilityAddTraits(_ traits: AccessibilityTraits) -> some View { _Modified() }
     func accessibilityElement(children: AccessibilityChildBehavior = .ignore) -> some View { _Modified() }
     func preferredColorScheme(_ colorScheme: ColorScheme?) -> some View { _Modified() }
@@ -624,3 +627,5 @@ public extension EnvironmentValues { var displayScale: CGFloat { 2 } }
 public extension View { func containerRelativeFrame(_ axes: Axis.Set, alignment: Alignment = .center) -> some View { _Modified() } }
 public enum DynamicTypeSize: Hashable, Sendable { case xSmall, small, medium, large, xLarge, xxLarge, xxxLarge, accessibility1, accessibility2, accessibility3, accessibility4, accessibility5 }
 public extension EnvironmentValues { var dynamicTypeSize: DynamicTypeSize { .large } }
+
+public enum BlendMode: Sendable { case normal, multiply, destinationOver, destinationOut, sourceAtop }

@@ -27,11 +27,11 @@ struct SubmitCompetitionForm: View {
                 .css(13, color: Fomo.muted).mb(10)
             VStack(alignment: .leading, spacing: 14) {                                                   // .formgrid：手機上一欄
                 LabeledField(label: L("比賽名稱（必填）")) {
-                    TextField("", text: $draft.name, prompt: Placeholder(L("照官方公告的全名"))).focused($naming).fieldBox()
+                    InputField($draft.name, L("照官方公告的全名")).focused($naming).fieldBox()
                         .onChange(of: draft.name) { _, new in if new.count > 160 { draft.name = String(new.prefix(160)) } }
                 }
                 LabeledField(label: L("官方網址（必填）"), hint: L("主辦單位公告或報名頁的網址，管理員要用它核對。")) {
-                    TextField("", text: $draft.url, prompt: Placeholder("https://…")).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled().fieldBox()
+                    InputField($draft.url, "https://…").keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled().fieldBox()
                         .onChange(of: draft.url) { _, new in if new.count > 500 { draft.url = String(new.prefix(500)) } }
                 }
                 LabeledField(label: L("主辦單位")) {

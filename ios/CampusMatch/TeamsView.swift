@@ -82,7 +82,7 @@ struct TeamsView: View {
     /// 找隊伍：搜尋、篩選、隊伍卡片或表列
     @ViewBuilder private var wall: some View {
         FilterBar {                                                                                                   // form.filterbar
-            TextField("", text: $query, prompt: Placeholder(L("搜尋比賽、隊名、技能…"), search: true)).autocorrectionDisabled().textInputAutocapitalization(.never).submitLabel(.search)
+            InputField($query, L("搜尋比賽、隊名、技能…"), search: true).autocorrectionDisabled().textInputAutocapitalization(.never).submitLabel(.search)
                 .searchBox().onSubmit { Task { await load() } }
                 .accessibilityLabel(Text(L("搜尋比賽、隊名或技能")))
         } trailing: {

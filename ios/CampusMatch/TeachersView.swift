@@ -24,7 +24,7 @@ struct TeachersView: View {
                 VStack(alignment: .leading, spacing: 12) {                                                // .filterbar
                     SelectBox(options: [], selection: $basis, groups: basisGroups, label: L("排序依據"), small: true).fitWidth(min: 330)
                     FilterBar {
-                        TextField("", text: $query, prompt: Placeholder(L("搜尋姓名、系所、專長…"), search: true)).autocorrectionDisabled().textInputAutocapitalization(.never).submitLabel(.search)
+                        InputField($query, L("搜尋姓名、系所、專長…"), search: true).autocorrectionDisabled().textInputAutocapitalization(.never).submitLabel(.search)
                             .searchBox().accessibilityLabel(Text(L("搜尋姓名、系所或專長")))
                     } trailing: {
                         SelectBox(options: [(value: 0, label: F("全部系所（{0}）", data?.departments.count ?? 0))] + (data?.departments ?? []).map { (value: $0.id, label: F("{0}（{1}）", S($0.name), $0.count)) },

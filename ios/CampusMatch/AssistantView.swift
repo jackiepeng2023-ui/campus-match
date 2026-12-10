@@ -26,7 +26,7 @@ struct AssistantView: View {
         static let defaultValue: CGFloat = 0
         static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
     }
-    private let composerHeight: CGFloat = 74
+    private let composerHeight: CGFloat = 75                     // 輸入框 47 ＋ 卡片的 padding 12 × 2 ＋ 框 2 × 2（網頁 74.7）
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -42,7 +42,7 @@ struct AssistantView: View {
                         .background { GeometryReader { g in Color.clear.preference(key: ComposerY.self, value: g.frame(in: .named("assistant")).minY) } }
                         .id("bottom")
                 }
-                .padding(.horizontal, Fomo.gutter).padding(.top, 20).padding(.bottom, 52)
+                .padding(.horizontal, Fomo.gutter).padding(.top, 20).padding(.bottom, 50)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .coordinateSpace(.named("assistant"))
@@ -208,8 +208,8 @@ struct AssistantView: View {
     /// 輸入那一張卡片（form.card）：輸入框和「送出」
     private var composer: some View {
         HStack(alignment: .center, spacing: 10) {
-            TextField("", text: $text, prompt: Placeholder(L("例如：我想參加比賽，幫我規劃；幫我找互補的隊友；誰可以指導？"))).focused($typing).disabled(busy).submitLabel(.send)
-                .fieldBox().frame(height: 46)
+            InputField($text, L("例如：我想參加比賽，幫我規劃；幫我找互補的隊友；誰可以指導？")).focused($typing).disabled(busy).submitLabel(.send)
+                .fieldBox()
                 .onSubmit { Task { await send(text) } }
                 .onChange(of: text) { _, new in if new.count > 2000 { text = String(new.prefix(2000)) } }
             Button(busy ? L("處理中…") : L("送出")) { Task { await send(text) } }.buttonStyle(.fomo).disabled(busy || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)

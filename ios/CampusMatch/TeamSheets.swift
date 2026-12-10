@@ -161,7 +161,7 @@ struct OpenTeamForm: View {
     @ViewBuilder private func form(_ c: Competition) -> some View {
         let d = Binding(get: { draft ?? OpenTeamDraft(c) }, set: { draft = $0 })
         field(L("隊名")) {
-            TextField("", text: d.title, prompt: Placeholder(L("例：太陽能小隊"))).fieldBox()
+            InputField(d.title, L("例：太陽能小隊")).fieldBox()
                 .onChange(of: d.wrappedValue.title) { _, new in if new.count > 40 { draft?.title = String(new.prefix(40)) } }
         }
         sizeBox(c, d).mb(14)

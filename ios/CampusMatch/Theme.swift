@@ -240,6 +240,16 @@ extension ButtonStyle where Self == FomoButtonStyle {
     /// .btn.tiny
     static func fomoTiny(_ kind: FomoButtonStyle.Kind = .white) -> FomoButtonStyle { FomoButtonStyle(kind: kind, size: .tiny) }
 }
+/// 按鈕上的字，放進表格的按鈕用這個當 label：英文介面按鈕上的字可以在詞和詞之間換行（html[lang=en] .btn { white-space: normal }），
+/// 表格分欄寬時這一格「最窄可以多窄」是最長的那個詞。SwiftUI 的 Text 自己回報的最窄只有一個字母，欄會被擠得比網頁窄、或是整段不換行把表格撐寬。
+/// 中文介面按鈕不換行，不受影響。text 是已經要顯示的字（翻好的）；size、weight 要和按鈕樣式的一樣（.sm 是 13）
+struct BtnText: View {
+    let text: String
+    var size: CGFloat = 13
+    var weight = 800
+    init(_ text: String, size: CGFloat = 13, weight: Int = 800) { self.text = text; self.size = size; self.weight = weight }
+    var body: some View { Text(verbatim: text).frame(minWidth: I18n.isEn ? InlineText.least(text, size: size, weight: weight) : nil) }
+}
 /// .linkbtn：加底線的文字按鈕（13px 以外的字級由外面決定）
 struct LinkButtonStyle: ButtonStyle {
     var size: CGFloat = 13
@@ -322,8 +332,10 @@ struct Tag: View {
     /// 字太長時可以換行（white-space: normal）；平常不換行，和網頁一樣
     var wraps = false
     var body: some View {
+        let shown = I18n.fd(text)
         HStack(spacing: 4) {
-            Text(text)
+            // 英文介面的標籤可以從任何兩個字母中間換行（overflow-wrap: anywhere），最窄是最寬的那個字母；表格分欄寬時要這個數字
+            Text(verbatim: shown).frame(minWidth: I18n.isEn ? InlineText.widestChar(shown, size: 12, weight: 800) : nil, alignment: .leading)
             if let m = mark { Text(m).font(.px(11, 800)).foregroundStyle(Fomo.red) }
         }
         .css(12, 800, color: tone == .grey ? Fomo.greyText : Fomo.ink)
@@ -815,6 +827,22 @@ struct InlineText: View {
         widths[key] = w
         return w
     }
+    /// 這段字最窄可以多窄（min-content）：最長的那一段——英數字是一個詞（連字號後面可以斷），中日韓文字是一個字。字已經是要顯示的樣子
+    @MainActor static func least(_ text: String, size: CGFloat, weight: Int) -> CGFloat {
+        let font = WebFont.scaled(size, bold: weight >= 600)
+        var widest: CGFloat = 0
+        for p in split(text) {
+            var part = ""
+            for ch in p.text { part.append(ch); if ch == "-" { widest = max(widest, width(part, font)); part = "" } }
+            if !part.isEmpty { widest = max(widest, width(part, font)) }
+        }
+        return widest
+    }
+    /// 可以從任何兩個字中間斷開時（overflow-wrap: anywhere）最窄可以多窄：最寬的那個字
+    @MainActor static func widestChar(_ text: String, size: CGFloat, weight: Int) -> CGFloat {
+        let font = WebFont.scaled(size, bold: weight >= 600)
+        return text.reduce(CGFloat(0)) { $1 == " " ? $0 : max($0, width(String($1), font)) }
+    }
     private static let noStart: Set<Character> = ["、", "。", "，", "．", "：", "；", "！", "？", "）", "」", "』", "】", "〉", "》", "〕", "］", "｝", "・", "…", "”", "’", "％", "～", ")", "]", "}", ",", ".", ":", ";", "!", "?", "%"]
     private static let noEnd: Set<Character> = ["（", "「", "『", "【", "〈", "《", "〔", "［", "｛", "“", "‘", "(", "[", "{"]
     private static func wide(_ ch: Character) -> Bool {
@@ -965,6 +993,25 @@ extension View {
 /// 輸入框裡的提示字（::placeholder）；search 是篩選列的搜尋框
 func Placeholder(_ text: String, search: Bool = false) -> Text { Text(text).font(.px(search ? 13 : 15)).foregroundColor(Fomo.hint) }          // ::placeholder 的粗細固定是 400
 
+/// input：一行的輸入框（框和字的樣式由外面的 fieldBox()／searchBox() 給）。
+/// 提示字自己畫在上面：系統的提示字比框長時後面會變成「…」，網頁的 ::placeholder 是照樣寫下去、超出框的直接截掉（AI 助理的輸入框、科目搜尋）
+struct InputField: View {
+    @Binding var text: String
+    let placeholder: String
+    var search = false
+    init(_ text: Binding<String>, _ placeholder: String, search: Bool = false) { _text = text; self.placeholder = placeholder; self.search = search }
+    var body: some View {
+        TextField("", text: $text)
+            .accessibilityHint(Text(text.isEmpty ? placeholder : ""))
+            .overlay(alignment: .leading) {
+                if text.isEmpty && !placeholder.isEmpty {
+                    Placeholder(placeholder, search: search).lineLimit(1).fixedSize(horizontal: true, vertical: false)
+                        .frame(maxWidth: .infinity, alignment: .leading).clipped().allowsHitTesting(false).accessibilityHidden(true)
+                }
+            }
+    }
+}
+
 /// .filterbar：搜尋框加右邊的東西（按鈕或下拉）。放得下就同一列（搜尋框至少 260 寬），放不下右邊的換到下一列
 struct FilterBar<Field: View, Trailing: View>: View {
     @ViewBuilder let field: () -> Field
@@ -992,6 +1039,15 @@ struct LabeledField<Content: View>: View {
     }
 }
 
+/// select 右邊的箭頭，照瀏覽器畫的那一個：細線的 V（寬 8、高 4，線寬不到 1），右端離框的外緣 5（量網頁：箭頭 x 354.7–363.3，框的右緣 368）。
+/// 瀏覽器把箭頭畫在右邊的 padding 裡，字的右界另外留 20，所以外面排版時仍然留原本的位置、再把箭頭往右移
+struct SelectArrow: View {
+    var body: some View {
+        Path { p in p.move(to: CGPoint(x: 0, y: 0)); p.addLine(to: CGPoint(x: 4, y: 4)); p.addLine(to: CGPoint(x: 8, y: 0)) }
+            .stroke(Fomo.ink, style: StrokeStyle(lineWidth: 0.9, lineCap: .butt, lineJoin: .miter))
+            .frame(width: 8, height: 4)
+    }
+}
 /// select：白底淡框、高 44，右邊一個向下的箭頭；點了用系統的選單選。
 /// 寬度和網頁一樣照最長的那個選項算（外面加 fixedSize() 就是 width: auto）；small 是包在 label 裡的（13px 粗體）
 struct SelectBox<Value: Hashable>: View {
@@ -1016,12 +1072,14 @@ struct SelectBox<Value: Hashable>: View {
         } label: {
             HStack(spacing: 6) {
                 ZStack(alignment: .leading) {
-                    ForEach(Array(all.enumerated()), id: \.offset) { _, o in Text(o.label).lineLimit(1).hidden() }      // 只用來撐出寬度
-                    Text(current).foregroundStyle(Fomo.ink).lineLimit(1)
+                    ForEach(Array(options.enumerated()), id: \.offset) { _, o in Text(o.label).lineLimit(1).hidden() }      // 只用來撐出寬度
+                    // 分組（optgroup）裡的選項在選單裡是縮排的，瀏覽器算寬度時前面多四個空白
+                    ForEach(Array(groups.flatMap { $0.options }.enumerated()), id: \.offset) { _, o in Text(verbatim: "\u{00A0}\u{00A0}\u{00A0}\u{00A0}" + I18n.fd(o.label)).lineLimit(1).hidden() }
+                    Text(current).foregroundStyle(Fomo.ink).lineLimit(1).fixedSize(horizontal: true, vertical: false)
                 }
                 .font(.px(small ? 13 : 15, small ? 800 : 400))
-                .frame(maxWidth: .infinity, alignment: .leading)
-                Ico(name: "down", size: 14).foregroundStyle(Fomo.ink)
+                .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading).clipped()                    // 字比框長時從右邊截掉，不加「…」（和瀏覽器的 select 一樣）
+                SelectArrow().frame(width: 14, height: 14).offset(x: 12.5)      // 位置留在原地（字的右界不變），箭頭畫到離右緣 5 的地方
             }
             .padding(.horizontal, 13 + Fomo.thin).frame(height: 44)
             .background(Fomo.card).clipShape(RoundedRectangle(cornerRadius: 12))
@@ -1048,11 +1106,17 @@ struct TextArea: View {
         let extra = 1.6 * font.pointSize - (font.ascender - font.descender)      // 行高 1.6：行和行之間補上差額，上下各補一半（和 css() 相同）
         let side: CGFloat = 13 + Fomo.thin, top: CGFloat = 10 + Fomo.thin + extra / 2
         let least: CGFloat = max(84, CGFloat(rows) * size * 1.6 + 20 + 2 * Fomo.thin)
+        // 最多長到 most 行，再多在框裡捲。SwiftUI 算「最多幾行有多高」時用的是字體原本的行高、不算行距（量過：寫 14 行只有 14 × 14.5 高，
+        // Prompt 的框只看得到十行半，下面空了一截），所以行數要換算過再給；多出來不到一行的高度留在下面的 padding 裡，框不會跟著變高
+        let most = max(rows, 14)
+        let tall = CGFloat(most) * 1.6 * font.pointSize - max(0, extra)
+        let cap = max(most, Int((tall / max(1, font.lineHeight)).rounded(.up)))
         TextField("", text: $text, axis: .vertical)
-            .lineLimit(rows...14)
+            .lineLimit(rows...cap)
             .font(Font(font as CTFont)).foregroundStyle(Fomo.ink).tint(Fomo.orange)
             .lineSpacing(max(0, extra))
             .focused($focused)
+            .frame(maxHeight: tall, alignment: .top)
             .padding(.horizontal, side).padding(.vertical, top)
             .frame(minHeight: least, alignment: .topLeading)
             .overlay(alignment: .topLeading) {                                 // 提示字自己畫：系統的提示字只有一行、太長會變成「…」，網頁的 textarea 會換行
@@ -1091,8 +1155,10 @@ struct DateField: View {
         .overlay {
             DatePicker(label, selection: Binding(get: { date ?? Date() }, set: { date = $0 }), displayedComponents: .date).labelsHidden().datePickerStyle(.compact)
                 .scaleEffect(x: 4, y: 1.6).opacity(0.02)          // 整個框都點得到；看得到的是下面那行字
+                .blendMode(.destinationOver)                       // 再把系統的日期鈕畫到白底的後面（只用很淡的透明度，在新的系統上還是透出一點字）
                 .frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
         }
+        .compositingGroup()
         .overlay(alignment: .trailing) {
             if optional && date != nil {
                 Button(action: { date = nil }) { Text("×").font(.px(18)).foregroundStyle(Fomo.muted).frame(width: 36, height: 44).background(Fomo.card) }
@@ -1111,7 +1177,7 @@ struct NumberField: View {
     var disabled = false
     @State private var text = ""
     var body: some View {
-        TextField("", text: $text, prompt: Placeholder(placeholder))
+        InputField($text, placeholder)
             .keyboardType(.numberPad).disabled(disabled).opacity(disabled ? 0.55 : 1)
             .fieldBox()
             .onAppear { text = String(value) }
@@ -1130,7 +1196,7 @@ struct OptionalNumberField: View {
     var placeholder: String = ""
     @State private var text = ""
     var body: some View {
-        TextField("", text: $text, prompt: Placeholder(placeholder))
+        InputField($text, placeholder)
             .keyboardType(.numberPad).fieldBox()
             .onAppear { text = value.map { String($0) } ?? "" }
             .onChange(of: value) { _, v in if Int(text) != v { text = v.map { String($0) } ?? "" } }
@@ -1335,18 +1401,22 @@ struct TeamAvatar: View {
 struct FitWidth: Layout {
     var wraps = true
     var alignment: Alignment = .leading
+    /// 剛好放得下也算放得下。瀏覽器斷行時多讓 1/64 px；這裡的寬度是浮點數，而表格的欄寬和字寬常常來自同一組字（欄寬 = 表頭最長的詞，裡面的字剛好一樣寬），
+    /// 只差最後一位就會被擠到下一行（英文介面技能表的「Course grade」每一列多一行）
+    static let slack: CGFloat = 1.0 / 32
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         guard let s = subviews.first else { return .zero }
         let ideal = s.sizeThatFits(.unspecified)
-        guard wraps, let w = proposal.width, w < ideal.width else { return ideal }
-        let fitted = s.sizeThatFits(ProposedViewSize(width: w, height: nil))
-        return CGSize(width: max(w, fitted.width), height: fitted.height)          // 比最長的一個字還窄的時候，至少那個字的寬度（min-content）
+        guard wraps, let w = proposal.width, w + FitWidth.slack < ideal.width else { return ideal }
+        let fitted = s.sizeThatFits(ProposedViewSize(width: w + FitWidth.slack, height: nil))
+        return CGSize(width: fitted.width <= w + FitWidth.slack ? w : fitted.width, height: fitted.height)          // 比最長的一個字還窄的時候，至少那個字的寬度（min-content）
     }
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         guard let s = subviews.first else { return }
-        let size = s.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
+        let w = bounds.width + (wraps ? FitWidth.slack : 0)
+        let size = s.sizeThatFits(ProposedViewSize(width: w, height: nil))
         let x = alignment == .center ? bounds.midX - size.width / 2 : alignment == .trailing ? bounds.maxX - size.width : bounds.minX
-        s.place(at: CGPoint(x: x, y: bounds.midY - size.height / 2), proposal: ProposedViewSize(width: bounds.width, height: nil))
+        s.place(at: CGPoint(x: x, y: bounds.midY - size.height / 2), proposal: ProposedViewSize(width: w, height: nil))
     }
 }
 

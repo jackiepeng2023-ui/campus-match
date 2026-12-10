@@ -52,7 +52,7 @@ struct CoursePickerView: View {
             if !hint.isEmpty { SubSmall(hint).mt(8) }
             if tab == "SEARCH" {
                 HStack(spacing: 10) {
-                    TextField("", text: $query, prompt: Placeholder(L("輸入科目名稱或課程編碼，搜尋全校四個年度的科目表（外系選修）"))).autocorrectionDisabled().textInputAutocapitalization(.never).submitLabel(.search).fieldBox()
+                    InputField($query, L("輸入科目名稱或課程編碼，搜尋全校四個年度的科目表（外系選修）")).autocorrectionDisabled().textInputAutocapitalization(.never).submitLabel(.search).fieldBox()
                         .onSubmit { Task { await reload() } }
                     Button(L("搜尋")) { Task { await reload() } }.buttonStyle(.fomo(.white, small: true))
                 }
@@ -129,7 +129,7 @@ struct CoursePickerView: View {
                     HStack(spacing: 4) {
                         Text(pickedName(c) ?? L("尚無對照，自填技能…")).font(.px(12)).foregroundStyle(Fomo.ink).lineLimit(1).fixedSize(horizontal: true, vertical: false)
                             .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading).clipped()                 // 放不下從右邊截掉，不加「…」（和瀏覽器的 select 一樣）
-                        Ico(name: "down", size: 12).foregroundStyle(Fomo.ink)
+                        SelectArrow().frame(width: 12, height: 12).offset(x: 6.5)
                     }
                     .padding(.horizontal, 8 + Fomo.thin).frame(minWidth: 0, maxWidth: 170).frame(height: 44)
                     .background(Fomo.card).clipShape(RoundedRectangle(cornerRadius: 12))

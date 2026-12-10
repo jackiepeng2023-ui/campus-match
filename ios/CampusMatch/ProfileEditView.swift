@@ -135,7 +135,7 @@ struct ProfileEditView: View {
                 HStack(alignment: .bottom, spacing: 10) {
                     VStack(alignment: .leading, spacing: 0) {
                         Text(L("一句佐證（選填）")).css(13, 800).mb(5)
-                        TextField("", text: $newNote, prompt: Placeholder(L("例：做過兩次課堂提案簡報"))).fieldBox()
+                        InputField($newNote, L("例：做過兩次課堂提案簡報")).fieldBox()
                             .onChange(of: newNote) { _, new in if new.count > 100 { newNote = String(new.prefix(100)) } }
                     }
                     Button(L("加入")) { Task { await addSkill() } }.buttonStyle(.fomo(.primary, small: true)).disabled(busy || newSkill == 0)
@@ -170,11 +170,11 @@ struct ProfileEditView: View {
         pill(S(s.tier), s.level >= 3 ? .purple : s.level == 2 ? .blue : .cream).td()
         pill(S(s.trustLabel), trustTone(s.trust)).td()
         Button(action: { if open.contains(s.skillId) { open.remove(s.skillId) } else { open.insert(s.skillId) } }) {
-            Text(s.evidenceLine + (open.contains(s.skillId) ? " ▴" : " ▾")).nowrap()
+            BtnText(s.evidenceLine + (open.contains(s.skillId) ? " ▴" : " ▾"))
         }
         .buttonStyle(.fomo(.ghost, small: true)).td()
         .accessibilityAddTraits(open.contains(s.skillId) ? .isSelected : [])
-        if s.hasSelf { Button(L("移除自評")) { Task { await remove("/me/skills/\(s.skillId)") } }.buttonStyle(.fomo(.ghost, small: true)).disabled(busy).td() }
+        if s.hasSelf { Button(action: { Task { await remove("/me/skills/\(s.skillId)") } }) { BtnText(L("移除自評")) }.buttonStyle(.fomo(.ghost, small: true)).disabled(busy).td() }
         else { TdEmpty() }
     }
     /// 打開的那一列（佔整列、底色是頁面的米色）：這項技能的每一筆佐證（只有自己看得到明細）
@@ -212,7 +212,7 @@ struct ProfileEditView: View {
                             .td()
                             pill(L(c.verified ? "已驗證" : "自述"), c.verified ? .green : .yellow).td()
                             if let u = c.proofUrl, let url = URL(string: u) { Link(destination: url) { Text(L("證明")).css(13).underline().nowrap() }.td() } else { TdEmpty() }
-                            Button(L("刪除")) { Task { await remove("/me/credentials/\(c.id)") } }.buttonStyle(.fomo(.ghost, small: true)).disabled(busy).td()
+                            Button(action: { Task { await remove("/me/credentials/\(c.id)") } }) { BtnText(L("刪除")) }.buttonStyle(.fomo(.ghost, small: true)).disabled(busy).td()
                                 .accessibilityLabel(Text(F("刪除 {0}", c.title)))
                             TableRule()
                         }
@@ -229,14 +229,14 @@ struct ProfileEditView: View {
                     if cred.fromCatalog { SubSmall(L("對照表內的證照：對應的技能由對照表決定，不用自己選。")) }
                 }
                 if !cred.fromCatalog {
-                    TextField("", text: $cred.title, prompt: Placeholder(L(cred.type == "CERTIFICATE" ? "證照名稱" : "作品名稱，例如：社團活動報名前台"))).fieldBox()
-                    if cred.type == "CERTIFICATE" { TextField("", text: $cred.issuer, prompt: Placeholder(L("發證單位（選填）"))).fieldBox() }
+                    InputField($cred.title, L(cred.type == "CERTIFICATE" ? "證照名稱" : "作品名稱，例如：社團活動報名前台")).fieldBox()
+                    if cred.type == "CERTIFICATE" { InputField($cred.issuer, L("發證單位（選填）")).fieldBox() }
                     HStack(spacing: 10) { SubSmall(L("我認為達到")); TierPicker(level: $cred.tier).frame(width: 120) }
                     SkillPickerView(selection: $cred.skillIds, max: max)
                 }
                 VStack(alignment: .leading, spacing: 10) {                                                // div.row：日期和證明連結（放不下換到下一列，間距 10）
                     DateField(date: $cred.obtainedOn, label: L("取得日期")).frame(maxWidth: 170)
-                    TextField("", text: $cred.proofUrl, prompt: Placeholder(L("證明連結（選填，https://…）"))).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled().fieldBox()
+                    InputField($cred.proofUrl, L("證明連結（選填，https://…）")).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled().fieldBox()
                 }
                 Button(F("新增{0}", L(cred.type == "CERTIFICATE" ? "證照" : "作品集"))) { Task { await addCredential() } }
                     .buttonStyle(.fomo(.primary, small: true)).disabled(busy || !cred.ready)
@@ -266,7 +266,7 @@ struct ProfileEditView: View {
                             }
                             .td()
                             FlowLayout(spacing: 0, lineSpacing: 0) { InlineText(a.awardDate, size: 13) }.td()
-                            Button(L("刪除")) { Task { await remove("/me/awards/\(a.id)") } }.buttonStyle(.fomo(.ghost, small: true)).disabled(busy).td()
+                            Button(action: { Task { await remove("/me/awards/\(a.id)") } }) { BtnText(L("刪除")) }.buttonStyle(.fomo(.ghost, small: true)).disabled(busy).td()
                                 .accessibilityLabel(Text(F("刪除 {0}", a.competition)))
                             TableRule()
                         }
@@ -275,11 +275,11 @@ struct ProfileEditView: View {
                 .mt(8)                                                                                    // 同上：10 ＋ 8
             }
             VStack(alignment: .leading, spacing: 8) {                                                     // form.formgrid（手機一欄）
-                TextField("", text: $award.competition, prompt: Placeholder(L("比賽名稱"))).fieldBox()
+                InputField($award.competition, L("比賽名稱")).fieldBox()
                 DateField(date: $award.date, label: L("得獎日期"), optional: false)
                 SelectBox(options: ["CAMPUS", "NATIONAL", "INTERNATIONAL"].map { (value: $0, label: L(Labels.level[$0] ?? $0)) }, selection: $award.level, label: L("層級"))
                 SelectBox(options: ["FIRST", "TOP3", "HONORABLE", "FINALIST"].map { (value: $0, label: L(Labels.rank[$0] ?? $0)) }, selection: $award.rank, label: L("名次"))
-                TextField("", text: $award.proofUrl, prompt: Placeholder(L("證明連結（選填，https://…）"))).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled().fieldBox()
+                InputField($award.proofUrl, L("證明連結（選填，https://…）")).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled().fieldBox()
                 SkillPickerView(selection: $award.skillIds, max: max)
                 Button(L("新增得獎")) { Task { await addAward() } }.buttonStyle(.fomo(.primary, small: true)).disabled(busy || award.skillIds.isEmpty)
             }
@@ -305,7 +305,7 @@ struct ProfileEditView: View {
                     NumberField(value: $hours, range: Swift.min(80, Swift.max(0, me.committedHours ?? 0))...80)
                 }
                 LabeledField(label: L("希望擔任的角色（選填）")) {
-                    TextField("", text: $roles, prompt: Placeholder(L("例：企劃、簡報主講"))).fieldBox()
+                    InputField($roles, L("例：企劃、簡報主講")).fieldBox()
                         .onChange(of: roles) { _, new in if new.count > 60 { roles = String(new.prefix(60)) } }
                 }
             }
@@ -318,7 +318,6 @@ struct ProfileEditView: View {
                 Button(L("全部選取")) { slots = SlotPreset.all.slots }.buttonStyle(.fomo(.white, small: true))
                 Button(L("清除")) { slots = [] }.buttonStyle(.fomo(.white, small: true))
             }
-            .mt(-2)
             TimeGrid(slots: $slots).padding(.vertical, 12)
             SubSmall(F("目前：{0}", Labels.slotSummary(Array(slots)))).mb(10)
             Button(L("儲存合作偏好")) { Task { await savePrefs() } }.buttonStyle(.fomo(.primary, small: true)).disabled(busy).mt(10)
@@ -354,7 +353,7 @@ struct ProfileEditView: View {
                             FlowLayout(spacing: 0, lineSpacing: 0) { InlineText(g.semester, size: 13) }.td()
                             Text(String(g.score)).css(14, 700).nowrap().td()
                             FlowLayout(spacing: 0, lineSpacing: 0) { InlineText(g.skillsText, size: 13, color: Fomo.muted) }.td()
-                            Button(L("刪除")) { Task { await remove("/me/grades/\(g.id)") } }.buttonStyle(.fomo(.ghost, small: true)).disabled(busy).td()
+                            Button(action: { Task { await remove("/me/grades/\(g.id)") } }) { BtnText(L("刪除")) }.buttonStyle(.fomo(.ghost, small: true)).disabled(busy).td()
                                 .accessibilityLabel(Text(F("刪除 {0}", S(g.course))))
                             TableRule()
                         }

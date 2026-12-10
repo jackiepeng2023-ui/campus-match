@@ -48,7 +48,7 @@ struct CompetitionsView: View {
                 Color.clear.frame(height: 0).id("top")
                 PageHeader(title: L("找比賽"), lead: L("先選一場比賽，再開隊或找隊。報名在主辦單位的網站完成，日期與資格以官方公告為準。")) { Squirrel(pose: .cheer, size: 76) }
                 FilterBar {                                                                           // .filterbar
-                    TextField("", text: $query, prompt: Placeholder(L("搜尋比賽名稱、主辦單位、技能…"), search: true)).autocorrectionDisabled().textInputAutocapitalization(.never).submitLabel(.search)
+                    InputField($query, L("搜尋比賽名稱、主辦單位、技能…"), search: true).autocorrectionDisabled().textInputAutocapitalization(.never).submitLabel(.search)
                         .searchBox().accessibilityLabel(Text(L("搜尋比賽名稱、主辦單位或技能")))
                 } trailing: {
                     SelectBox(options: [(value: "open", label: L("報名中")), (value: "closed", label: L("已截止")), (value: "all", label: L("全部"))], selection: $status, label: L("報名狀態"))

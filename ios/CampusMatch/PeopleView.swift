@@ -32,7 +32,7 @@ struct PeopleView: View {
                     SelectBox(options: teams.map { (value: $0.caseId, label: $0.label) } + [(value: 0, label: L("不依隊伍排序"))], selection: $caseId, label: L("排序依據"), small: true)
                 }
                 FilterBar {
-                    TextField("", text: $query, prompt: Placeholder(L("搜尋姓名、系所、技能…"), search: true)).autocorrectionDisabled().textInputAutocapitalization(.never).submitLabel(.search)
+                    InputField($query, L("搜尋姓名、系所、技能…"), search: true).autocorrectionDisabled().textInputAutocapitalization(.never).submitLabel(.search)
                         .searchBox().accessibilityLabel(Text(L("搜尋姓名、系所或技能")))
                 } trailing: {
                     SelectBox(options: [(value: 0, label: L("全部技能"))], selection: $skillId, groups: SkillGroups.of(app.meta?.skills ?? []).map { g in (name: S(g.category), options: g.items.map { (value: $0.id, label: S($0.name)) }) }, label: L("技能"))

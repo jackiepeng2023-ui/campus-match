@@ -46,7 +46,7 @@ struct MessagesView: View {
     }
 
     @ViewBuilder private var list: some View {
-        TextField("", text: $keyword, prompt: Placeholder(L("搜尋對話或成員"), search: true)).autocorrectionDisabled().textInputAutocapitalization(.never).submitLabel(.search).searchBox()
+        InputField($keyword, L("搜尋對話或成員"), search: true).autocorrectionDisabled().textInputAutocapitalization(.never).submitLabel(.search).searchBox()
         FlowLayout(spacing: 6) {                                                                          // .im-cats
             FilterPill(text: L("全部"), on: category == "all", fontSize: 12, padding: EdgeInsets(v: 5, h: 12)) { category = "all" }
             FilterPill(text: L("洽談"), on: category == "TALK", badge: unread("TALK"), fontSize: 12, padding: EdgeInsets(v: 5, h: 12)) { category = "TALK" }

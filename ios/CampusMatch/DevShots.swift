@@ -336,7 +336,7 @@ enum DevShots {
     }
 }
 
-/// 還沒登入時的畫面：平常是登入頁；量字高的那幾步（flags 寫 metrics=1…5）換成 MetricsView
+/// 還沒登入時的畫面：平常是登入頁；量字高的那幾步（flags 寫 metrics=1…6）換成 MetricsView
 struct SignedOutRoot: View {
     var body: some View {
         if let page = DevShots.value("metrics") { MetricsView(page: page) } else { LoginView() }
@@ -348,6 +348,7 @@ struct SignedOutRoot: View {
 struct MetricsView: View {
     let page: Int
     static let zh = "中文字測試", en = "Email 12/23", mix = "FITI 創新創業", monoLine = "3. 建議修習的課程類型、可以參加的競賽或專案類型"
+    static let orphanA = "勾可以討論的時段。只會顯示在履歷上，不影響推薦順序。", orphanB = "我做過兩次提案簡報，也會用 Figma，可以幫忙。"
     static let zhLong = "說出你的目標，我來拆步驟。我會先整理你的技能，再找適合的比賽、互補的隊友和專長相符的老師，每一步都看得到。"
     static let enLong = "Tell me your goal and I will break it into steps. I first review your skills, then look for competitions and teammates."
     var body: some View {
@@ -363,6 +364,17 @@ struct MetricsView: View {
                     .background(Color(red: 1, green: 1, blue: 0)).overlay(alignment: .leading) { Color(red: 0, green: 0, blue: 1).frame(width: 12).offset(x: -18) }
                 Text(verbatim: MetricsView.monoLine).font(.system(size: 13, design: .monospaced)).foregroundStyle(Color.black).fixedSize()
                     .background(Color(red: 1, green: 1, blue: 0)).overlay(alignment: .leading) { Color(red: 0, green: 0, blue: 1).frame(width: 12).offset(x: -18) }
+            }
+            // 第 6 頁：最後一行只剩一兩個字時，系統會把前一行的最後一個詞也拉下來（SwiftUI 的 Text 預設這樣排，沒有公開的開關；網頁不會）。
+            // 同一句排七次，看哪一種寫法不會被拉：原樣、後面加兩個空白、兩個不換行空白、兩個零寬空白、一個 word joiner、接一段看不到的小字、最後是一個字一個字自己排（網頁的斷法）
+            else if page == 6 {
+                ForEach([(MetricsView.orphanA, CGFloat(13), CGFloat(334)), (MetricsView.orphanB, CGFloat(15), CGFloat(290))], id: \.0) { s, size, width in
+                    ForEach(["", "  ", "\u{00A0}\u{00A0}", "\u{200B}\u{200B}", "\u{2060}"], id: \.self) { tail in
+                        box(Text(verbatim: s + tail).modifier(CSSText(size: size, color: .black)), width)
+                    }
+                    box((Text(verbatim: s) + Text(verbatim: "\u{00A0}x").font(.system(size: 0.5)).foregroundColor(.clear)).modifier(CSSText(size: size, color: .black)), width)
+                    box(FlowLayout(spacing: 0, lineSpacing: 0) { InlineText(s, size: size, color: .black) }, width)
+                }
             }
             else { ForEach(MetricsView.punct, id: \.self) { s in hug(s, nil); hug(s, "chws"); hug(s, "halt") } }
         }
@@ -387,8 +399,8 @@ struct MetricsView: View {
             .background(Color(red: 1, green: 1, blue: 0))
             .overlay(alignment: .leading) { Color(red: 0, green: 0, blue: 1).frame(width: 12).offset(x: -18) }
     }
-    private func box<V: View>(_ text: V) -> some View {
-        text.frame(width: 300, alignment: .leading).fixedSize(horizontal: false, vertical: true)
+    private func box<V: View>(_ text: V, _ width: CGFloat = 300) -> some View {
+        text.frame(width: width, alignment: .leading).fixedSize(horizontal: false, vertical: true)
             .background(Color(red: 1, green: 1, blue: 0))
             .overlay(alignment: .leading) { Color(red: 0, green: 0, blue: 1).frame(width: 12).offset(x: -18) }
     }

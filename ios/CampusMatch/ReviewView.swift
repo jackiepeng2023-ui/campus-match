@@ -67,7 +67,7 @@ struct ReviewView: View {
             SubSmall(it.accuracyText).mt(6)
             VStack(alignment: .leading, spacing: 0) {
                 Text(L("想對他說的話（選填，只有對方看得到）")).css(13, 800).mb(5)
-                TextField("", text: d.comment, prompt: Placeholder(L("例：簡報做得很清楚，下次還想一起合作。"))).fieldBox()
+                InputField(d.comment, L("例：簡報做得很清楚，下次還想一起合作。")).fieldBox()
                     .onChange(of: it.comment) { _, new in if new.count > 500 { d.wrappedValue.comment = String(new.prefix(500)) } }
             }
             .mt(14)

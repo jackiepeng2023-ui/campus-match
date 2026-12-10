@@ -76,9 +76,10 @@ struct LoginView: View {
                     if !error.isEmpty { Text(error).css(13, 800, color: Fomo.orangeDark).mt(12) }
                 }
                 .card()
-                Button(L("API 伺服器設定")) { showServer = true }.buttonStyle(LinkButtonStyle()).block(.center).mt(18)      // App 才有：要連哪一台伺服器
             }
             .padding(.horizontal, 16).padding(.top, 18).padding(.bottom, 60)
+            // App 才有：要連哪一台伺服器。放在卡片下面原本就有的 60 留白裡（離卡片 18），頁面不會因為多這一行變長
+            .overlay(alignment: .bottom) { Button(L("API 伺服器設定")) { showServer = true }.buttonStyle(LinkButtonStyle()).padding(.bottom, 14) }
             .frame(maxWidth: 470).frame(maxWidth: .infinity)
         }
         .background(Fomo.bg)
@@ -194,7 +195,7 @@ struct RegisterFields: View {
                     SelectBox(options: [], selection: $form.departmentId, groups: colleges.map { c in (name: S(c.name), options: c.departments.map { (value: $0.id, label: S($0.name)) }) }, label: L("系所"))
                 }
                 LabeledField(label: L("入學學年度"), hint: L("決定你的科目表")) {
-                    TextField("", text: Binding(get: { form.entryYear }, set: { form.entryYear = $0.filter { $0.isASCII && $0.isNumber }; form.entryTouched = true }), prompt: Placeholder(L("例如 115")))
+                    InputField(Binding(get: { form.entryYear }, set: { form.entryYear = $0.filter { $0.isASCII && $0.isNumber }; form.entryTouched = true }), L("例如 115"))
                         .keyboardType(.numberPad).fieldBox()
                 }
                 LabeledField(label: L("預計畢業年月")) { DateField(date: Binding(get: { form.graduation }, set: { if let d = $0 { form.graduation = d } }), label: L("預計畢業年月"), optional: false) }
@@ -258,7 +259,7 @@ struct ServerSettingsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             LabeledField(label: L("API 伺服器的網址"), hint: L("模擬器用 http://localhost:8080；實機用 Mac 的區網 IP 或部署的網址。")) {
-                TextField("", text: $base, prompt: Placeholder("http://localhost:8080")).textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL).fieldBox()
+                InputField($base, "http://localhost:8080").textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL).fieldBox()
             }
             .mb(14)
             HStack(spacing: 10) {

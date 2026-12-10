@@ -122,11 +122,11 @@ struct GrowthPromptView: View {
             SubSmall(L("先填成長目標與想問的問題，再選一種方式。兩種方式平台都不保存內容與回答。")).mb(10)
             VStack(alignment: .leading, spacing: 12) {
                 LabeledField(label: L("成長目標")) {
-                    TextField("", text: $goal, prompt: Placeholder(L("例：畢業後成為前端工程師"))).fieldBox()
+                    InputField($goal, L("例：畢業後成為前端工程師")).fieldBox()
                         .onChange(of: goal) { _, new in let m = status?.maxGoal ?? 200; if new.count > m { goal = String(new.prefix(m)) } }
                 }
                 LabeledField(label: L("我想問的問題")) {
-                    TextField("", text: $question, prompt: Placeholder(L("例：下學期該補什麼、該參加哪種比賽？"))).fieldBox()
+                    InputField($question, L("例：下學期該補什麼、該參加哪種比賽？")).fieldBox()
                         .onChange(of: question) { _, new in let m = status?.maxQuestion ?? 500; if new.count > m { question = String(new.prefix(m)) } }
                 }
             }
@@ -207,7 +207,7 @@ struct GrowthPromptView: View {
         Button(L("產生 Prompt")) { Task { await gen() } }.buttonStyle(.fomo(.white, small: true)).disabled(busy || !ready)
         if !prompt.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
-                urgent(notice).mb(10)
+                urgent(notice)                                                                            // .way p { margin: 0 }：下面直接接 label
                 Text(L("Prompt（可以直接改）")).css(13, 800).mb(5)
                 TextArea(text: $prompt, rows: 14, mono: true, size: 12.5)
                 FlowLayout(spacing: 10) {
@@ -219,7 +219,7 @@ struct GrowthPromptView: View {
                 }
                 .mt(10)
             }
-            .mt(6)
+            .mt(14)                                                                                       // 這一塊自己的 margin-top 14，加上 .way 每一塊之間的 8
         }
     }
 

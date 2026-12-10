@@ -192,6 +192,7 @@ def main():
         {"name": "00-metrics-3", "signedOut": True, "flags": ["metrics=3"]},
         {"name": "00-metrics-4", "signedOut": True, "flags": ["metrics=4"]},      # 全形標點的間距：PingFang 有沒有 chws／halt（見 MetricsView）
         {"name": "00-metrics-5", "signedOut": True, "flags": ["metrics=5"]},      # 帶小數的字級（14.5、15.5…）：有沒有被進位成整數
+        {"name": "00-metrics-6", "signedOut": True, "flags": ["metrics=6"]},      # 最後一行只剩一兩個字時系統怎麼斷行（見 MetricsView）
         {"name": "01-login", "signedOut": True},
         {"name": "02-register", "signedOut": True, "flags": ["register"], "pages": 3},
         {"name": "03-server", "signedOut": True, "flags": ["server"]},
