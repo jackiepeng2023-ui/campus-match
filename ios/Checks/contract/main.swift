@@ -1,12 +1,16 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
-// CampusMatch iOS 契約測試
-// 用 App 自己的 APIClient.swift 與 Models.swift（原封不動）對「執行中的後端」跑一遍 iOS 會用到的 API：
+// Fomo鬆 iOS 契約測試（3.1）
+// 用 App 自己的 APIClient.swift 與 Models*.swift（原封不動）對「執行中的後端」跑一遍 iOS 會用到的 API：
 //   1. 每個請求的 body 由 App 的 Encodable 型別編碼；
 //   2. 每個回應都要能解成 App 的 Decodable 型別（少一個必要欄位、型別不符就失敗）；
-//   3. 顯示用文字（Models.swift 的 extension）要組得出來；AI 助理的卡片要能依 type 轉成具名型別。
+//   3. 顯示用文字（Models*.swift 的 extension）要組得出來；AI 助理的卡片要能依 type 轉成具名型別；
+//   4. 走一次主線七步：選比賽 → 開隊 → 找隊 → 申請／邀請 → 洽談 → 成隊 → 報名追蹤，再加互評、履歷、想參加、投稿。
 // 這個程式只用 Foundation，Linux 上就能編譯執行（見 ../contract.sh）。它驗證「資料層」，不驗證 SwiftUI 畫面。
-// 需要示範資料（APP_SEED_MODE=demo）；會寫入資料（新增證據、建立案件、送出邀請），請對可重置的環境執行。
+// 需要示範資料（APP_SEED_MODE=demo）；一開始會用管理員帳號重置示範資料，過程中會寫入資料，只能對示範環境執行。
 
 struct Expect: Error, CustomStringConvertible { let description: String; init(_ d: String) { description = d } }
 func expect(_ cond: @autoclosure () -> Bool, _ message: @autoclosure () -> String) throws { if !cond() { throw Expect(message()) } }
@@ -23,405 +27,706 @@ api.baseURL = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "http
 api.token = nil
 let password = CommandLine.arguments.count > 2 ? CommandLine.arguments[2] : "demo1234"
 
-@MainActor func login(_ n: Int) async throws -> Me {
+var tokens: [String: String] = [:]
+var users: [String: Me] = [:]
+/// 登入（同一個帳號只登入一次，之後換憑證就好）
+@MainActor @discardableResult func login(_ account: String) async throws -> Me {
+    if let t = tokens[account], let u = users[account] { api.token = t; return u }
     api.token = nil
-    let auth = try await api.post("/auth/login", LoginBody(account: String(format: "student%03d@example.edu", n), password: password), as: AuthResponse.self)
-    api.token = auth.token
+    let auth = try await api.post("/auth/login", LoginBody(account: account, password: password), as: AuthResponse.self)
+    api.token = auth.token; tokens[account] = auth.token; users[account] = auth.user
     return auth.user
 }
-/// 示範學生的帳號是 student001…050；以使用者編號找到並登入那位學生
-@MainActor func loginUser(_ id: Int) async throws -> Me {
-    for n in [id] + Array(1...50) { if let u = try? await login(n), u.id == id { return u } }
-    throw Expect("找不到使用者編號 \(id) 的示範帳號")
-}
+@MainActor @discardableResult func login(_ n: Int) async throws -> Me { try await login(String(format: "student%03d@example.edu", n)) }
 func isISODate(_ s: String?) -> Bool { guard let s = s else { return true }; return s.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil }
 func strict<T: Decodable>(_ v: JSONValue, _ type: T.Type) throws -> T { try JSONDecoder().decode(type, from: try JSONEncoder().encode(v)) }
+/// 畫面上不該出現的東西：分數的小數、系統內部用語
+func plain(_ s: String) -> Bool { s.range(of: #"契合度|媒合分數|Skill Profile|閘門|權重|規則模式|^G\d："#, options: .regularExpression) == nil }
 
-/// Skill Profile 的每一列都要有畫面需要的文字
-func checkProfile(_ me: Me) throws {
+func checkMe(_ me: Me) throws {
     try expect(Labels.bands(me.levelBands).contains("初階"), "levelBands 組不出等級說明：\(me.levelBands)")
+    guard let p = me.profile else { throw Expect("/me 沒有 profile") }
+    try expect(me.committedHours != nil && !me.hoursLine.isEmpty && !me.whoLine.isEmpty && !me.skillFooter.isEmpty, "每週時數或系所年級組不出來")
+    try expect(!Labels.slotSummary(p.timeSlots).isEmpty, "可合作時段摘要是空的")
     for s in me.skills {
-        try expect((1...3).contains(s.level) || s.level == 0, "level 超出 0–3：\(s.name) \(s.level)")
-        try expect((0...100).contains(s.score), "score 超出 0–100：\(s.name) \(s.score)")
-        try expect(["已驗證", "修課成績", "自述"].contains(s.trustLabel), "未知的可信狀態：\(s.trustLabel)")
+        try expect((0...3).contains(s.level) && (0...100).contains(s.score) && Labels.trust[s.trust] != nil, "技能欄位超出範圍：\(s.name) \(s.level) \(s.score) \(s.trust)")
         guard let ev = s.evidence else { throw Expect("本人的技能缺少 evidence：\(s.name)") }
-        try expect(ev.count == s.evidenceCount && !ev.isEmpty, "evidenceCount 與 evidence 筆數不符：\(s.name)")
-        for e in ev { try expect(!e.headline.isEmpty && !e.typeLabel.isEmpty && isISODate(e.occurredOn), "證據欄位不完整：\(e)") }
+        try expect(ev.count == s.evidenceCount && !ev.isEmpty && !s.subtitle.isEmpty, "evidenceCount 與 evidence 筆數不符：\(s.name)")
+        for e in ev { try expect(!e.headline.isEmpty && !e.typeLabel.isEmpty && !e.trustLabel.isEmpty && isISODate(e.occurredOn), "證據欄位不完整：\(e)") }
     }
-    for c in me.credentials { try expect(!c.subtitle.isEmpty && isISODate(c.obtainedOn), "證照／作品欄位不完整：\(c)") }
+    for c in me.credentials { try expect(!c.subtitle.isEmpty && !c.trustLabel.isEmpty && isISODate(c.obtainedOn), "證照／作品欄位不完整：\(c)") }
     for g in me.grades { try expect(!g.subtitle(myDepartment: me.department).isEmpty, "成績欄位不完整：\(g)") }
-    for a in me.awards { try expect(!a.subtitle.isEmpty && isISODate(a.awardDate), "得獎欄位不完整：\(a)") }
-    _ = (me.degreeLine, me.skillFooter, me.gradeFooter, me.availabilityFooter)
+    for a in me.awards { try expect(!a.subtitle.isEmpty && !a.trustLabel.isEmpty && isISODate(a.awardDate), "得獎欄位不完整：\(a)") }
 }
-func checkCompetition(_ c: Competition, evaluated: Bool) throws {
-    try expect(isISODate(c.applyDeadline) && isISODate(c.eventDate) && isISODate(c.checkedAt), "競賽日期不是 ISO 字串：\(c.shortName) \(c.applyDeadline ?? "") \(c.checkedAt ?? "")")
-    try expect(["OPEN", "CLOSED", "UNKNOWN"].contains(c.status), "未知的競賽狀態 \(c.status)")
-    try expect(!c.metaLine.isEmpty && !c.teamText.isEmpty && !c.checkedText.isEmpty && !c.skills.isEmpty, "競賽顯示文字不完整：\(c.shortName)")
-    if evaluated {
-        try expect(c.fit != nil && c.eligible != nil && c.reasons != nil && c.strengths != nil && c.weaknesses != nil && c.gaps != nil && c.blockedBy != nil, "競賽 Agent 的評估欄位不完整：\(c.shortName)")
-        _ = (c.strengthText, c.weaknessText, c.gapText, c.coreText, c.fitText)
+func checkResume(_ r: Resume, mine: Bool) throws {
+    try expect(r.isMe == mine, "isMe 不對：\(r.name)")
+    try expect(!r.subtitle.isEmpty && !r.inviteText.isEmpty && r.preferences.count == 6 && r.preferences.allSatisfy { !$0.key.isEmpty && !$0.value.isEmpty } && !r.reviewNote.isEmpty, "履歷的文字組不出來：\(r.name)")
+    for s in r.skills { try expect(!s.line.isEmpty, "履歷的技能那一行是空的：\(s.name)") }
+    for t in r.teams { try expect(!t.line.isEmpty, "參賽紀錄那一行是空的：\(t.title)") }
+    for c in r.credentials { try expect(!c.line.isEmpty, "證照那一行是空的：\(c.title)") }
+    for a in r.awards { try expect(!a.line.isEmpty, "得獎那一行是空的：\(a.competition)") }
+    for t in r.tags { try expect(!t.text.isEmpty, "合作標籤的文字是空的") }
+    if mine { try expect(!r.recordsHint.isEmpty && !r.introEmpty.isEmpty && !r.skillsEmpty.isEmpty, "本人的履歷提示是空的") }
+    for s in r.skills { try expect(["初階", "中階", "進階"].contains(s.tier) && !s.trustLabel.isEmpty, "履歷的技能沒有階級或可信狀態：\(s.name)") }
+    for c in r.credentials { try expect(!c.title.isEmpty && isISODate(c.obtainedOn), "履歷的證照欄位不完整：\(c)") }
+    for a in r.awards { try expect(!a.competition.isEmpty && isISODate(a.awardDate) && Labels.level[a.level] != nil && Labels.rank[a.rank] != nil, "履歷的得獎欄位不完整：\(a)") }
+    for t in r.tags { try expect(!t.label.isEmpty && t.count > 0, "合作標籤不完整：\(t)") }
+    for (k, v) in [("prefTeam", r.prefTeam), ("prefComm", r.prefComm), ("prefPlan", r.prefPlan)] { if let v = v { try expect((k == "prefTeam" ? Labels.prefTeam : k == "prefComm" ? Labels.prefComm : Labels.prefPlan)[v] != nil, "不認得的合作偏好 \(k)=\(v)") } }
+}
+func checkCompetition(_ c: Competition, detail: Bool) throws {
+    try expect(isISODate(c.applyDeadline) && isISODate(c.eventDate) && isISODate(c.checkedAt), "比賽日期不是 ISO 字串：\(c.shortName)")
+    try expect(["OPEN", "CLOSED", "UNKNOWN"].contains(c.status), "不認得的比賽狀態 \(c.status)")
+    try expect(!c.deadlineText.isEmpty && !c.sizeText.isEmpty && !c.stateText.isEmpty && !c.displayName.isEmpty && c.wanted != nil, "比賽顯示文字不完整：\(c.shortName)")
+    if detail {
+        try expect(c.eligible != nil && c.blockedBy != nil && c.reasons != nil && c.strengths != nil && c.weaknesses != nil && c.gaps != nil && c.myCases != nil && c.openTeams != nil, "比賽頁的欄位不完整：\(c.shortName)")
+        for b in c.blockedBy ?? [] { try expect(plain(b), "不能報名的原因帶了內部用語：\(b)") }
+        _ = (c.haveText, c.warningText, c.checkedText, c.sizeNote, c.advisorText, c.eventText, c.myTeam, c.canOpen, c.cannotOpen)
     }
 }
-func checkTeam(_ t: TeammatesResult) throws {
-    for c in t.candidates { try expect(!c.headline.isEmpty && !c.complementReasons.isEmpty, "隊友候選人缺少互補原因：\(c.name)") }
-    for p in t.suggestedTeam.picks { try expect(!p.fills.isEmpty && !p.text.isEmpty, "建議組合缺少補位技能：\(p.name)") }
-    _ = (t.gapText, t.suggestionText)
+func checkCard(_ t: TeamCard) throws {
+    try expect(!t.title.isEmpty && t.need >= 0 && t.members >= 1 && !t.countLine.isEmpty && !t.ownerLine.isEmpty && !t.deadlineText.isEmpty && !t.metaLine.isEmpty && !t.closeText.isEmpty && !t.needText.isEmpty && !t.openLabel.isEmpty && !t.topSkills.isEmpty, "隊伍卡片不完整：\(t.title)")
+    for r in t.roles { for s in r.skills { try expect(!s.name.isEmpty && (1...3).contains(s.minLevel), "隊伍想找的技能不完整：\(t.title)") } }
+    if let f = t.fit { for b in f.blocked { try expect(plain(b), "不適合的原因帶了內部用語：\(b)") }; try expect(f.passed ? !f.tags.isEmpty : !f.blocked.isEmpty, "適不適合沒有理由：\(t.title)") }
+    let notes = t.notes
+    try expect(!notes.tags.isEmpty || notes.plain != nil || t.fit == nil, "卡片上和我有關的那一行是空的：\(t.title)")
 }
-func checkTeachers(_ t: TeachersResult) throws {
-    for x in t.teachers { try expect(!x.headline.isEmpty && !x.reasons.isEmpty && !x.toConfirm.isEmpty, "教師推薦缺少理由或待確認條件：\(x.name)") }
+func checkTeam(_ t: TeamDetail) throws {
+    try expect(!t.title.isEmpty && Labels.status[t.status] != nil && !t.roles.isEmpty && !t.members.isEmpty, "隊伍頁不完整：\(t.title) \(t.status)")
+    try expect(t.members.filter { $0.isOwner }.count == 1, "隊長不是剛好一位：\(t.title)")
+    for m in t.members { try expect(!m.name.isEmpty && !m.department.isEmpty, "成員欄位不完整：\(m)") }
+    for e in t.myEngagements { try expect(Labels.eng[e.status] != nil, "不認得的申請狀態 \(e.status)") }
+    for e in t.engagements ?? [] { try expect(Labels.eng[e.status] != nil && !Labels.engName(e.status, iAmOwner: true).isEmpty && !e.name.isEmpty, "不認得的申請狀態 \(e.status)") }
+    if t.type == "COMPETITION" { try expect(t.competitionId != nil && t.competitionName != nil, "隊伍沒有掛比賽或報名追蹤組不出來：\(t.title)") }
+}
+func checkConversation(_ c: Conversation, detail: Bool) throws {
+    try expect(["TALK", "TEAM"].contains(c.kind) && !c.team.title.isEmpty && !c.title.isEmpty && !c.subtitle.isEmpty, "對話不完整：\(c.id) \(c.kind)")
+    if c.kind == "TALK" { try expect(c.peer != nil && c.engagement != nil, "洽談對話沒有對方或申請：\(c.id)") }
+    if let e = c.engagement { try expect(Labels.eng[e.status] != nil && ["RESPONDER", "INITIATOR"].contains(e.role) && ["APPLY", "INVITE"].contains(e.direction), "洽談對話的申請欄位不對：\(e)") }
+    if let l = c.lastMessage { try expect(["TEXT", "SYSTEM"].contains(l.kind) && !Fmt.shortTime(l.createdAt).isEmpty && !c.preview(myId: nil).isEmpty, "最後一則訊息不完整：\(l)") }
+    if detail { try expect(c.members != nil && !(c.members ?? []).isEmpty, "單一對話沒有成員") }
+    if c.readOnly || c.engagement?.status == "PENDING" { try expect(!c.noteText.isEmpty, "對話最下面的說明是空的：\(c.id)") }
+    if c.awaitingMe { guard let todo = c.todo else { throw Expect("等我回覆的對話沒有待處理") }; try expect(AppLink(todo.link) == .conversation(c.id) && !todo.title.isEmpty && !todo.body.isEmpty, "待處理的內容不對：\(todo)") }
+    if let p = c.peer { try expect(!p.whoLine.isEmpty, "對方的系所年級是空的") }
+    _ = (c.contextText, c.withdrawText)
+}
+func checkMessages(_ ms: [ChatMessage]) throws {
+    try expect(ms.map { $0.id } == ms.map { $0.id }.sorted(), "訊息不是依編號由小到大")
+    for m in ms { try expect(["TEXT", "SYSTEM"].contains(m.kind) && Fmt.date(m.createdAt) != nil && !Fmt.clock(m.createdAt).isEmpty && !Fmt.dayLabel(m.createdAt).isEmpty, "訊息欄位不完整：\(m)") }
+}
+func checkPeople(_ p: PeoplePage) throws {
+    try expect(["TEAM", "DEPARTMENT", "SKILL"].contains(p.basis.type) && p.page >= 1 && p.pages >= 1, "找同學的排序依據不對：\(p.basis)")
+    for x in p.items {
+        try expect(Labels.relation[x.relation] != nil && !x.name.isEmpty && !Labels.slotSummary(x.timeSlots).isEmpty, "同學卡片不完整：\(x.name) \(x.relation)")
+        for s in x.skills { try expect(["初階", "中階", "進階"].contains(s.tier), "同學的技能沒有階級：\(x.name)") }
+        for b in x.blocked { try expect(plain(b), "不能邀請的原因帶了內部用語：\(b)") }
+        if let m = x.medal { try expect(Labels.medal[m] != nil, "不認得的獎牌 \(m)") }
+        try expect(x.recommended || p.basis.type != "TEAM" || !x.blocked.isEmpty, "不能邀請卻沒有原因：\(x.name)")
+    }
+}
+func checkTeachers(_ r: TeacherRanking) throws {
+    try expect(["COMPETITION", "DEPARTMENT"].contains(r.basis.type) && r.pages >= 1 && !r.explain.isEmpty && !r.heading.isEmpty && !r.footnote.isEmpty && (r.items.isEmpty || !r.rangeText.isEmpty) && !r.departments.isEmpty, "找老師的排序依據不對：\(r.basis)")
+    for t in r.items { try expect(!t.name.isEmpty && !t.expertiseText.isEmpty && !r.sectionTitle(t.section).isEmpty, "老師卡片不完整：\(t)"); _ = (t.relationLine, t.link) }
 }
 func checkPayload(_ p: ActionPayload) throws {
-    try expect(isISODate(p.applyDeadline) && isISODate(p.startDate) && isISODate(p.endDate) && !p.roles.isEmpty && p.teamSize == p.roles.count + 1, "動作草稿不完整：\(p)")
-    for r in p.roles { try expect(!r.text.isEmpty, "角色文字為空") }
+    try expect(isISODate(p.applyDeadline) && isISODate(p.startDate) && isISODate(p.endDate) && !p.roles.isEmpty, "開隊草稿不完整：\(p)")
+    for r in p.roles { try expect(!r.text.isEmpty, "草稿的角色文字是空的") }
     _ = (p.summary, p.advisorText)
 }
-/// 對話卡片：依 type 轉成具名型別（與 AssistantCard 的 switch 相同），回傳卡片類型
+/// 對話卡片：依 type 轉成具名型別（與畫面的 switch 相同），回傳卡片類型
 func checkCards(_ m: AssistantMessage) throws -> [String] {
     var kinds: [String] = []
     for card in m.cardList {
         let type = card["type"].str ?? "?"
         switch type {
-        case "profile": let p = try strict(card, ProfileCard.self); try expect(!p.top.isEmpty && !p.title.isEmpty, "能力盤點卡片是空的")
-        case "competitions": let r = try strict(card, CompetitionRecommendation.self); for c in r.recommended + r.blocked { try checkCompetition(c, evaluated: true) }
-        case "competition": try checkCompetition(try strict(card, Competition.self), evaluated: true)
-        case "competition_list": for c in try strict(card, CompetitionListCard.self).items { try checkCompetition(c, evaluated: false) }
-        case "teammates": try checkTeam(try strict(card, TeammatesResult.self))
-        case "teachers": try checkTeachers(try strict(card, TeachersResult.self))
-        case "action": let a = try strict(card, ActionCard.self); try checkPayload(a.payload); try expect(!ActionStatus.label(a.status).isEmpty, "動作狀態為空")
+        case "profile": let p = try strict(card, ProfileCard.self); try expect(!p.top.isEmpty && !p.title.isEmpty, "技能卡片是空的")
+        case "competitions": let r = try strict(card, CompetitionsCard.self); for c in r.recommended { try expect(!c.deadlineText.isEmpty && !c.teamText.isEmpty, "比賽卡片文字是空的") }
+        case "competition": let c = try strict(card, CompetitionsCard.Item.self); try expect(!c.name.isEmpty, "單一比賽卡片是空的")
+        case "competition_list": _ = try strict(card, CompetitionListCard.self)
+        case "teammates": let t = try strict(card, TeammatesCard.self); for c in t.candidates { try expect(!c.why.isEmpty, "隊友候選人沒有理由：\(c.name)") }; for p in t.suggestedTeam.picks { try expect(!p.text.isEmpty, "建議組合文字是空的") }
+        case "teachers": let t = try strict(card, TeachersCard.self); for x in t.teachers { try expect(!x.headline.isEmpty && !x.reasons.isEmpty, "老師卡片沒有理由：\(x.name)") }
+        case "action": let a = try strict(card, ActionCard.self); try checkPayload(a.payload); try expect(AssistantLabels.action[a.status] != nil, "不認得的草稿狀態 \(a.status)")
         default: throw Expect("App 不認得的卡片類型：\(type)")
         }
-        try expect(card.decode(JSONValue.self) != nil, "卡片無法重新編碼")
         kinds.append(type)
     }
     return kinds
 }
-/// 與 AssistantView.send 相同的輪詢；回傳最後一則，並檢查執行中的每個快照都解得開
-@MainActor func ask(_ text: String, session: Int?) async throws -> (AssistantMessage, Int, Int) {
+/// 與 AI 助理畫面相同的輪詢；回傳最後一則
+@MainActor func ask(_ text: String, session: Int?) async throws -> (AssistantMessage, Int) {
     let p = try await api.post("/assistant/messages", MessageBody(sessionId: session, text: text), as: AssistantPosted.self)
-    var snapshots = 0
     for _ in 0..<600 {
         let m = try await api.get("/assistant/messages/\(p.assistantMessageId)", as: AssistantMessage.self)
-        snapshots += 1
-        _ = (m.modeLabel, m.meterText, m.progressText, m.stepList.map { $0.title })
+        _ = (m.stopText, m.stepList.map { $0.title })
         _ = try checkCards(m)
-        if !m.running { return (m, p.sessionId, snapshots) }
+        if !m.running { return (m, p.sessionId) }
         try await Task.sleep(nanoseconds: 150_000_000)
     }
     throw Expect("助理超過 90 秒沒有完成")
 }
+@MainActor func conversation(ofEngagement id: Int) async throws -> Conversation {
+    let list = try await api.get("/conversations", as: [Conversation].self)
+    guard let c = list.first(where: { $0.engagement?.id == id }) else { throw Expect("找不到申請 \(id) 的洽談對話") }
+    return c
+}
 
-print("CampusMatch iOS 契約測試  →  " + api.baseURL)
+print("Fomo鬆 iOS 契約測試（3.1）  →  " + api.baseURL)
 
-// ---------- 參考資料 ----------
+// ---------- 0. 重置示範資料、參考資料 ----------
+await step("管理員重置示範資料（POST /admin/reset）") {
+    try await login("admin@example.edu")
+    _ = try await api.raw("POST", "/admin/reset", body: EmptyBody())
+    tokens = [:]; users = [:]
+    return ""
+}
 var meta: Meta!
-await step("GET /meta → Meta") {
+await step("GET /meta → Meta；回應帶 X-Server-Time") {
+    api.token = nil
     meta = try await api.get("/meta", as: Meta.self)
-    try expect(meta.skills.count >= 50 && !(meta.certificateCatalog ?? []).isEmpty && (meta.levelBands ?? []).count >= 3 && meta.maxSkillsPerEvidence == 5, "參考資料不完整")
-    return "\(meta.skills.count) 技能、\(meta.certificateCatalog?.count ?? 0) 證照、等級 \(Labels.bands(meta.levelBands ?? []))"
+    try expect(meta.skills.count > 30 && meta.departments.count > 10 && meta.termsVersion != nil && meta.demoDate != nil && Fmt.date(meta.now) != nil, "參考資料不完整")
+    try expect(Labels.bands(meta.levelBands ?? []).contains("進階"), "等級門檻組不出來")
+    for s in meta.skills.prefix(5) { try expect(!s.optionLabel.isEmpty, "技能選項文字是空的") }
+    for c in (meta.certificateCatalog ?? []).prefix(5) { try expect(!c.optionLabel.isEmpty, "證照選項文字是空的") }
+    // 示範模式的系統日期和這台機器的日期差很多：伺服器時間要讀得到，倒數才會對
+    try expect(abs(ServerClock.now.timeIntervalSince(Fmt.date(meta.now)!)) < 30, "伺服器時間沒有同步：差 \(Int(ServerClock.now.timeIntervalSince(Fmt.date(meta.now)!))) 秒")
+    return "\(meta.skills.count) 技能、\(meta.departments.count) 系所、條款 \(meta.termsVersion ?? "?")、系統日期 \(meta.demoDate ?? "?")"
 }
-guard meta != nil else { print("後端沒有回應，停止。"); exit(2) }
+guard meta != nil else { print("\n後端沒有回應，停止。"); exit(1) }
+let skillId: [String: Int] = Dictionary(uniqueKeysWithValues: meta.skills.map { ($0.name, $0.id) })
 
-// ---------- 全部示範學生：/me、成長、競賽推薦 ----------
-var graduate: Int?
-var noConsent: Int?
-await step("50 位示範學生：/auth/login → AuthResponse、/me → Me、/me/growth → Growth、/agents/competitions → CompetitionRecommendation") {
-    var skills = 0, evidence = 0, recommended = 0
-    for n in 1...50 {
-        _ = try await login(n)
-        let me = try await api.get("/me", as: Me.self)
-        try checkProfile(me)
-        if me.degree != "BACHELOR", graduate == nil { graduate = n }
-        if !me.aiConsent, noConsent == nil { noConsent = n }
-        skills += me.skills.count; evidence += me.skills.reduce(0) { $0 + $1.evidenceCount }
-        let g = try await api.get("/me/growth", as: Growth.self)
-        try expect(g.radar.allSatisfy { (0...100).contains($0.avgScore) && (0...100).contains($0.maxScore) }, "雷達圖分數超出 0–100")
-        let r = try await api.get("/agents/competitions?limit=10", as: CompetitionRecommendation.self)
-        for c in r.recommended + r.blocked { try checkCompetition(c, evaluated: true) }
-        recommended += r.recommended.count
+// ---------- 1. 每一位示範學生登入後會載入的資料 ----------
+var meA: Me!
+await step("50 位示範學生：登入、/me、自己的履歷、收到的回饋、通知、對話、申請與邀請、我的隊伍、想參加、投稿、成長建議狀態") {
+    var n = (skills: 0, convs: 0, notes: 0, teams: 0, engs: 0)
+    for i in 1...50 {
+        let auth = try await login(i)
+        try checkMe(auth)
+        let me = try await api.get("/me", as: Me.self); try checkMe(me)
+        try checkResume(try await api.get("/users/\(me.id)/resume", as: Resume.self), mine: true)
+        let rv = try await api.get("/me/reviews", as: MyReviews.self)
+        for c in rv.cases { try expect(!c.title.isEmpty, "回饋的隊伍沒有名稱") }
+        let notes = try await api.get("/me/notifications", as: NotificationList.self)
+        try expect(notes.unread == me.unreadNotifications, "未讀通知數不一致")
+        for x in notes.items { try expect(!x.title.isEmpty && Fmt.date(x.createdAt) != nil && !x.kindText.isEmpty && !Fmt.time(x.createdAt).isEmpty, "通知欄位不完整：\(x)") }
+        let convs = try await api.get("/conversations", as: [Conversation].self)
+        for c in convs { try checkConversation(c, detail: false) }
+        let engs = try await api.get("/me/engagements", as: [Engagement].self)
+        for e in engs { try expect(Labels.eng[e.status] != nil && !e.caseTitle.isEmpty, "申請與邀請欄位不完整：\(e)") }
+        let teams = try await api.get("/cases?member=true", as: [MyTeamSummary].self)
+        for t in teams { try expect(Labels.status[t.status] != nil, "不認得的隊伍狀態 \(t.status)"); if (t.pendingReviews ?? 0) > 0 { guard let todo = t.reviewTodo else { throw Expect("等互評的隊伍沒有待處理") }; try expect(AppLink(todo.link) == .review(t.id), "互評的連結不對") } }
+        for t in try await api.get("/cases/wall?mine=true", as: [TeamCard].self) { try checkCard(t) }
+        let w = try await api.get("/me/wanted-competitions", as: WantedList.self); try expect(w.limit > 0, "想參加的上限是 0")
+        let sub = try await api.get("/me/competition-submissions", as: SubmissionList.self); try expect(sub.limit > 0, "投稿的上限是 0")
+        let adv = try await api.get("/me/growth-advice/status", as: GrowthAdviceStatus.self); try expect(!adv.sections.isEmpty && adv.maxGoal > 0, "成長建議狀態不完整")
+        n.skills += me.skills.count; n.convs += convs.count; n.notes += notes.items.count; n.teams += teams.count; n.engs += engs.count
+        if i == 1 { meA = me }
     }
-    return "\(skills) 項技能、\(evidence) 筆證據、\(recommended) 筆競賽推薦；研究生樣本 student\(graduate ?? 0)、未同意 AI 樣本 student\(noConsent ?? 0)"
+    return "\(n.skills) 項技能、\(n.convs) 個對話、\(n.notes) 則通知、\(n.teams) 支隊伍、\(n.engs) 筆申請與邀請"
 }
+guard meA != nil else { print("\n示範帳號登入失敗，停止。"); exit(1) }
 
-// ---------- 個人檔案、首頁、案件 ----------
-var me = try await login(7)
-await step("GET /users/{id} → PublicProfile（對外只有階級與可信狀態）") {
-    let mine = try await api.get("/users/\(me.id)", as: PublicProfile.self)
-    let other = try await api.get("/users/\(me.id == 1 ? 2 : 1)", as: PublicProfile.self)
-    try expect(mine.skills.allSatisfy { !$0.tier.isEmpty && !$0.trustLabel.isEmpty }, "公開檔案的技能缺少階級或可信狀態")
-    return "\(mine.name) \(mine.skills.count) 項、\(other.name) \(other.skills.count) 項"
-}
-await step("首頁：/me/engagements → [Engagement]、/me/recommended-cases → [RecommendedCase]、/cases?member=true → [CaseSummary]") {
-    let e = try await api.get("/me/engagements", as: [Engagement].self)
-    let r = try await api.get("/me/recommended-cases", as: [RecommendedCase].self)
-    let m = try await api.get("/cases?member=true", as: [CaseSummary].self)
-    try expect(r.allSatisfy { $0.skills.allSatisfy { (1...3).contains($0.minLevel) } }, "案件技能門檻不是三階")
-    return "\(e.count) 筆申請邀請、\(r.count) 筆推薦案件、\(m.count) 筆參與中"
-}
-var caseIds: [Int] = []
-await step("案件列表：/cases（全部／mine／member／type／q）→ [CaseSummary]") {
-    var total = 0
-    for q in ["", "?mine=true", "?member=true", "?type=COMPETITION", "?q=" + ("設計".addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")] {
-        let l = try await api.get("/cases" + q, as: [CaseSummary].self)
-        total += l.count
-        for c in l where !caseIds.contains(c.id) { caseIds.append(c.id) }
-    }
-    try expect(!caseIds.isEmpty, "沒有任何案件")
-    return "\(caseIds.count) 個不同案件（共 \(total) 列）"
-}
-await step("案件詳情：/cases/{id} → CaseDetail；發案方 /roles/{id}/recommendations → RecommendationResponse；/cases/{id}/reviews/pending → PendingReviews") {
-    var statuses: [String: Int] = [:], recs = 0, reviews = 0
-    for n in [7, 1, 2, 3] {
-        _ = try await login(n)
-        let mine = try await api.get("/cases?mine=true", as: [CaseSummary].self).map { $0.id }
-        let member = try await api.get("/cases?member=true", as: [CaseSummary].self).map { $0.id }
-        for id in Array(Set(caseIds.prefix(25) + mine + member)).sorted() {
-            let c = try await api.get("/cases/\(id)", as: CaseDetail.self)
-            statuses[c.status, default: 0] += 1
-            try expect(c.roles.allSatisfy { $0.skills.allSatisfy { (1...3).contains($0.minLevel) } }, "角色技能門檻不是三階：\(c.title)")
-            if c.isOwner, c.status == "OPEN", let role = c.roles.first {
-                let r = try await api.get("/roles/\(role.id)/recommendations", as: RecommendationResponse.self)
-                try expect(r.recommended.allSatisfy { !$0.reasons.isEmpty }, "推薦名單缺少理由")
-                recs += 1
-            }
-            if c.pendingReviews > 0 { _ = try await api.get("/cases/\(id)/reviews/pending", as: PendingReviews.self); reviews += 1 }
-        }
-    }
-    return statuses.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: "、") + "；推薦名單 \(recs) 次、待評價 \(reviews) 次"
-}
-me = try await login(7)
-await step("通知：/me/notifications → NotificationList、POST /me/notifications/read-all") {
-    let n = try await api.get("/me/notifications", as: NotificationList.self)
-    _ = try await api.post("/me/notifications/read-all", as: EmptyResponse.self)
-    let after = try await api.get("/me/notifications", as: NotificationList.self)
-    try expect(after.unread == 0, "全部已讀後仍有未讀")
-    return "\(n.items.count) 則（原未讀 \(n.unread)）"
-}
-await step("成長：/me/growth/graph → GraphData、POST /me/growth-prompt → PromptResponse、GET /me/growth/obsidian（zip）") {
-    let g = try await api.get("/me/growth/graph", as: GraphData.self)
-    try expect(!g.nodes.isEmpty && !g.edges.isEmpty, "知識圖譜是空的")
-    let types = Set(g.nodes.map { $0.type }).sorted().joined(separator: "／")
-    let p = try await api.post("/me/growth-prompt", PromptBody(goal: "成為前端工程師", question: "下學期該補什麼？"), as: PromptResponse.self)
-    let zip = try await api.raw("GET", "/me/growth/obsidian")
-    try expect(!p.prompt.isEmpty && zip.count > 1000 && zip.prefix(2) == Data([0x50, 0x4B]), "Prompt 或 Obsidian 匯出異常")
-    return "\(g.nodes.count) 節點（\(types)）、\(g.edges.count) 連線、zip \(zip.count / 1024) KB"
-}
-
-// ---------- 科目與證據（寫入） ----------
-await step("科目：/courses/options → CourseOptions、/courses（必修／選修／通識／搜尋）→ [Course]、PUT /me/grades [GradeBody] → Me") {
-    let o = try await api.get("/courses/options?departmentId=\(me.departmentId)&degree=\(me.degree)", as: CourseOptions.self)
-    guard let year = o.entryYear ?? o.nearestYear ?? o.years.last else { throw Expect("這個系所沒有任何科目表年度") }
-    var counts: [String] = [], target: Course?
-    for tab in ["REQUIRED", "ELECTIVE", "GENERAL"] {
-        let l = try await api.get("/courses?departmentId=\(me.departmentId)&degree=\(me.degree)&entryYear=\(year)&requirement=\(tab)", as: [Course].self)
-        counts.append("\(Labels.requirement[tab] ?? tab) \(l.count)")
-        if target == nil { target = l.first { $0.myScore == nil && $0.skills != nil } }
-    }
-    let q = "程式".addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
-    let found = try await api.get("/courses?q=\(q)", as: [Course].self)
-    guard let c = target else { throw Expect("找不到還沒填分數、且有技能對照的科目") }
-    let before = me.grades.count
-    _ = try await api.put("/me/grades", [GradeBody(courseId: c.id, score: 88, semester: nil, skillIds: [])], as: Me.self)
-    me = try await api.get("/me", as: Me.self)
-    try expect(me.grades.count == before + 1 && me.grades.contains { $0.courseId == c.id && $0.score == 88 }, "成績沒有寫入")
-    try checkProfile(me)
-    return "\(year) 學年度：" + counts.joined(separator: "、") + "、搜尋 \(found.count)；新增「\(c.name)」88 分"
-}
-await step("證據：PUT /me/skills [SkillBody]、POST /me/credentials CredentialBody（對照表、自填作品集）、DELETE、PUT /me/availability → Me") {
-    guard let cert = meta.certificateCatalog?.first, let s1 = meta.skills.first, let s2 = meta.skills.dropFirst().first else { throw Expect("參考資料不足") }
-    let have = Set(me.skills.map { $0.skillId })
-    guard let free = meta.skills.first(where: { !have.contains($0.id) }) else { throw Expect("沒有可自評的新技能") }
-    me = try await api.put("/me/skills", [SkillBody(skillId: free.id, level: 2)], as: Me.self)
-    guard let selfSkill = me.skills.first(where: { $0.skillId == free.id }) else { throw Expect("自我評估沒有出現在 Skill Profile") }
-    try expect(selfSkill.trustLabel == "自述" && selfSkill.tier == "中階", "自我評估應為「中階・自述」，實際 \(selfSkill.tier)・\(selfSkill.trustLabel)")
-    let n0 = me.credentials.count
-    me = try await api.post("/me/credentials", CredentialBody(type: "CERTIFICATE", title: nil, issuer: nil, obtainedOn: nil, catalogId: cert.id, tier: nil, proofUrl: nil, skillIds: []), as: Me.self)
-    me = try await api.post("/me/credentials", CredentialBody(type: "PORTFOLIO", title: "契約測試作品", issuer: nil, obtainedOn: nil, catalogId: nil, tier: 3, proofUrl: "https://example.edu/portfolio", skillIds: [s1.id, s2.id]), as: Me.self)
-    try expect(me.credentials.count == n0 + 2, "證照／作品沒有寫入")
-    guard let mine = me.credentials.first(where: { $0.title == "契約測試作品" }) else { throw Expect("找不到剛新增的作品集") }
-    try expect(!mine.verified && mine.trustLabel == "自述", "自填作品集應標示為自述")
-    try await api.delete("/me/credentials/\(mine.id)")
-    me = try await api.put("/me/availability", AvailabilityBody(hoursPerWeek: 10, availableFrom: me.availability?.availableFrom ?? "2026-01-01", availableTo: me.availability?.availableTo ?? "2027-06-30"), as: Me.self)
-    try expect(me.credentials.count == n0 + 1 && me.availability?.hoursPerWeek == 10, "刪除或可投入時間沒有生效")
-    try checkProfile(me)
-    return "自評「\(free.name)」中階・自述；對照表證照「\(cert.name)」；作品集新增後刪除"
-}
-
-// ---------- 競賽頁：三個 Agent 與待確認動作 ----------
-var teamCaseId: Int?
-await step("競賽：/competitions → [Competition]、/competitions/{id} → Competition") {
+// ---------- 2. 找比賽 ----------
+var openComps: [Competition] = []
+await step("找比賽：/competitions、?status=open → [Competition]；比賽頁 /competitions/{id} → Competition") {
+    try await login(1)
     let all = try await api.get("/competitions", as: [Competition].self)
-    for c in all { try checkCompetition(c, evaluated: false) }
-    for c in all.prefix(8) { try checkCompetition(try await api.get("/competitions/\(c.id)", as: Competition.self), evaluated: true) }
-    return "\(all.count) 筆，其中 \(all.filter { !$0.isClosed }.count) 筆未截止"
+    for c in all { try checkCompetition(c, detail: false) }
+    openComps = try await api.get("/competitions?status=open", as: [Competition].self)
+    try expect(!openComps.isEmpty && openComps.allSatisfy { $0.status == "OPEN" }, "沒有報名中的比賽")
+    var blocked = 0
+    for c in all { let d = try await api.get("/competitions/\(c.id)", as: Competition.self); try checkCompetition(d, detail: true); if d.eligible == false { blocked += 1 } }
+    return "\(all.count) 場，其中 \(openComps.count) 場報名中；比賽頁 \(all.count) 場（\(blocked) 場不能報名，原因都是白話）"
 }
-await step("競賽頁流程：POST /agents/teammates → TeammatesResult、/agents/teachers → TeachersResult、draft-team → AssistantAction、confirm → CaseDetail") {
-    let rec = try await api.get("/agents/competitions?limit=10", as: CompetitionRecommendation.self)
-    guard let c = rec.recommended.first(where: { ($0.teamMax ?? 1) > 1 }) ?? rec.recommended.first else { throw Expect("沒有可報名的推薦競賽") }
-    let team = try await api.post("/agents/teammates", AgentRequest(competitionId: c.id, limit: 8), as: TeammatesResult.self)
-    try checkTeam(team)
-    let teachers = try await api.post("/agents/teachers", AgentRequest(competitionId: c.id, limit: 5), as: TeachersResult.self)
-    try checkTeachers(teachers)
-    let invitees = team.suggestedTeam.picks.map { $0.userId }
-    var a = try await api.post("/assistant/actions/draft-team", DraftTeamBody(competitionId: c.id, inviteUserIds: invitees, advisorTeacherId: teachers.teachers.first?.teacherId, hoursPerWeek: nil), as: AssistantAction.self)
-    try expect(a.status == "PENDING" && a.result == nil, "草稿應為待確認")
-    try checkPayload(a.payload)
-    a = try await api.get("/assistant/actions/\(a.id)", as: AssistantAction.self)
-    a = try await api.post("/assistant/actions/\(a.id)/confirm", as: AssistantAction.self)
-    try expect(a.status == "DONE", "確認後應為已執行，實際 \(a.status)：\(a.result?.error ?? "")")
-    guard let cid = a.result?.caseId else { throw Expect("確認後沒有回傳案件編號") }
-    teamCaseId = cid
-    let detail = try await api.get("/cases/\(cid)", as: CaseDetail.self)
-    try expect(detail.isOwner && detail.status == "OPEN", "案件應已發布")
-    return "「\(c.shortName)」缺口 \(team.gaps.count)、候選 \(team.candidates.count)、教師 \(teachers.teachers.count)；案件 #\(cid) " + (a.result?.invitedText ?? "未邀請") + (a.result?.failedText.map { "；" + $0 } ?? "")
+await step("想參加的比賽：PUT、DELETE /me/wanted-competitions/{id} → WantedList") {
+    try await login(1)
+    let c = openComps[0]
+    let r = try await api.put("/me/wanted-competitions/\(c.id)", as: WantResult.self)
+    try expect(r.wanted && r.count >= 1 && !r.message.isEmpty, "加入想參加的回應不對")
+    let w = try await api.get("/me/wanted-competitions", as: WantedList.self)
+    try expect(w.items.contains { $0.id == c.id } && w.count == w.items.count, "加了之後不在清單裡")
+    for x in w.items { try checkCompetition(x, detail: false) }
+    let page = try await api.get("/competitions/\(c.id)", as: Competition.self)
+    try expect(page.wanted == true, "比賽頁沒有標成想參加")
+    let off = try await api.delete("/me/wanted-competitions/\(c.id)", as: WantResult.self)
+    let after = try await api.get("/me/wanted-competitions", as: WantedList.self)
+    try expect(!off.wanted && !after.items.contains { $0.id == c.id }, "取消之後還在清單裡")
+    return "\(c.shortName)：\(r.message)；取消後 \(after.count) 場"
 }
-await step("取消：draft-team → cancel → AssistantAction（沒有任何變動）；重複確認 → 409") {
-    let rec = try await api.get("/agents/competitions?limit=10", as: CompetitionRecommendation.self)
-    guard let c = rec.recommended.last else { throw Expect("沒有推薦競賽") }
-    let before = try await api.get("/cases?mine=true", as: [CaseSummary].self).count
-    var a = try await api.post("/assistant/actions/draft-team", DraftTeamBody(competitionId: c.id, inviteUserIds: [], advisorTeacherId: nil, hoursPerWeek: nil), as: AssistantAction.self)
-    a = try await api.post("/assistant/actions/\(a.id)/cancel", as: AssistantAction.self)
-    try expect(a.status == "CANCELLED", "取消後狀態應為 CANCELLED")
-    var conflict = false
-    do { _ = try await api.post("/assistant/actions/\(a.id)/confirm", as: AssistantAction.self) } catch let e as APIClient.RequestError { conflict = e.status == 409 }
-    let after = try await api.get("/cases?mine=true", as: [CaseSummary].self).count
-    try expect(conflict && after == before, "取消後不應能確認，也不應建立案件")
-    return ActionStatus.label(a.status)
-}
-if let cid = teamCaseId {
-    await step("案件生命週期：接受邀請 → 撤回 → /roles/{id}/recommendations → 邀請（EngagementCreated）→ 開始 → 結案申請 → 投票 → 互評（PendingReviews）→ 結案證據") {
-        var owner = try await login(7)
-        var c = try await api.get("/cases/\(cid)", as: CaseDetail.self)
-        var invites = (c.engagements ?? []).filter { $0.status == "PENDING" && $0.direction == "INVITE" }
-        guard let first = invites.first else { throw Expect("案件沒有待回覆的邀請") }
-        // 第一位受邀者接受（首頁的「接受邀請」）
-        _ = try await loginUser(first.userId)
-        guard let mineE = try await api.get("/me/engagements", as: [Engagement].self).first(where: { $0.id == first.id }) else { throw Expect("受邀者看不到邀請") }
-        c = try await api.post("/engagements/\(mineE.id)/accept", as: CaseDetail.self)
-        try expect(c.isMember && c.members.contains { $0.userId == first.userId }, "接受邀請後應成為成員")
-        invites.removeFirst()
-        // 其餘邀請由發案方撤回，改從推薦名單邀請
-        var invitedByList = 0
-        owner = try await login(7)
-        for e in invites { c = try await api.post("/engagements/\(e.id)/withdraw", as: CaseDetail.self) }
-        c = try await api.get("/cases/\(cid)", as: CaseDetail.self)
-        for role in c.roles where role.filledCount < role.headcount {
-            _ = try await login(7)
-            let rec = try await api.get("/roles/\(role.id)/recommendations", as: RecommendationResponse.self)
-            try expect(rec.recommended.allSatisfy { !$0.reasons.isEmpty && $0.blockedBy.isEmpty } && rec.blocked.allSatisfy { !$0.blockedBy.isEmpty }, "推薦名單的理由或閘門欄位不完整")
-            guard let pick = rec.recommended.first(where: { x in !c.members.contains { $0.userId == x.userId } }) else { throw Expect("角色「\(role.roleName)」沒有可邀請的人選") }
-            let created = try await api.post("/roles/\(role.id)/engagements", EngagementBody(direction: "INVITE", userId: pick.userId, message: ""), as: EngagementCreated.self)
-            try expect(created.status == "PENDING" && !created.reasons.isEmpty, "邀請應為待回覆並附推薦理由")
-            _ = try await loginUser(pick.userId)
-            c = try await api.post("/engagements/\(created.id)/accept", as: CaseDetail.self)
-            invitedByList += 1
-        }
-        try expect(c.status == "FORMED", "名額補滿後應為已成案，實際 \(c.status)")
-        // 發案方：開始執行、提出結案
-        owner = try await login(7)
-        c = try await api.post("/cases/\(cid)/start", as: CaseDetail.self)
-        try expect(c.status == "IN_PROGRESS", "開始後應為執行中")
-        c = try await api.post("/cases/\(cid)/close-requests", CloseBody(result: "COMPLETED"), as: CaseDetail.self)
-        guard let cr = c.closeRequest else { throw Expect("提出結案後應有結案申請") }
-        let memberIds = c.members.map { $0.userId }
-        for uid in memberIds where uid != owner.id {
-            _ = try await loginUser(uid)
-            c = try await api.post("/close-requests/\(cr.id)/votes", VoteBody(agree: true), as: CaseDetail.self)
-        }
-        try expect(c.status == "CLOSED" && c.closeResult == "COMPLETED", "全員同意後應結案，實際 \(c.status)")
-        // 互評：每個人評其他成員
-        var submitted = 0
-        for uid in memberIds {
-            _ = try await loginUser(uid)
-            let p = try await api.get("/cases/\(cid)/reviews/pending", as: PendingReviews.self)
-            let body = p.items.filter { $0.submittedAt == nil }.map { ReviewSubmission(revieweeId: $0.revieweeId, satisfaction: 5, matchScore: 4, onTime: 5, communication: 4, attributionKept: nil, comment: nil) }
-            try expect(body.count == memberIds.count - 1, "每個人應評價其他 \(memberIds.count - 1) 位成員，實際 \(body.count)")
-            let after = try await api.post("/cases/\(cid)/reviews", body, as: PendingReviews.self)
-            try expect(after.items.allSatisfy { $0.submittedAt != nil }, "送出後仍有未評價的項目")
-            submitted += body.count
-        }
-        // 互評公開後，能力盤點模組為成員加上「結案」證據（已驗證）
-        _ = try await loginUser(first.userId)
-        let member = try await api.get("/me", as: Me.self)
-        try checkProfile(member)
-        let caseEvidence = member.skills.flatMap { s in (s.evidence ?? []).filter { $0.type == "CASE" && $0.verified }.map { "\(s.name) \($0.score)" } }
-        try expect(!caseEvidence.isEmpty, "結案並互評後，成員的 Skill Profile 應出現結案證據")
-        return "案件 #\(cid)：\(memberIds.count) 人成案（其中 \(invitedByList) 位由推薦名單邀請）→ 結案 → 互評 \(submitted) 筆 → \(member.name) 的結案證據：" + caseEvidence.prefix(3).joined(separator: "、")
-    }
-}
-await step("申請：POST /roles/{id}/engagements EngagementBody(APPLY) → EngagementCreated；撤回 → CaseDetail") {
-    for n in 1...50 {
-        _ = try await login(n)
-        guard let r = try await api.get("/me/recommended-cases", as: [RecommendedCase].self).first else { continue }
-        let created = try await api.post("/roles/\(r.roleId)/engagements", EngagementBody(direction: "APPLY", userId: nil, message: ""), as: EngagementCreated.self)
-        let c = try await api.post("/engagements/\(created.id)/withdraw", as: CaseDetail.self)
-        try expect(c.myEngagements.contains { $0.id == created.id && $0.status == "WITHDRAWN" }, "撤回後申請狀態應為已撤回")
-        return "student\(String(format: "%03d", n)) 申請「\(r.caseTitle)／\(r.roleName)」（推薦分數 \(Fmt.score(created.score))）後撤回"
-    }
-    throw Expect("沒有任何學生有推薦案件可申請")
+await step("成長方向的系統推薦：/agents/competitions?limit=6 → CompetitionRecommendation") {
+    try await login(2)
+    let r = try await api.get("/agents/competitions?limit=6", as: CompetitionRecommendation.self)
+    for c in r.recommended { try checkCompetition(c, detail: false) }
+    return "\(r.recommended.count) 場"
 }
 
-// ---------- AI 助理 ----------
-me = try await login(12)
-var status: AssistantStatus!
-await step("GET /assistant/status → AssistantStatus") {
-    status = try await api.get("/assistant/status", as: AssistantStatus.self)
-    return "\(status.label)：\(status.detail)（今日 \(status.usedToday)／\(status.dailyLimit)，步數上限 \(status.maxSteps)）"
+// ---------- 3. 找隊友：隊伍牆、找同學、找老師 ----------
+var wall: [TeamCard] = []
+await step("找隊伍：/cases/wall（全部、適合我、搜尋、依比賽）→ [TeamCard]") {
+    try await login(1)
+    wall = try await api.get("/cases/wall", as: [TeamCard].self)
+    try expect(wall.count >= 6 && wall.allSatisfy { $0.status == "OPEN" }, "隊伍牆只該列招募中的隊伍，至少 6 支")
+    for t in wall { try checkCard(t) }
+    let fit = try await api.get("/cases/wall?fit=true", as: [TeamCard].self)
+    try expect(Set(fit.map { $0.id }) == Set(wall.filter { $0.fit?.passed == true }.map { $0.id }), "「適合我」和卡片上的標示不一致")
+    let q = try await api.get("/cases/wall" + APIClient.query(["q": String(wall[0].title.prefix(2))]), as: [TeamCard].self)
+    try expect(q.contains { $0.id == wall[0].id }, "用隊名搜尋不到")
+    let by = try await api.get("/cases/wall?competitionId=\(wall[0].competition.id)", as: [TeamCard].self)
+    try expect(by.allSatisfy { $0.competition.id == wall[0].competition.id }, "依比賽篩選的結果不對")
+    return "\(wall.count) 支招募中，適合我的 \(fit.count) 支；例：\(wall[0].title)（\(wall[0].ownerLine)；\(wall[0].countLine)）"
 }
-var sessionId: Int?
-var pendingAction: Int?
-await step("助理多步驟任務：POST /assistant/messages → AssistantPosted、輪詢 /assistant/messages/{id} → AssistantMessage（卡片逐張轉成具名型別）") {
-    let (m, sid, snapshots) = try await ask("我想參加比賽，幫我規劃", session: nil)
+await step("隊伍頁：外人、隊長各看一次 /cases/{id} → TeamDetail；隊長的推薦名單 → Recommendations；隊伍群組 → ConversationRef") {
+    var owners = 0, recs = 0
+    for card in wall {
+        try await login(1)
+        let d = try await api.get("/cases/\(card.id)", as: TeamDetail.self); try checkTeam(d)
+        // 隊長：示範學生的帳號是 student001…050，用編號找到那一位
+        var owner: Me?
+        for i in 1...50 { let u = try await login(i); if u.id == d.ownerId { owner = u; break } }
+        guard owner != nil else { continue }
+        let mine = try await api.get("/cases/\(card.id)", as: TeamDetail.self); try checkTeam(mine)
+        try expect(mine.isOwner && mine.engagements != nil, "隊長看不到申請與邀請")
+        for r in mine.roles {
+            let rec = try await api.get("/roles/\(r.id)/recommendations", as: Recommendations.self)
+            for p in rec.recommended { try expect(!p.name.isEmpty && !p.reasons.isEmpty, "推薦名單沒有理由：\(p.name)") }
+            recs += rec.recommended.count
+        }
+        let ref = try await api.get("/cases/\(card.id)/conversation", as: ConversationRef.self)
+        try checkConversation(try await api.get("/conversations/\(ref.conversationId)", as: Conversation.self), detail: true)
+        owners += 1
+    }
+    return "\(wall.count) 支隊伍，\(owners) 位隊長，推薦名單共 \(recs) 人次"
+}
+await step("找同學：/people（依系所、依技能、搜尋、依我的隊伍）→ PeoplePage") {
+    try await login(9)
+    let dept = try await api.get("/people?page=1&size=20", as: PeoplePage.self); try checkPeople(dept)
+    let sk = skillId["簡報設計"]!
+    let bySkill = try await api.get("/people" + APIClient.query(["skillId": String(sk), "size": "50"]), as: PeoplePage.self); try checkPeople(bySkill)
+    try expect(bySkill.filtered > 0 && bySkill.items.allSatisfy { $0.skills.first?.skillId == sk }, "依技能找同學的結果不對")
+    let byQ = try await api.get("/people" + APIClient.query(["q": dept.items[0].department, "size": "50"]), as: PeoplePage.self); try checkPeople(byQ)
+    try expect(byQ.filtered > 0, "用系所名稱搜尋不到")
+    var team = 0
+    for i in 1...50 {
+        try await login(i)
+        let mine = try await api.get("/people?page=1&size=20", as: PeoplePage.self); try checkPeople(mine)
+        for t in mine.myTeams {
+            let p = try await api.get("/people?page=1&size=50&caseId=\(t.caseId)", as: PeoplePage.self); try checkPeople(p)
+            try expect(p.basis.type == "TEAM" && p.basis.roleId == t.roleId, "依我的隊伍排序的依據不對")
+            team += 1
+        }
+    }
+    return "依系所 \(dept.total) 位、會簡報設計 \(bySkill.filtered) 位、依我的隊伍排序 \(team) 次"
+}
+await step("找老師：/teachers/ranking（我的系所優先、依比賽、搜尋、系所篩選、換頁）→ TeacherRanking") {
+    try await login(2)
+    let mine = try await api.get("/teachers/ranking?page=1&size=20", as: TeacherRanking.self); try checkTeachers(mine)
+    let comp = try await api.get("/teachers/ranking?page=1&size=20&competitionId=\(openComps[0].id)", as: TeacherRanking.self); try checkTeachers(comp)
+    try expect(comp.basis.type == "COMPETITION" && comp.needs?.isEmpty == false, "依比賽排序沒有帶出需要的技能")
+    let p2 = try await api.get("/teachers/ranking?page=2&size=20", as: TeacherRanking.self); try checkTeachers(p2)
+    let d = mine.departments[0]
+    let byDept = try await api.get("/teachers/ranking?page=1&size=20&departmentId=\(d.id)", as: TeacherRanking.self); try checkTeachers(byDept)
+    let byQ = try await api.get("/teachers/ranking" + APIClient.query(["page": "1", "size": "20", "q": String(mine.items[0].name.prefix(1))]), as: TeacherRanking.self); try checkTeachers(byQ)
+    return "\(mine.total) 位老師；依「\(comp.basis.competitionName ?? "?")」排序：專長相符 \(comp.matchedTotal ?? 0) 位"
+}
+
+// ---------- 4. 主線七步 ----------
+var team: TeamDetail!
+var roleId = 0
+var comp: Competition!
+await step("開隊：POST /cases TeamBody → TeamDetail；同一場比賽不能再開第二隊（409）") {
+    try await login(1)
+    guard let c = openComps.first(where: { $0.name.contains("FITI") }) ?? openComps.first(where: { ($0.teamMax ?? 0) >= 4 && ($0.daysLeft ?? 0) > 10 }) else { throw Expect("沒有適合測試的比賽") }
+    comp = c
+    let body = TeamBody(competitionId: c.id, title: "契約測試一號", need: 3,
+                        skills: [TeamSkillBody(skillId: skillId["簡報設計"]!, required: false, minLevel: 1), TeamSkillBody(skillId: skillId["UI/UX 設計"]!, required: false, minLevel: 1)],
+                        intro: "想做校園二手教科書平台，缺會做簡報和介面的隊友。", hoursPerWeek: 4, sizeMin: nil, sizeMax: nil, sizeConfirmed: true)
+    team = try await api.post("/cases", body, as: TeamDetail.self); try checkTeam(team)
+    roleId = team.roles[0].id
+    try expect(team.status == "OPEN" && team.need == 3 && team.competitionId == c.id && team.isOwner && team.sizeConfirmedAt != nil, "開隊後的狀態不對")
+    do { _ = try await api.post("/cases", body, as: TeamDetail.self); throw Expect("同一場比賽開了第二隊") }
+    catch let e as APIClient.RequestError { try expect(e.status == 409 && e.code == "ALREADY_IN_COMPETITION" && !(e.errorDescription ?? "").isEmpty, "預期 409 ALREADY_IN_COMPETITION，實際 \(e.status) \(e.code)") }
+    return "\(c.shortName)：\(team.title)，缺 \(team.need) 人，每隊 \(Fmt.teamSize(team.sizeMin, team.sizeMax))"
+}
+guard team != nil else { print("\n開隊失敗，後面的步驟不跑。\n\n\(passed) 項通過、\(failures.count) 項失敗"); exit(1) }
+
+// 找 4 位通過條件的同學當測試角色（和主線測試 fomo_e2e.py 同一個做法），每週時數先調到 20，後面才不會被時數上限打斷
+var cast: [(n: Int, me: Me)] = []
+await step("找隊：其他同學在隊伍牆看到這支隊伍；PUT /me/profile ProfileBody → Me") {
+    for i in 10...50 where cast.count < 4 {
+        try await login(i)
+        let cards = try await api.get("/cases/wall?competitionId=\(comp.id)", as: [TeamCard].self)
+        guard let card = cards.first(where: { $0.id == team.id }), card.fit?.passed == true else { continue }
+        let me = try await api.put("/me/profile", ProfileBody(hoursPerWeek: 20), as: Me.self)
+        try expect(me.hoursPerWeek == 20, "每週時數沒有存進去")
+        cast.append((i, me))
+    }
+    try expect(cast.count == 4, "通過條件的同學不到 4 位")
+    return cast.map { $0.me.name }.joined(separator: "、")
+}
+guard cast.count == 4 else { print("\n找不到測試角色，後面的步驟不跑。\n\n\(passed) 項通過、\(failures.count) 項失敗"); exit(1) }
+let (B, C, D, E) = (cast[0], cast[1], cast[2], cast[3])
+
+var talk: Conversation!
+var applied: EngagementCreated!
+await step("申請與洽談：POST /roles/{id}/engagements EngagementBody(APPLY) → EngagementCreated；兩邊的洽談對話 → Conversation、[ChatMessage]") {
+    try await login(B.n)
+    let note = "我做過兩次提案簡報，也會用 Figma，可以幫忙。"
+    applied = try await api.post("/roles/\(roleId)/engagements", EngagementBody(direction: "APPLY", userId: nil, message: note), as: EngagementCreated.self)
+    try expect(applied.status == "PENDING" && Fmt.hoursLeft(applied.dueAt) > 0, "申請送出後不是等回覆，或回覆期限已經過了（伺服器時間沒對上？）")
+    let mine = try await conversation(ofEngagement: applied.id); try checkConversation(mine, detail: false)
+    try expect(mine.engagement?.role == "INITIATOR" && mine.unread == 0 && mine.peer?.name == meA.name, "申請人這一邊的洽談對話不對")
+    try await login(1)
+    talk = try await conversation(ofEngagement: applied.id); try checkConversation(talk, detail: false)
+    try expect(talk.engagement?.role == "RESPONDER" && talk.unread == 2 && talk.peer?.name == B.me.name, "隊長這一邊的洽談對話不對：未讀 \(talk.unread)")
+    let ms = try await api.get("/conversations/\(talk.id)/messages?limit=30", as: [ChatMessage].self); try checkMessages(ms)
+    try expect(ms.last?.body == note && ms.last?.senderName == B.me.name, "申請時附的話不是洽談對話的最後一則")
+    try checkConversation(try await api.get("/conversations/\(talk.id)", as: Conversation.self), detail: true)
+    return "\(B.me.name) 申請；隊長看到 \(talk.unread) 則未讀"
+}
+guard talk != nil else { print("\n申請失敗，後面的步驟不跑。\n\n\(passed) 項通過、\(failures.count) 項失敗"); exit(1) }
+await step("訊息：POST /conversations/{id}/messages SendBody → ChatMessage；重送不重複；已讀 ReadBody → ReadResult；補漏 ?after、往上翻 ?before") {
+    try await login(1)
+    let m1 = try await api.post("/conversations/\(talk.id)/messages", SendBody(body: "可以，你週末有空討論嗎？", clientId: "contract-1"), as: ChatMessage.self)
+    let again = try await api.post("/conversations/\(talk.id)/messages", SendBody(body: "可以，你週末有空討論嗎？", clientId: "contract-1"), as: ChatMessage.self)
+    try expect(m1.id == again.id && m1.kind == "TEXT" && m1.senderId == meA.id, "同一則訊息重送變成兩則")
+    var sent: [Int] = []
+    for i in 1...3 { sent.append(try await api.post("/conversations/\(talk.id)/messages", SendBody(body: "補充第 \(i) 點", clientId: "contract-more-\(i)"), as: ChatMessage.self).id) }
+    try await login(B.n)
+    let conv = try await conversation(ofEngagement: applied.id)
+    try expect(conv.unread == 4 && conv.lastMessage?.id == sent.last, "對方的未讀數或最後一則不對：\(conv.unread)")
+    let missed = try await api.get("/conversations/\(talk.id)/messages?after=\(m1.id)&limit=200", as: [ChatMessage].self); try checkMessages(missed)
+    try expect(missed.map { $0.id } == sent, "用最後一則的編號補漏，結果不對")
+    let older = try await api.get("/conversations/\(talk.id)/messages?before=\(sent[0])&limit=2", as: [ChatMessage].self); try checkMessages(older)
+    try expect(older.count == 2 && older.last?.id == m1.id, "往上翻舊訊息的結果不對")
+    let read = try await api.post("/conversations/\(talk.id)/read", ReadBody(messageId: sent.last!), as: ReadResult.self)
+    try expect(read.unreadTotal == 0, "標成已讀後未讀沒有歸零")
+    do { _ = try await api.post("/conversations/\(talk.id)/messages", SendBody(body: "   ", clientId: "contract-blank"), as: ChatMessage.self); throw Expect("空白訊息送出去了") }
+    catch let e as APIClient.RequestError { try expect(e.status == 400, "空白訊息預期 400，實際 \(e.status)") }
+    return "送出 4 則、重送 1 次；對方補漏 \(missed.count) 則、往上翻 \(older.count) 則"
+}
+await step("接受申請：POST /engagements/{id}/accept → TeamDetail；新成員進隊伍群組") {
+    try await login(1)
+    team = try await api.post("/engagements/\(applied.id)/accept", as: TeamDetail.self); try checkTeam(team)
+    try expect(team.members.count == 2 && team.need == 2 && team.status == "OPEN", "接受後的人數不對")
+    try await login(B.n)
+    let ref = try await api.get("/cases/\(team.id)/conversation", as: ConversationRef.self)
+    let group = try await api.get("/conversations/\(ref.conversationId)", as: Conversation.self); try checkConversation(group, detail: true)
+    try expect(group.kind == "TEAM" && group.members?.count == 2 && !group.readOnly, "隊伍群組不對")
+    let ms = try await api.get("/conversations/\(ref.conversationId)/messages?limit=30", as: [ChatMessage].self); try checkMessages(ms)
+    try expect(ms.count == 1 && ms[0].kind == "SYSTEM", "新成員應該只看得到加入之後的訊息")
+    let mine = try await api.get("/cases/\(team.id)", as: TeamDetail.self); try checkTeam(mine)
+    try expect(mine.isMember && !mine.isOwner && mine.engagements == nil, "隊友不該看到整份申請與邀請")
+    return "\(team.members.count) 位成員，缺 \(team.need) 人；群組第一則：\(ms[0].body)"
+}
+var inviteD: EngagementCreated!
+await step("邀請：EngagementBody(INVITE) → EngagementCreated；婉拒、取消 → TeamDetail；被邀請的人接受 → TeamDetail") {
+    try await login(1)
+    let inv = try await api.post("/roles/\(roleId)/engagements", EngagementBody(direction: "INVITE", userId: C.me.id, message: "想邀請你一起做提案。"), as: EngagementCreated.self)
+    try await login(C.n)
+    let cc = try await conversation(ofEngagement: inv.id); try checkConversation(cc, detail: false)
+    try expect(cc.engagement?.role == "RESPONDER" && cc.engagement?.direction == "INVITE" && cc.unread == 2, "被邀請的人看到的洽談對話不對")
+    let notes = try await api.get("/me/notifications", as: NotificationList.self)
+    guard let note = notes.items.first(where: { $0.type == "INVITE" }) else { throw Expect("被邀請的人沒有收到通知") }
+    try expect(note.target == .engagement(inv.id) && note.group == .eng, "邀請通知的連結不是洽談對話：\(note.link ?? "")")
+    let one = try await api.post("/me/notifications/\(note.id)/read", as: JSONValue.self)
+    try expect(one["unread"].int == notes.unread - 1, "單則已讀後的未讀數不對")
+    let declined = try await api.post("/engagements/\(inv.id)/decline", as: TeamDetail.self); try checkTeam(declined)
+    let after = try await conversation(ofEngagement: inv.id)
+    try expect(after.readOnly && after.engagement?.status == "DECLINED", "婉拒後洽談對話沒有變唯讀")
+    do { _ = try await api.post("/conversations/\(after.id)/messages", SendBody(body: "還是可以聊嗎", clientId: "contract-ro"), as: ChatMessage.self); throw Expect("唯讀的對話還能送訊息") }
+    catch let e as APIClient.RequestError { try expect(e.status == 409 && e.code == "READ_ONLY", "預期 409 READ_ONLY，實際 \(e.status) \(e.code)") }
+    try await login(1)
+    let inv2 = try await api.post("/roles/\(roleId)/engagements", EngagementBody(direction: "INVITE", userId: D.me.id, message: nil), as: EngagementCreated.self)
+    let withdrawn = try await api.post("/engagements/\(inv2.id)/withdraw", as: TeamDetail.self); try checkTeam(withdrawn)
+    try expect(withdrawn.engagements?.first(where: { $0.id == inv2.id })?.status == "WITHDRAWN", "取消後的狀態不對")
+    inviteD = try await api.post("/roles/\(roleId)/engagements", EngagementBody(direction: "INVITE", userId: D.me.id, message: nil), as: EngagementCreated.self)
+    try await login(D.n)
+    team = try await api.post("/engagements/\(inviteD.id)/accept", as: TeamDetail.self); try checkTeam(team)
+    try expect(team.members.count == 3 && team.need == 1, "被邀請的人接受後的人數不對")
+    let engs = try await api.get("/me/engagements", as: [Engagement].self)
+    try expect(engs.contains { $0.id == inviteD.id && $0.status == "ACCEPTED" } && engs.contains { $0.id == inv2.id && $0.status == "WITHDRAWN" }, "我的申請與邀請沒有這兩筆")
+    return "\(C.me.name) 婉拒、\(D.me.name) 接受；\(team.members.count) 位成員"
+}
+await step("調整招募與人數確認：PUT /cases/{id}/recruit RecruitBody、POST /cases/{id}/size-confirm SizeBody → TeamDetail") {
+    try await login(1)
+    let more = try await api.put("/cases/\(team.id)/recruit", RecruitBody(need: 2, hoursPerWeek: 3), as: TeamDetail.self); try checkTeam(more)
+    try expect(more.need == 2 && more.hoursPerWeek == 3, "調整招募沒有存進去：\(more.need) \(more.hoursPerWeek ?? -1)")
+    // 已經有隊友加入之後，每週時數只能調低（調高會讓已經加入的人超過自己填的時數）
+    do { _ = try await api.put("/cases/\(team.id)/recruit", RecruitBody(need: nil, hoursPerWeek: 6), as: TeamDetail.self); throw Expect("有隊友之後還能把每週時數調高") }
+    catch let e as APIClient.RequestError { try expect(e.status == 409 && e.code == "HAS_MEMBERS", "預期 409 HAS_MEMBERS，實際 \(e.status) \(e.code)") }
+    team = try await api.put("/cases/\(team.id)/recruit", RecruitBody(need: 1, hoursPerWeek: nil), as: TeamDetail.self)
+    let sized = try await api.post("/cases/\(team.id)/size-confirm", SizeBody(sizeMin: nil, sizeMax: nil), as: TeamDetail.self); try checkTeam(sized)
+    try expect(sized.sizeConfirmedAt != nil, "人數確認的時間不見了")
+    return "缺 \(more.need) 人、每週 \(more.hoursPerWeek ?? 0) 小時 → 改回缺 \(team.need) 人；每隊 \(Fmt.teamSize(sized.sizeMin, sized.sizeMax))"
+}
+await step("提前成隊與報名追蹤：POST /cases/{id}/form、PUT advisor AdvisorBody、POST／DELETE registration → TeamDetail") {
+    try await login(E.n)
+    let waiting = try await api.post("/roles/\(roleId)/engagements", EngagementBody(direction: "APPLY", userId: nil, message: nil), as: EngagementCreated.self)
+    try await login(1)
+    team = try await api.post("/cases/\(team.id)/form", as: TeamDetail.self); try checkTeam(team)
+    try expect(team.status == "FORMED", "提前成隊後不是已成隊")
+    try await login(E.n)
+    let closed = try await conversation(ofEngagement: waiting.id)
+    try expect(closed.readOnly && closed.engagement?.status == "TEAM_CLOSED" && !Labels.engName("TEAM_CLOSED", iAmOwner: false).isEmpty, "成隊後還在等回覆的申請沒有結束")
+    try await login(1)
+    let found = try await api.put("/cases/\(team.id)/advisor", AdvisorBody(found: true), as: TeamDetail.self); try checkTeam(found)
+    try expect(found.advisorFoundAt != nil, "勾了已找到指導老師，時間沒有記下來")
+    let reg = try await api.post("/cases/\(team.id)/registration", as: TeamDetail.self); try checkTeam(reg)
+    try expect(reg.status == "IN_PROGRESS" && reg.rosterLocked == true && reg.registeredAt != nil, "標記已報名後的狀態不對")
+    do { _ = try await api.post("/cases/\(team.id)/cancel", as: TeamDetail.self); throw Expect("名單鎖定後還能解散") }
+    catch let e as APIClient.RequestError { try expect(e.status == 409, "預期 409，實際 \(e.status) \(e.code)") }
+    do { _ = try await api.raw("DELETE", "/cases/\(team.id)/members/\(B.me.id)"); throw Expect("名單鎖定後還能請離") }
+    catch let e as APIClient.RequestError { try expect(e.status == 409 && e.code == "ROSTER_LOCKED", "預期 409 ROSTER_LOCKED，實際 \(e.status) \(e.code)") }
+    team = try await api.delete("/cases/\(team.id)/registration", as: TeamDetail.self); try checkTeam(team)
+    try expect(team.status == "FORMED" && team.rosterLocked != true && team.registeredAt == nil, "取消標記後名單沒有解鎖")
+    return "已成隊 → 已找到指導老師 → 已報名（名單鎖定）→ 取消標記（名單解鎖）"
+}
+await step("退出、請離、解散：POST /cases/{id}/leave → LeaveResult；DELETE members/{userId}、POST cancel → TeamDetail") {
+    try await login(D.n)
+    let left = try await api.post("/cases/\(team.id)/leave", as: LeaveResult.self)
+    try expect(left.left && left.caseId == team.id, "退出的回應不對")
+    try await login(1)
+    team = try await api.get("/cases/\(team.id)", as: TeamDetail.self); try checkTeam(team)
+    try expect(team.status == "OPEN" && team.members.count == 2, "隊友退出後隊伍沒有回到招募中")
+    team = try await api.delete("/cases/\(team.id)/members/\(B.me.id)", as: TeamDetail.self); try checkTeam(team)
+    try expect(team.members.count == 1, "請離後的人數不對")
+    let gone = try await api.post("/cases/\(team.id)/cancel", as: TeamDetail.self); try checkTeam(gone)
+    try expect(gone.status == "CANCELLED", "解散後的狀態不對")
+    let mine = try await api.get("/cases?member=true", as: [MyTeamSummary].self)
+    try expect(mine.contains { $0.id == team.id && $0.status == "CANCELLED" }, "我的隊伍裡沒有這支已解散的隊伍")
+    return "\(D.me.name) 退出、\(B.me.name) 被請離、隊長解散：\(Labels.statusName(gone.status))"
+}
+
+// ---------- 5. 互評（標籤式）----------
+await step("互評：/cases/{id}/reviews/pending → PendingReviews；POST /cases/{id}/reviews [ReviewBody]；/me/reviews → MyReviews") {
+    try await login(1)
+    let mine = try await api.get("/cases?member=true", as: [MyTeamSummary].self)
+    guard let done = mine.first(where: { $0.status == "CLOSED" && ($0.pendingReviews ?? 0) > 0 }) else { throw Expect("示範帳號沒有等互評的隊伍") }
+    let pend = try await api.get("/cases/\(done.id)/reviews/pending", as: PendingReviews.self)
+    try expect(pend.items.count == 2 && pend.maxTags == 3 && pend.tagOptions.count == 6 && pend.items.allSatisfy { $0.submittedAt == nil && !$0.missed && Fmt.hoursLeft($0.dueAt) > 0 }, "等互評的名單不對（或期限用錯了時間）")
+    let codes = pend.tagOptions.map { $0.code }
+    let body = pend.items.map { ReviewBody(revieweeId: $0.revieweeId, tags: Array(codes.prefix(2)), matchScore: 4, comment: $0.isOwner ? "分工排得很清楚。" : nil) }
+    _ = try await api.raw("POST", "/cases/\(done.id)/reviews", body: body)
+    let after = try await api.get("/cases/\(done.id)/reviews/pending", as: PendingReviews.self)
+    try expect(after.items.allSatisfy { $0.submittedAt != nil && $0.tags == Array(codes.prefix(2)) }, "送出後還列為待評")
+    let got = try await api.get("/me/reviews", as: MyReviews.self)
+    try expect(got.cases.contains { $0.caseId == done.id }, "收到的回饋裡沒有這支隊伍")
+    let resume = try await api.get("/users/\(meA.id)/resume", as: Resume.self); try checkResume(resume, mine: true)
+    return "\(done.title)：送出 \(body.count) 份；履歷上的合作標籤 \(resume.tags.map { "\($0.label)×\($0.count)" }.joined(separator: "、"))"
+}
+
+// ---------- 6. 履歷與個人檔案 ----------
+await step("履歷：/users/{id}/resume（別人）→ Resume；PUT /me/profile ProfileBody（自我介紹、合作偏好、時段、開關）→ Me") {
+    try await login(2)
+    for id in 1...30 { try checkResume(try await api.get("/users/\(id)/resume", as: Resume.self), mine: id == users["student002@example.edu"]!.id) }
+    let me = try await api.put("/me/profile", ProfileBody(openToInvite: true, intro: "想做資料分析的題目", avatar: "wink", prefTeam: "TEAM", prefComm: "TEXT", prefPlan: "PLAN",
+                                                          desiredRoles: "前端", timeSlots: ["5-0", "0-3", "5-1", "5-2", "5-3", "6-0", "6-1", "6-2", "6-3"], showRecords: true, hoursPerWeek: 9,
+                                                          notifyTeam: false, notifyMessage: true), as: Me.self)
+    guard let p = me.profile else { throw Expect("/me 沒有 profile") }
+    try expect(p.intro == "想做資料分析的題目" && p.avatar == "wink" && p.prefTeam == "TEAM" && p.timeSlots.count == 9 && !p.notifyTeam && p.notifyMessage && me.hoursPerWeek == 9, "個人檔案沒有存進去")
+    let slots = Labels.slotSummary(p.timeSlots)
+    try expect(slots == "週末整天；週一晚上", "可合作時段的摘要不對：\(slots)")
+    try await login(3)
+    let seen = try await api.get("/users/\(me.id)/resume", as: Resume.self); try checkResume(seen, mine: false)
+    try expect(seen.intro == "想做資料分析的題目" && seen.prefTeam == "TEAM" && seen.prefComm == "TEXT" && seen.prefPlan == "PLAN" && Labels.slotSummary(seen.timeSlots) == slots, "別人看到的履歷沒有合作偏好")
+    try await login(2)
+    _ = try await api.put("/me/profile", ProfileBody(intro: "", avatar: "", prefTeam: "", prefComm: "", prefPlan: "", desiredRoles: "", timeSlots: [], hoursPerWeek: 8, notifyTeam: true), as: Me.self)
+    return "\(seen.name)：\(Labels.prefTeam[seen.prefTeam ?? ""] ?? "")；\(slots)"
+}
+await step("證據：PUT /me/skills [SkillBody]、POST /me/credentials CredentialBody、POST /me/awards AwardBody、科目與成績 → Me") {
+    let me0 = try await login(2)
+    let have = Set(me0.skills.map { $0.skillId })
+    guard let fresh = meta.skills.first(where: { !have.contains($0.id) }) else { throw Expect("示範學生已經有全部技能") }
+    var me = try await api.put("/me/skills", [SkillBody(skillId: fresh.id, level: 2)], as: Me.self); try checkMe(me)
+    try expect(me.skills.contains { $0.skillId == fresh.id && $0.trust == "SELF" }, "自述的技能沒有加進去")
+    me = try await api.delete("/me/skills/\(fresh.id)", as: Me.self)
+    try expect(!me.skills.contains { $0.skillId == fresh.id }, "自述的技能沒有刪掉")
+    guard let cert = meta.certificateCatalog?.first else { throw Expect("沒有證照對照表") }
+    me = try await api.post("/me/credentials", CredentialBody(type: "CERTIFICATE", title: nil, issuer: nil, obtainedOn: "2026-05-01", catalogId: cert.id, tier: nil, proofUrl: nil, skillIds: []), as: Me.self); try checkMe(me)
+    me = try await api.post("/me/credentials", CredentialBody(type: "PORTFOLIO", title: "契約測試作品", issuer: nil, obtainedOn: "2026-06-01", catalogId: nil, tier: 2, proofUrl: "https://example.edu/p/1", skillIds: [fresh.id]), as: Me.self); try checkMe(me)
+    guard let folio = me.credentials.first(where: { $0.title == "契約測試作品" }) else { throw Expect("作品集沒有加進去") }
+    me = try await api.delete("/me/credentials/\(folio.id)", as: Me.self)
+    me = try await api.post("/me/awards", AwardBody(competition: "契約測試盃", level: "CAMPUS", rank: "FINALIST", awardDate: "2026-04-01", skillIds: [fresh.id]), as: Me.self); try checkMe(me)
+    guard let award = me.awards.first(where: { $0.competition == "契約測試盃" }) else { throw Expect("得獎沒有加進去") }
+    me = try await api.delete("/me/awards/\(award.id)", as: Me.self)
+    let opt = try await api.get("/courses/options?departmentId=\(me.departmentId)&degree=\(me.degree)", as: CourseOptions.self)
+    guard let year = opt.entryYear ?? opt.nearestYear ?? opt.years.first else { throw Expect("沒有可用的入學學年度") }
+    var counts: [String] = []
+    var pick: Course?
+    for req in ["REQUIRED", "ELECTIVE", "GENERAL"] {
+        let list = try await api.get("/courses?departmentId=\(me.departmentId)&degree=\(me.degree)&entryYear=\(year)&requirement=\(req)", as: [Course].self)
+        counts.append("\(Labels.requirement[req]!) \(list.count)")
+        if pick == nil { pick = list.first(where: { $0.myScore == nil }) }
+    }
+    let found = try await api.get("/courses" + APIClient.query(["q": "程式"]), as: [Course].self)
+    guard let course = pick else { throw Expect("沒有還沒填成績的科目") }
+    me = try await api.put("/me/grades", [GradeBody(courseId: course.id, score: 88, semester: nil, skillIds: [])], as: Me.self); try checkMe(me)
+    guard let g = me.grades.first(where: { $0.courseId == course.id }) else { throw Expect("成績沒有存進去") }
+    me = try await api.delete("/me/grades/\(g.id)", as: Me.self)
+    return "自述「\(fresh.name)」、證照「\(cert.name)」、作品集、得獎各新增後刪除；\(year) 學年度：\(counts.joined(separator: "、"))、搜尋 \(found.count)；「\(course.name)」88 分"
+}
+await step("語言、AI 同意、成長建議 Prompt：PUT /me/locale LocaleBody、POST /me/consents/ai ConsentBody、POST /me/growth-prompt PromptBody → PromptResponse") {
+    try await login(2)
+    _ = try await api.put("/me/locale", LocaleBody(locale: "en"), as: JSONValue.self)
+    let fetched1 = try await api.get("/me", as: Me.self)
+    try expect(fetched1.locale == "en", "語言沒有存進帳號")
+    _ = try await api.put("/me/locale", LocaleBody(locale: "zh-TW"), as: JSONValue.self)
+    let p = try await api.post("/me/growth-prompt", PromptBody(goal: "參加資料分析的比賽", question: "我該先補哪些技能？"), as: PromptResponse.self)
+    try expect(p.prompt.count > 100 && !p.notice.isEmpty, "成長建議 Prompt 是空的")
+    _ = try await api.raw("POST", "/me/consents/ai", body: ConsentBody(agree: false))
+    var me = try await api.get("/me", as: Me.self)
+    try expect(!me.aiConsent, "撤回 AI 同意沒有生效")
+    _ = try await api.raw("POST", "/me/consents/ai", body: ConsentBody(agree: true))
+    me = try await api.get("/me", as: Me.self)
+    try expect(me.aiConsent, "重新同意沒有生效")
+    return "Prompt \(p.prompt.count) 字"
+}
+await step("學生投稿比賽：POST /me/competition-submissions SubmitCompetitionBody、DELETE → SubmissionList") {
+    try await login(2)
+    _ = try await api.raw("POST", "/me/competition-submissions", body: SubmitCompetitionBody(name: "契約測試創意賽", organizer: "測試單位", url: "https://example.edu/contest", applyDeadline: "2027-03-01",
+                                                                                              teamMin: 2, teamMax: 4, advisorRequired: false, category: nil, description: "測試用"))
+    let list = try await api.get("/me/competition-submissions", as: SubmissionList.self)
+    guard let item = list.items.first(where: { $0.name == "契約測試創意賽" }) else { throw Expect("投稿沒有出現在清單裡") }
+    try expect(item.status == "PENDING" && list.pending == 1, "投稿的狀態不對：\(item.status)")
+    try await api.delete("/me/competition-submissions/\(item.id)")
+    let after = try await api.get("/me/competition-submissions", as: SubmissionList.self)
+    try expect(after.pending == 0, "撤回後還列為審核中")
+    return "\(item.name)：\(item.status)，撤回後 \(after.items.count) 筆"
+}
+
+// ---------- 7. AI 助理 ----------
+var sessionId = 0
+await step("AI 助理：/assistant/status → AssistantStatus；POST /assistant/messages → 輪詢 → AssistantMessage（五張卡片逐張轉成具名型別）") {
+    try await login(3)
+    let st = try await api.get("/assistant/status", as: AssistantStatus.self)
+    try expect(!st.label.isEmpty && st.dailyLimit > 0, "助理狀態不完整")
+    let (m, sid) = try await ask("我想參加比賽，幫我規劃", session: nil)
     sessionId = sid
     let kinds = try checkCards(m)
-    try expect(m.status == "DONE" && m.stepList.count >= 3 && !m.content.isEmpty, "助理沒有完成：\(m.status) \(m.stop ?? "") \(m.notice ?? "")")
-    try expect(m.stepList.allSatisfy { !$0.title.isEmpty && !$0.summary.isEmpty }, "執行軌跡缺少說明")
-    guard let checks = m.checks else { throw Expect("缺少輸出檢核結果") }
-    for card in m.cardList where card["type"].str == "action" { pendingAction = try strict(card, ActionCard.self).actionId }
-    return "\(m.modeLabel)，\(m.stepList.count) 步（" + m.stepList.map { Labels.agent[$0.agent] ?? $0.agent }.joined(separator: " → ") + "），卡片 " + kinds.joined(separator: "／") + "；\(checks.text)；輪詢 \(snapshots) 次，\(m.meterText ?? "")"
+    try expect(m.status == "DONE" && kinds == ["profile", "competitions", "teammates", "teachers", "action"], "一句話任務的卡片不對：\(kinds)")
+    try expect(plain(m.content) && m.stepList.allSatisfy { plain($0.summary) && !$0.title.isEmpty }, "回覆或步驟摘要帶了內部用語")
+    return "\(st.label)；\(m.stepList.count) 步：\(m.stepList.map { $0.title }.joined(separator: " → "))"
 }
-if let sid = sessionId {
-    await step("同一對話追問：GET /assistant/sessions/{id} → AssistantSession") {
-        let (m, _, _) = try await ask("幫我找互補的隊友", session: sid)
-        let s = try await api.get("/assistant/sessions/\(sid)", as: AssistantSession.self)
-        try expect(s.messages.count == 4 && s.messages.map { $0.role } == ["user", "assistant", "user", "assistant"], "對話訊息數不符：\(s.messages.map { $0.role })")
-        for x in s.messages { _ = try checkCards(x) }
-        return "\(s.messages.count) 則訊息；追問後卡片 " + (try checkCards(m)).joined(separator: "／")
-    }
-}
-if let sid = sessionId, let aid = pendingAction {
-    await step("對話裡的待確認動作：POST /assistant/actions/{id}/confirm → 重新載入後卡片變成已執行") {
-        let a = try await api.post("/assistant/actions/\(aid)/confirm", as: AssistantAction.self)
-        try expect(a.status == "DONE" || a.status == "FAILED", "確認後狀態異常：\(a.status)")
-        let s = try await api.get("/assistant/sessions/\(sid)", as: AssistantSession.self)
-        var shown: ActionCard?
-        for m in s.messages { for card in m.cardList where card["type"].str == "action" { let c = try strict(card, ActionCard.self); if c.actionId == aid { shown = c } } }
-        guard let card = shown else { throw Expect("對話裡找不到這個動作卡片") }
-        try expect(card.status == a.status && (a.status != "DONE" || card.result?.caseId != nil), "卡片狀態沒有跟著更新：\(card.status)")
-        return ActionStatus.label(card.status) + (card.result?.caseId.map { "，案件 #\($0)" } ?? "") + (card.result?.error.map { "：" + $0 } ?? "")
-    }
-}
-await step("AI 同意：POST /me/consents/ai ConsentBody → 撤回後助理改用規則模式，卡片仍解得開；重新同意後恢復") {
-    _ = try await api.post("/me/consents/ai", ConsentBody(agree: false), as: EmptyResponse.self)
-    let off = try await api.get("/assistant/status", as: AssistantStatus.self)
-    let meOff = try await api.get("/me", as: Me.self)
-    try expect(!off.aiConsent && off.mode == "RULE" && !meOff.aiConsent, "撤回同意後應為規則模式")
-    let (m, _, _) = try await ask("幫我推薦競賽", session: nil)
-    let kinds = try checkCards(m)
-    try expect(m.mode == "RULE" && m.status == "DONE" && !kinds.isEmpty, "規則模式沒有產生結果")
-    _ = try await api.post("/me/consents/ai", ConsentBody(agree: true), as: EmptyResponse.self)
-    let on = try await api.get("/assistant/status", as: AssistantStatus.self)
-    try expect(on.aiConsent, "重新同意沒有生效")
-    return "撤回：\(off.label)（\(off.detail)），卡片 " + kinds.joined(separator: "／") + "；重新同意：\(on.label)"
-}
-if let n = graduate {
-    await step("研究生（成績先換算到共同量尺）：/me → Me") {
-        _ = try await login(n)
-        let g = try await api.get("/me", as: Me.self)
-        try checkProfile(g)
-        try expect(g.gradeFooter.contains("研究所"), "研究生的成績說明應提到換算")
-        return "student\(String(format: "%03d", n)) \(g.degreeLine)，\(g.skills.count) 項技能"
-    }
+await step("AI 助理：對話紀錄 [AssistantSessionSummary]、單一對話 AssistantSession、回饋 FeedbackBody、草稿取消 → AssistantAction") {
+    try await login(3)
+    let list = try await api.get("/assistant/sessions", as: [AssistantSessionSummary].self)
+    try expect(list.contains { $0.id == sessionId && $0.messages == 2 }, "對話紀錄裡沒有剛才那一則")
+    let s = try await api.get("/assistant/sessions/\(sessionId)", as: AssistantSession.self)
+    guard let last = s.messages.last, let card = last.cardList.last, let action = card.decode(ActionCard.self) else { throw Expect("最後一則沒有開隊草稿") }
+    for m in s.messages { _ = try checkCards(m) }
+    _ = try await api.raw("POST", "/assistant/messages/\(last.id)/feedback", body: FeedbackBody(value: 1))
+    let rated = try await api.get("/assistant/messages/\(last.id)", as: AssistantMessage.self)
+    try expect(rated.feedback == 1, "回饋沒有存進去")
+    let cancelled = try await api.post("/assistant/actions/\(action.actionId)/cancel", as: AssistantAction.self)
+    try expect(cancelled.status == "CANCELLED" && AssistantLabels.action[cancelled.status] != nil, "取消草稿後的狀態不對")
+    try await api.delete("/assistant/sessions/\(sessionId)")
+    let fetched2 = try await api.get("/assistant/sessions", as: [AssistantSessionSummary].self)
+    try expect(!fetched2.contains { $0.id == sessionId }, "刪掉的對話還在紀錄裡")
+    return "\(action.title) → \(AssistantLabels.action[cancelled.status]!)"
 }
 
-print("\n\(passed) 項通過、\(failures.count) 項失敗" + (failures.isEmpty ? "" : "：\n  - " + failures.joined(separator: "\n  - ")))
-exit(failures.isEmpty ? 0 : 1)
+// ---------- 8. 註冊 ----------
+await step("註冊：POST /auth/register RegisterBody → AuthResponse；刪除帳號 DELETE /me") {
+    api.token = nil
+    let d = meta.departments[0]
+    let stamp = Int(Date().timeIntervalSince1970) % 1_000_000
+    let auth = try await api.post("/auth/register", RegisterBody(studentNo: "T\(stamp)", name: "契約測試生", email: "contract\(stamp)@example.edu", password: "Contract-\(stamp)", degree: "BACHELOR", year: 2,
+                                                                  departmentId: d.id, entryYear: nil, expectedGraduation: "2029-06-30", hoursPerWeek: 6, consent: true, aiConsent: false, openToInvite: true), as: AuthResponse.self)
+    api.token = auth.token
+    try expect(auth.user.name == "契約測試生" && auth.user.profile?.openToInvite == true && !auth.user.aiConsent && auth.user.hoursPerWeek == 6, "註冊後的資料不對")
+    let me = try await api.get("/me", as: Me.self); try checkMe(me)
+    try await api.delete("/me")
+    // 刪除是去識別化：原本的信箱不能再登入。App 這一邊在刪除後直接登出
+    api.token = nil
+    do { _ = try await api.post("/auth/login", LoginBody(account: "contract\(stamp)@example.edu", password: "Contract-\(stamp)"), as: AuthResponse.self); throw Expect("刪除帳號後還能用原本的信箱登入") }
+    catch let e as APIClient.RequestError { try expect(e.status == 401, "預期 401，實際 \(e.status) \(e.code)") }
+    return "\(auth.user.name)（\(auth.user.whoLine)）註冊後刪除，原本的信箱不能再登入"
+}
+
+// ---------- 9. 不用連線的部分：連結、訊息清單、系所分組 ----------
+await step("通知連結 → 畫面（AppLink）；訊息清單的去重與排序（ChatLog）；系所依學院分組；文字裡的網址") {
+    let links: [(String?, AppLink)] = [
+        ("/messages?e=33", .engagement(33)), ("/messages/12", .conversation(12)), ("/messages", .messages),
+        ("/cases/7", .team(7)), ("/teams/7", .team(7)), ("/cases/27/review", .review(27)), ("/teams", .teams), ("/teams?tab=people", .teams),
+        ("/competitions/5", .competition(5)), ("/competitions", .competitions), ("/competitions?submit=1", .competitions), ("/", .competitions),
+        ("/teachers?competition=9", .teachers(9)), ("/teachers", .teachers(nil)), ("/users/3", .resume(3)),
+        ("/profile?tab=edit&sec=skills", .profile), ("/growth", .profile), ("/account?tab=settings", .account), ("/notifications", .notifications), ("/assistant", .assistant),
+        ("/admin", .unknown), ("https://example.edu/x", .unknown), ("", .unknown), (nil, .unknown),
+    ]
+    for (text, want) in links { try expect(AppLink(text) == want, "連結 \(text ?? "nil") 應該是 \(want)，實際 \(AppLink(text))") }
+
+    func msg(_ id: Int, _ body: String, client: String? = nil, at: String = "2026-12-08T10:00:00.000+08:00") -> ChatMessage {
+        ChatMessage(id: id, conversationId: 1, kind: "TEXT", body: body, senderId: 1, senderName: "甲", createdAt: at, deleted: nil, clientId: client)
+    }
+    var log = ChatLog()
+    log.reset([msg(3, "c"), msg(5, "e")])
+    try expect(log.lastId == 5 && log.firstId == 3, "最後一則與第一則的編號不對")
+    try expect(log.add(msg(4, "d")) && !log.add(msg(4, "d")), "同一則訊息加了兩次")
+    let pending = ChatRow(pending: "f", clientId: "abc", conversationId: 1, senderId: 1, senderName: "甲", createdAt: "2026-12-08T10:01:00Z")
+    log.addPending(pending)
+    try expect(log.rows.map { $0.id } == ["m3", "m4", "m5", "tabc"] && log.lastId == 5, "還在送的那一則應該排最後、不算進最後一則的編號")
+    log.mark(pending.id, .failed, error: "x")
+    try expect(log.rows.last?.state == .failed && log.rows.last?.error == "x", "失敗的狀態沒有記下來")
+    try expect(log.add(msg(6, "f", client: "abc")), "伺服器存好的那一則沒有加進去")
+    try expect(log.rows.map { $0.id } == ["m3", "m4", "m5", "m6"], "送出成功後，暫時的那一則應該被換掉：\(log.rows.map { $0.id })")
+    log.prepend([msg(1, "a", at: "2026-12-07T09:00:00.000+08:00"), msg(3, "c")])
+    try expect(log.rows.map { $0.id } == ["m1", "m3", "m4", "m5", "m6"], "往上翻的舊訊息沒有去重")
+    let days = log.display.filter { if case .day = $0 { return true }; return false }
+    try expect(days.count == 2 && Set(log.display.map { $0.id }).count == log.display.count, "日期分隔線應該有兩條，而且每一列的識別值不重複")
+    log.drop("m1")
+    try expect(log.firstId == 3, "刪掉之後第一則不對")
+
+    let colleges = College.group(meta.departments)
+    try expect(colleges.reduce(0) { $0 + $1.departments.count } == meta.departments.count && Set(colleges.map { $0.id }).count == colleges.count, "系所分組後數量不對")
+    let linked = Fmt.linked("資料來源：教育部（https://www.edu.tw/a?b=1），授權條款 https://data.gov.tw/license。")
+    try expect(linked.runs.filter { $0.link != nil }.count == 2 && String(linked.characters) == "資料來源：教育部（https://www.edu.tw/a?b=1），授權條款 https://data.gov.tw/license。", "文字裡的網址沒有變成連結")
+    try expect(Fmt.taipeiDate("2026-12-07T16:30:00Z") == "2026/12/08" && Fmt.dayLabel("2026-12-08T10:00:00.000+08:00").contains("月"), "日期的寫法不對")
+    return "\(links.count) 種連結；訊息清單 \(log.rows.count) 則；\(colleges.count) 個學院 \(meta.departments.count) 個系所"
+}
+
+// ---------- 10. 即時連線的訊框 ----------
+// 這台 Linux 的 libcurl 沒有 WebSocket，連線本身測不到；這裡只驗證伺服器送的每一種訊框 App 都解得開（格式取自後端 PushGateway、ChatEventHandler）
+await step("即時連線：伺服器推送的訊框 → RealtimeEvent；重連的等待秒數") {
+    try await login(1)
+    let convs = try await api.get("/conversations", as: [Conversation].self)
+    guard let conv = convs.first else { throw Expect("示範帳號沒有對話") }
+    let ms = try await api.get("/conversations/\(conv.id)/messages?limit=1", as: [ChatMessage].self)
+    let message = String(decoding: try JSONEncoder().encode(ms[0]), as: UTF8.self)
+    let frames: [(String, (RealtimeEvent) -> Bool)] = [
+        (#"{"type":"ready","userId":1}"#, { $0.userId == 1 }),
+        (#"{"type":"pong"}"#, { $0.type == "pong" }),
+        (#"{"type":"error","code":"UNAUTHORIZED","message":"登入已失效，請重新登入"}"#, { $0.code == "UNAUTHORIZED" && $0.errorText == "登入已失效，請重新登入" && $0.message == nil }),
+        (#"{"type":"message.new","conversationId":\#(conv.id),"message":\#(message)}"#, { $0.conversationId == conv.id && $0.message == ms[0] }),
+        (#"{"type":"notification.new","unread":3,"notification":{"type":"INVITE","title":"收到組隊邀請","body":"「創業一號」邀請你加入","link":"/messages?e=33"}}"#, { $0.unread == 3 && $0.notification?.title == "收到組隊邀請" && $0.notification?.link == "/messages?e=33" }),
+        (#"{"type":"engagement.updated","engagementId":33,"caseId":7,"conversationId":9,"status":"ACCEPTED"}"#, { $0.engagementId == 33 && $0.caseId == 7 && $0.status == "ACCEPTED" }),
+        (#"{"type":"team.updated","caseId":7,"conversationId":8,"status":"FORMED"}"#, { $0.caseId == 7 && $0.status == "FORMED" }),
+        (#"{"type":"team.updated","caseId":7,"conversationId":8}"#, { $0.caseId == 7 && $0.status == nil }),
+        (#"{"type":"conversation.updated","conversationId":9,"readOnly":true}"#, { $0.readOnly == true }),
+        (#"{"type":"conversation.updated","conversationId":8,"left":true}"#, { $0.left == true }),
+    ]
+    for (text, check) in frames {
+        guard let ev = Realtime.decode(text) else { throw Expect("訊框解不開：\(text)") }
+        try expect(check(ev), "訊框的欄位不對：\(text)")
+    }
+    try expect(Realtime.decode("not json") == nil && Realtime.decode(#"{"no":"type"}"#) == nil, "格式不對的訊框應該略過")
+    let waits = (0..<8).map { Int(Realtime.backoff($0)) }
+    try expect(waits == [1, 2, 4, 8, 16, 30, 30, 30], "重連的等待秒數不對：\(waits)")
+    try expect(api.socketURL?.absoluteString == api.baseURL.replacingOccurrences(of: "http://", with: "ws://") + "/ws", "WebSocket 網址不對：\(api.socketURL?.absoluteString ?? "")")
+    return "\(frames.count) 種訊框；重連等待 \(waits.map { String($0) }.joined(separator: "、")) 秒；\(api.socketURL?.absoluteString ?? "")"
+}
+
+// ---------- 11. 收尾 ----------
+await step("通知：POST /me/notifications/read-all；每一種通知連結都認得") {
+    var kinds: [String: Int] = [:]
+    for i in [1] + cast.map({ $0.n }) {
+        try await login(i)
+        let list = try await api.get("/me/notifications", as: NotificationList.self)
+        for x in list.items { kinds[x.type, default: 0] += 1; if let l = x.link, !l.isEmpty { try expect(x.target != .unknown, "不認得的通知連結：\(l)（\(x.type)）") } }
+        _ = try await api.raw("POST", "/me/notifications/read-all", body: EmptyBody())
+        let fetched3 = try await api.get("/me/notifications", as: NotificationList.self)
+        try expect(fetched3.unread == 0, "全部已讀後還有未讀")
+    }
+    return kinds.sorted { $0.key < $1.key }.map { "\($0.key)×\($0.value)" }.joined(separator: "、")
+}
+
+print("")
+if failures.isEmpty { print("\(passed) 項全部通過") }
+else { print("\(passed) 項通過、\(failures.count) 項失敗："); failures.forEach { print("  - " + $0) }; exit(1) }

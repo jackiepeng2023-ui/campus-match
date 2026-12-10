@@ -3,6 +3,9 @@ web/node_modules/
 web/dist/
 ios/CampusMatch.xcodeproj/
 ios/*.xcworkspace/
+# XcodeGen 依 ios/project.yml 產生的兩個檔，每次 xcodegen generate 都會重寫
+ios/CampusMatch/Info.plist
+ios/CampusMatch/CampusMatch.entitlements
 .DS_Store
 *.log
 .m2/

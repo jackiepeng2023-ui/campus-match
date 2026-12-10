@@ -117,7 +117,7 @@ struct CoursePickerView: View {
             } else if let y = entryYear ?? options?.nearestYear {
                 courses = try await app.api.get("/courses?departmentId=\(departmentId)&degree=\(degree)&entryYear=\(y)&requirement=\(tab)", as: [Course].self)
             } else { courses = [] }
-        } catch { app.error = error.localizedDescription; courses = [] }
+        } catch { app.fail(error); courses = [] }
     }
 
     private func save() async {

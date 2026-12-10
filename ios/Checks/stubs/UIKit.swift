@@ -13,3 +13,6 @@ public final class UIColor: @unchecked Sendable {
 public final class UIPasteboard { nonisolated(unsafe) public static let general = UIPasteboard(); public var string: String? }
 public enum UIKeyboardType { case `default`, asciiCapable, numbersAndPunctuation, URL, numberPad, phonePad, emailAddress, decimalPad }
 @MainActor public final class UIApplication { public static let shared = UIApplication(); public func registerForRemoteNotifications() {} }
+public struct UITextContentType: Hashable, Sendable {
+    public static let username = UITextContentType(), password = UITextContentType(), newPassword = UITextContentType(), name = UITextContentType(), emailAddress = UITextContentType(), oneTimeCode = UITextContentType()
+}

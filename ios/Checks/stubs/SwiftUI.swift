@@ -5,7 +5,7 @@
 @_exported import UIKit
 
 // MARK: - View 與 ViewBuilder
-public protocol View {
+@MainActor @preconcurrency public protocol View {
     associatedtype Body: View
     @ViewBuilder @MainActor var body: Self.Body { get }
 }
@@ -363,4 +363,113 @@ public extension View {
     func gesture<T: Gesture>(_ gesture: T) -> some View { _Modified() }
     func simultaneousGesture<T: Gesture>(_ gesture: T) -> some View { _Modified() }
     func environmentObject<T: ObservableObject>(_ object: T) -> some View { _Modified() }
+}
+
+// MARK: - 3.1 新增用到的符號（依 iOS 17 SDK 的公開介面手寫；View 與相關協定自 iOS 18 SDK 起是 @MainActor）
+@MainActor @preconcurrency public protocol ViewModifier {
+    associatedtype Body: View
+    typealias Content = _ViewModifier_Content<Self>
+    @ViewBuilder @MainActor func body(content: Self.Content) -> Self.Body
+}
+public struct _ViewModifier_Content<Modifier: ViewModifier>: _Primitive { init() {} }
+public struct ButtonStyleConfiguration {
+    public struct Label: _Primitive { init() {} }
+    public let role: ButtonRole?
+    public let label: ButtonStyleConfiguration.Label
+    public let isPressed: Bool
+}
+@MainActor @preconcurrency public protocol ButtonStyle {
+    associatedtype Body: View
+    typealias Configuration = ButtonStyleConfiguration
+    @ViewBuilder @MainActor func makeBody(configuration: Self.Configuration) -> Self.Body
+}
+public struct AccessibilityTraits: OptionSet, Sendable {
+    public let rawValue: Int
+    public init(rawValue: Int) { self.rawValue = rawValue }
+    public static let isButton = AccessibilityTraits(rawValue: 1), isHeader = AccessibilityTraits(rawValue: 2), isSelected = AccessibilityTraits(rawValue: 4), isStaticText = AccessibilityTraits(rawValue: 8)
+}
+public struct AccessibilityChildBehavior: Sendable { public static let ignore = AccessibilityChildBehavior(), contain = AccessibilityChildBehavior(), combine = AccessibilityChildBehavior() }
+public struct ScrollDismissesKeyboardMode: Sendable { public static let automatic = ScrollDismissesKeyboardMode(), immediately = ScrollDismissesKeyboardMode(), interactively = ScrollDismissesKeyboardMode(), never = ScrollDismissesKeyboardMode() }
+public enum ColorScheme: Sendable { case light, dark }
+public enum ScenePhase: Sendable { case background, inactive, active }
+public enum ContentMode: Sendable { case fit, fill }
+public struct ToolbarPlacement: Sendable { public static let automatic = ToolbarPlacement(), navigationBar = ToolbarPlacement(), tabBar = ToolbarPlacement(), bottomBar = ToolbarPlacement() }
+public struct SubmitLabel: Sendable { public static let done = SubmitLabel(), go = SubmitLabel(), send = SubmitLabel(), search = SubmitLabel(), next = SubmitLabel(), `return` = SubmitLabel() }
+public struct DatePickerComponents: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let date = DatePickerComponents(rawValue: 1), hourAndMinute = DatePickerComponents(rawValue: 2) }
+public struct DatePicker: _Primitive { public init<S: StringProtocol>(_ title: S, selection: Binding<Date>, displayedComponents: DatePickerComponents = [.hourAndMinute, .date]) {} }
+public struct TextEditor: _Primitive { public init(text: Binding<String>) {} }
+public struct Menu<Label: View, Content: View>: _Primitive { public init(@ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label) {} }
+public struct PresentationDetent: Hashable, Sendable { public static let medium = PresentationDetent(), large = PresentationDetent() }
+@propertyWrapper public struct FocusState<Value: Hashable>: DynamicProperty {
+    public struct Binding { public var wrappedValue: Value { get { fatalError() } nonmutating set {} }; public var projectedValue: FocusState<Value>.Binding { self } }
+    public init() where Value == Bool {}
+    public init<T>() where Value == T?, T: Hashable {}
+    public var wrappedValue: Value { get { fatalError() } nonmutating set {} }
+    public var projectedValue: FocusState<Value>.Binding { fatalError() }
+}
+@propertyWrapper public struct ObservedObject<ObjectType: ObservableObject>: DynamicProperty {
+    public init(wrappedValue: ObjectType) {}
+    @MainActor public var wrappedValue: ObjectType { fatalError() }
+    @MainActor public var projectedValue: EnvironmentObject<ObjectType>.Wrapper { fatalError() }
+}
+public extension EnvironmentValues {
+    var isEnabled: Bool { true }
+    var scenePhase: ScenePhase { .active }
+    var colorScheme: ColorScheme { .light }
+}
+public extension Text {
+    init(_ attributedContent: AttributedString) { self.init(verbatim: "") }
+    func underline(_ isActive: Bool = true, color: Color? = nil) -> Text { self }
+    func strikethrough(_ isActive: Bool = true, color: Color? = nil) -> Text { self }
+}
+public extension Image { func resizable() -> Image { self } }
+public extension NavigationStack {
+    init<Data>(path: Binding<Data>, @ViewBuilder root: () -> Root) where Data: MutableCollection, Data: RandomAccessCollection, Data: RangeReplaceableCollection, Data.Element: Hashable { self.init(root: root) }
+}
+public extension NavigationLink where Destination == Never {
+    init<P: Hashable>(value: P?, @ViewBuilder label: () -> Label) { fatalError() }
+}
+public extension TabView {
+    init<SelectionValue: Hashable>(selection: Binding<SelectionValue>?, @ViewBuilder content: () -> Content) { self.init(content: content) }
+}
+public extension Toggle { init<L: View>(isOn: Binding<Bool>, @ViewBuilder label: () -> L) { fatalError() } }
+public extension Stepper { init<L: View, V: Strideable>(value: Binding<V>, in bounds: ClosedRange<V>, step: V.Stride = 1, @ViewBuilder label: () -> L) { fatalError() } }
+public extension ButtonStyle where Self == _StubButtonStyle {}
+public struct _StubButtonStyle: ButtonStyle { public func makeBody(configuration: Configuration) -> some View { configuration.label } }
+public extension View {
+    func modifier<T: ViewModifier>(_ modifier: T) -> some View { _Modified() }
+    func buttonStyle<S: ButtonStyle>(_ style: S) -> some View { _Modified() }
+    func background<V: View>(alignment: Alignment = .center, @ViewBuilder content: () -> V) -> some View { _Modified() }
+    func overlay<V: View>(alignment: Alignment = .center, @ViewBuilder content: () -> V) -> some View { _Modified() }
+    func offset(x: CGFloat = 0, y: CGFloat = 0) -> some View { _Modified() }
+    func contentShape<S: Shape>(_ shape: S) -> some View { _Modified() }
+    func scaledToFit() -> some View { _Modified() }
+    func scaledToFill() -> some View { _Modified() }
+    func aspectRatio(_ aspectRatio: CGFloat? = nil, contentMode: ContentMode) -> some View { _Modified() }
+    func fixedSize(horizontal: Bool, vertical: Bool) -> some View { _Modified() }
+    func fixedSize() -> some View { _Modified() }
+    func layoutPriority(_ value: Double) -> some View { _Modified() }
+    func minimumScaleFactor(_ factor: CGFloat) -> some View { _Modified() }
+    func lineSpacing(_ lineSpacing: CGFloat) -> some View { _Modified() }
+    func ignoresSafeArea(_ edges: Edge.Set = .all) -> some View { _Modified() }
+    func clipped() -> some View { _Modified() }
+    func accessibilityLabel(_ label: Text) -> some View { _Modified() }
+    func accessibilityHidden(_ hidden: Bool) -> some View { _Modified() }
+    func accessibilityAddTraits(_ traits: AccessibilityTraits) -> some View { _Modified() }
+    func accessibilityElement(children: AccessibilityChildBehavior = .ignore) -> some View { _Modified() }
+    func preferredColorScheme(_ colorScheme: ColorScheme?) -> some View { _Modified() }
+    func toolbarBackground<S: ShapeStyle>(_ style: S, for bars: ToolbarPlacement...) -> some View { _Modified() }
+    func toolbarBackground(_ visibility: Visibility, for bars: ToolbarPlacement...) -> some View { _Modified() }
+    func toolbar(_ visibility: Visibility, for bars: ToolbarPlacement...) -> some View { _Modified() }
+    func scrollDismissesKeyboard(_ mode: ScrollDismissesKeyboardMode) -> some View { _Modified() }
+    func scrollContentBackground(_ visibility: Visibility) -> some View { _Modified() }
+    func navigationDestination<D: Hashable, C: View>(for data: D.Type, @ViewBuilder destination: @escaping (D) -> C) -> some View { _Modified() }
+    func sheet<Item: Identifiable, Content: View>(item: Binding<Item?>, onDismiss: (() -> Void)? = nil, @ViewBuilder content: @escaping (Item) -> Content) -> some View { _Modified() }
+    func presentationDetents(_ detents: Set<PresentationDetent>) -> some View { _Modified() }
+    func submitLabel(_ submitLabel: SubmitLabel) -> some View { _Modified() }
+    func focused(_ condition: FocusState<Bool>.Binding) -> some View { _Modified() }
+    func textContentType(_ textContentType: UITextContentType?) -> some View { _Modified() }
+    func animation<V: Equatable>(_ animation: Animation?, value: V) -> some View { _Modified() }
+    func task<T: Equatable>(id value: T, priority: TaskPriority = .userInitiated, @_inheritActorContext _ action: @escaping @Sendable () async -> Void) -> some View { _Modified() }
+    func badge(_ label: Text?) -> some View { _Modified() }
 }

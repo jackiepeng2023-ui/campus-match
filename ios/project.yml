@@ -23,7 +23,7 @@ targets:
     info:
       path: CampusMatch/Info.plist
       properties:
-        CFBundleDisplayName: 跨系媒合
+        CFBundleDisplayName: Fomo鬆
         UILaunchScreen: {}
         UIBackgroundModes: [remote-notification]
         NSAppTransportSecurity:
@@ -33,3 +33,4 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: tw.edu.fcu.campusmatch
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor      # Assets.xcassets 裡的深橘色

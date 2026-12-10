@@ -1,307 +1,139 @@
 import SwiftUI
 
+/// 個人頁：我的個人履歷。「履歷總覽」是別人看到的樣子；成績與分數只有自己看得到
 struct ProfileView: View {
     @EnvironmentObject var app: AppState
-    @State private var hours = 8
-    @State private var showDelete = false
-    @State private var showEvidence = false
-    @State private var showGrowth = false
-    @State private var expanded: Set<Int> = []
+    @State private var resume: Resume?
 
     var body: some View {
-        NavigationStack {
-            List {
-                if let me = app.me {
-                    basics(me)
-                    skillSection(me)
-                    credentialSection(me)
-                    gradeSection(me)
-                    awardSection(me)
-                    availabilitySection(me)
-                    consentSection(me)
-                    accountSection
-                }
-            }
-            .navigationTitle("我的檔案")
-            .onAppear { hours = app.me?.availability?.hoursPerWeek ?? 8 }
-            .refreshable { await app.reloadMe() }
-            .sheet(isPresented: $showEvidence) { AddEvidenceView().environmentObject(app) }
-            .sheet(isPresented: $showGrowth) { GrowthView().environmentObject(app) }
-            .confirmationDialog("確定刪除帳號？", isPresented: $showDelete, titleVisibility: .visible) {
-                Button("刪除", role: .destructive) { Task { if await app.run({ try await app.api.delete("/me") }) { app.logout() } } }
-                Button("取消", role: .cancel) {}
-            }
+        PageScroll {
+            PageHeader(title: L("我的個人履歷"), lead: L("「履歷總覽」是別人看到的樣子。成績與分數只有你自己看得到。")) { Squirrel(pose: .head, size: 76) }
+            if let r = resume { ResumeSheet(r: r) } else { LoadingRow() }
         }
+        .task { await load() }
+        .refreshable { await load() }
     }
 
-    private func basics(_ me: Me) -> some View {
-        Section {
-            LabeledContent("學號", value: me.studentNo)
-            LabeledContent("系所", value: me.college + "／" + me.department)
-            LabeledContent("學制", value: me.degreeLine)
-            LabeledContent("預計畢業", value: me.expectedGraduation)
-            NavigationLink("別人看到的我", destination: PublicProfileView(userId: me.id))
-            Button { showGrowth = true } label: { Label("成長儀表板與知識圖譜", systemImage: "chart.line.uptrend.xyaxis") }
-        }
-    }
-
-    // Skill Profile：能力盤點模組的輸出（技能／等級／證據），三個媒合 Agent 共用
-    private func skillSection(_ me: Me) -> some View {
-        Section {
-            if me.skills.isEmpty { Text("還沒有任何證據。先填修課成績，或新增證照、作品集。").foregroundStyle(Color.secondary) }
-            ForEach(me.skills) { s in
-                VStack(alignment: .leading, spacing: 6) {
-                    Button { toggle(s.skillId) } label: { SkillRow(skill: s) }.buttonStyle(.plain)
-                    if expanded.contains(s.skillId) { ForEach(s.evidence ?? []) { e in EvidenceRow(evidence: e) } }
-                }
-            }
-        } header: { Text("Skill Profile") } footer: { Text(me.skillFooter) }
-    }
-
-    private func credentialSection(_ me: Me) -> some View {
-        Section {
-            ForEach(me.credentials) { c in
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(c.title)
-                        Text(c.subtitle).font(.caption).foregroundStyle(Color.secondary)
-                    }
-                    Spacer()
-                    Text("\(c.score)").monospacedDigit()
-                    TrustBadge(label: c.trustLabel)
-                }
-            }
-            .onDelete { idx in remove(idx.map { "/me/credentials/\(me.credentials[$0].id)" }) }
-            Button { showEvidence = true } label: { Label("新增證照、作品集或自我評估", systemImage: "plus.circle") }
-        } header: { Text("證照、作品集、自我評估") } footer: { Text("自己填的先標示「自述」；附上證明連結，管理員審核後變成「已驗證」。每筆最多對應 \(app.meta?.maxSkillsPerEvidence ?? 5) 個技能。") }
-    }
-
-    private func gradeSection(_ me: Me) -> some View {
-        Section {
-            ForEach(me.grades) { g in
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 6) {
-                            Text(g.course)
-                            if let r = g.requirement { Pill(text: Labels.requirement[r] ?? r, color: r == "REQUIRED" ? Color.accentColor : Color.secondary) }
-                        }
-                        Text(g.subtitle(myDepartment: me.department)).font(.caption).foregroundStyle(Color.secondary)
-                    }
-                    Spacer()
-                    Text("\(g.score)").font(.headline).monospacedDigit()
-                }
-            }
-            .onDelete { idx in remove(idx.map { "/me/grades/\(me.grades[$0].id)" }) }
-            NavigationLink { CoursePickerView() } label: { Label(me.grades.isEmpty ? "從科目清單填分數" : "從科目清單新增／修改分數", systemImage: "list.bullet.rectangle") }
-        } header: { Text("修課成績（只有你看得到）") } footer: { Text(me.gradeFooter) }
-    }
-
-    private func awardSection(_ me: Me) -> some View {
-        Section("得獎紀錄") {
-            if me.awards.isEmpty { Text("尚無得獎紀錄").foregroundStyle(Color.secondary) }
-            ForEach(me.awards) { a in
-                HStack {
-                    VStack(alignment: .leading) {
-                        Text(a.competition)
-                        Text(a.subtitle).font(.caption).foregroundStyle(Color.secondary)
-                    }
-                    Spacer()
-                    TrustBadge(label: a.trustLabel)
-                }
-            }
-            .onDelete { idx in remove(idx.map { "/me/awards/\(me.awards[$0].id)" }) }
-        }
-    }
-
-    private func availabilitySection(_ me: Me) -> some View {
-        Section {
-            Stepper("每週可投入 \(hours) 小時", value: $hours, in: 0...80)
-            Button("儲存可投入時間") { Task { await saveAvailability(me) } }
-        } header: { Text("可投入時間（時間閘門）") } footer: { Text(me.availabilityFooter) }
-    }
-
-    private func consentSection(_ me: Me) -> some View {
-        Section {
-            Toggle("同意使用 AI 助理", isOn: Binding(get: { me.aiConsent }, set: { v in Task { await setConsent(v) } }))
-        } header: { Text("AI 助理的資料使用") } footer: {
-            Text("同意後，你輸入給 AI 助理的訊息與技能檔（學制、系所、各技能的階級與可信狀態；不含姓名、學號、Email、原始成績與技能分數）會傳送到外部語言模型服務（Anthropic Claude API，由境外的服務商處理），其他學生以代號表示。未同意時 AI 助理以規則模式運作，不傳送任何資料。")
-        }
-    }
-
-    private var accountSection: some View {
-        Section {
-            Button("登出") { app.logout() }
-            Button("刪除帳號（立即去識別化並刪除本人資料）", role: .destructive) { showDelete = true }
-        } footer: { Text("畢業 3 個月後去識別化、6 個月後刪除本人資料（含證據與 AI 助理對話）；去識別化的案件與評價紀錄保留供統計。") }
-    }
-
-    private func toggle(_ id: Int) { if expanded.contains(id) { expanded.remove(id) } else { expanded.insert(id) } }
-
-    private func remove(_ paths: [String]) {
-        Task {
-            for p in paths { _ = await app.run { try await app.api.delete(p) } }
-            await app.reloadMe()
-        }
-    }
-
-    private func saveAvailability(_ me: Me) async {
-        let body = AvailabilityBody(hoursPerWeek: hours, availableFrom: me.availability?.availableFrom ?? "2026-01-01", availableTo: me.availability?.availableTo ?? "2027-06-30")
-        _ = await app.run { app.me = try await app.api.put("/me/availability", body, as: Me.self) }
-    }
-
-    private func setConsent(_ agree: Bool) async {
-        _ = await app.run { _ = try await app.api.post("/me/consents/ai", ConsentBody(agree: agree), as: EmptyResponse.self) }
-        await app.reloadMe()
+    private func load() async {
+        guard let me = app.me else { return }
+        await app.run { resume = try await app.api.get("/users/\(me.id)/resume", as: Resume.self) }
     }
 }
 
-private struct SkillRow: View {
-    let skill: UserSkill
-    var body: some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(skill.name).foregroundStyle(Color.primary)
-                Text(skill.subtitle).font(.caption).foregroundStyle(Color.secondary)
-            }
-            Spacer()
-            Text("\(skill.score)").font(.headline).monospacedDigit().foregroundStyle(Color.primary)
-            Text(skill.tier).font(.caption.weight(.bold)).foregroundStyle(Color.accentColor)
-            TrustBadge(label: skill.trustLabel)
-        }
-    }
-}
-
-private struct EvidenceRow: View {
-    let evidence: Evidence
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(evidence.typeLabel).font(.caption2.weight(.semibold)).padding(.horizontal, 6).padding(.vertical, 2).background(Color(.systemFill)).clipShape(Capsule())
-            VStack(alignment: .leading) {
-                Text(evidence.headline).font(.caption)
-                if !evidence.subline.isEmpty { Text(evidence.subline).font(.caption2).foregroundStyle(Color.secondary) }
-            }
-            Spacer()
-            TrustBadge(label: evidence.trustLabel)
-        }
-    }
-}
-
-/// 新增證據：證照（對照表或自填）、作品集、自我評估；每筆從 Skill 資料庫選 1–N 個技能
-struct AddEvidenceView: View {
-    @EnvironmentObject var app: AppState
-    @Environment(\.dismiss) private var dismiss
-    @State private var type = "CERTIFICATE"
-    @State private var catalogId = 0
-    @State private var title = ""
-    @State private var tier = 2
-    @State private var proofUrl = ""
-    @State private var skillIds: Set<Int> = []
-
-    private var maxSkills: Int { type == "SELF" ? 1 : (app.meta?.maxSkillsPerEvidence ?? 5) }
-    private var fromCatalog: Bool { type == "CERTIFICATE" && catalogId != 0 }
-    private var titleOK: Bool { type == "SELF" || !title.trimmingCharacters(in: .whitespaces).isEmpty }
-    private var valid: Bool { fromCatalog || (!skillIds.isEmpty && skillIds.count <= maxSkills && titleOK) }
-    private var catalog: [CatalogCertificate] { app.meta?.certificateCatalog ?? [] }
-    private var allSkills: [MetaSkill] { app.meta?.skills ?? [] }
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Picker("類型", selection: $type) { Text("證照").tag("CERTIFICATE"); Text("作品集").tag("PORTFOLIO"); Text("自我評估").tag("SELF") }.pickerStyle(.segmented)
-                if type == "CERTIFICATE" { catalogSection }
-                if !fromCatalog { manualSections }
-                if type != "SELF" { proofSection }
-            }
-            .navigationTitle("新增證據").navigationBarTitleDisplayMode(.inline)
-            .onChange(of: type) { _, _ in skillIds = []; catalogId = 0 }
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("新增") { Task { await save() } }.disabled(!valid) }
-            }
-        }
-    }
-
-    private var catalogSection: some View {
-        Section {
-            Picker("證照對照表", selection: $catalogId) {
-                Text("不在對照表內（自行填寫）").tag(0)
-                ForEach(catalog) { c in Text(c.optionLabel).tag(c.id) }
-            }
-        } footer: { Text(fromCatalog ? "對照表內的證照：技能與分數由對照表決定。" : "對照表沒有的證照可以自行填寫名稱與對應技能。") }
-    }
-
-    @ViewBuilder private var manualSections: some View {
-        if type != "SELF" { Section { TextField(type == "CERTIFICATE" ? "證照名稱" : "作品名稱", text: $title) } }
-        Section {
-            Picker("我認為達到", selection: $tier) { ForEach(1...3, id: \.self) { t in Text(Labels.tierName(t)).tag(t) } }
-        } footer: { Text("以該階的代表分數計入，並標示為「自述」。") }
-        Section("對應技能（\(skillIds.count)／\(maxSkills)）") {
-            ForEach(allSkills) { s in
-                Button { toggle(s.id) } label: {
-                    HStack {
-                        Text(s.optionLabel).foregroundStyle(Color.primary)
-                        Spacer()
-                        if skillIds.contains(s.id) { Image(systemName: "checkmark").foregroundStyle(Color.accentColor) }
-                    }
-                }
-            }
-        }
-    }
-
-    private var proofSection: some View {
-        Section {
-            TextField("證明連結（選填，https://…）", text: $proofUrl).keyboardType(.URL).textInputAutocapitalization(.never)
-        } footer: { Text("附上連結後，管理員審核通過即變成「已驗證」。") }
-    }
-
-    private func toggle(_ id: Int) {
-        if skillIds.contains(id) { skillIds.remove(id) } else if skillIds.count < maxSkills { skillIds.insert(id) }
-    }
-
-    private func save() async {
-        var ok = false
-        if type == "SELF" {
-            let body = skillIds.map { SkillBody(skillId: $0, level: tier) }
-            ok = await app.run { app.me = try await app.api.put("/me/skills", body, as: Me.self) }
-        } else {
-            let body = CredentialBody(type: type, title: fromCatalog ? nil : title, issuer: nil, obtainedOn: nil, catalogId: fromCatalog ? catalogId : nil,
-                                      tier: fromCatalog ? nil : tier, proofUrl: proofUrl.isEmpty ? nil : proofUrl, skillIds: Array(skillIds))
-            ok = await app.run { app.me = try await app.api.post("/me/credentials", body, as: Me.self) }
-        }
-        if ok { dismiss() }
-    }
-}
-
-struct PublicProfileView: View {
+/// 看別人的履歷：資料來自不含分數的端點
+struct ResumeView: View {
     @EnvironmentObject var app: AppState
     let userId: Int
-    @State private var u: PublicProfile?
+    @State private var resume: Resume?
+
     var body: some View {
-        List {
-            if let u = u {
-                Section {
-                    Text(u.name).font(.title2.weight(.bold))
-                    Text("\(u.college)／\(u.department) · \(Labels.degree[u.degree] ?? u.degree)\(u.year)年級 · 每週可投入 \(u.availability?.hoursPerWeek ?? 0) 小時").font(.caption).foregroundStyle(.secondary)
-                }
-                Section {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 10) {
-                            StatTile(title: "隊友評價", value: Fmt.opt(u.stats.avgRating))
-                            StatTile(title: "相符度", value: Fmt.opt(u.stats.avgMatch))
-                            StatTile(title: "可信度", value: String(format: "%.1f", u.stats.credibility))
-                            StatTile(title: "回應率", value: Fmt.pct(u.stats.responseRate))
-                            StatTile(title: "完成", value: "\(u.stats.closedCases)")
-                        }.frame(minWidth: 520)
-                    }.listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
-                }
-                Section { FlowLayout { ForEach(u.skills) { s in SkillChip(name: s.name, level: s.level, trust: s.trustLabel) } } } header: { Text("技能") } footer: { Text("只顯示階級與可信狀態，不顯示分數與成績。") }
-                Section("得獎紀錄") {
-                    if u.awards.isEmpty { Text("無").foregroundStyle(.secondary) }
-                    ForEach(u.awards) { a in VStack(alignment: .leading) { Text(a.competition); Text("\(Labels.level[a.level] ?? a.level)・\(Labels.rank[a.rank] ?? a.rank) · \(a.awardDate)").font(.caption).foregroundStyle(.secondary) } }
-                }
-            } else { ProgressView() }
+        PageScroll {
+            if let r = resume { ResumeSheet(r: r) } else { LoadingRow() }
         }
-        .navigationTitle("公開檔案").navigationBarTitleDisplayMode(.inline)
-        .task { u = try? await app.api.get("/users/\(userId)", as: PublicProfile.self) }
+        .navigationTitle(resume?.name ?? L("看履歷")).navigationBarTitleDisplayMode(.inline)
+        .task { await app.run { resume = try await app.api.get("/users/\(userId)/resume", as: Resume.self) } }
+    }
+}
+
+/// 履歷（別人看到的樣子）：個人頁的「履歷總覽」和「看履歷」共用。
+/// 只放技能階級與可信狀態、合作偏好、合作標籤、參賽紀錄；沒有成績與分數。
+struct ResumeSheet: View {
+    let r: Resume
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .center, spacing: 16) {
+                AvatarView(name: r.name, avatar: r.avatar, size: 84)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(r.name).font(.title.weight(.black)).foregroundStyle(Fomo.ink)
+                    Text(r.subtitle).font(.footnote).foregroundStyle(Fomo.muted).fixedSize(horizontal: false, vertical: true)
+                    FlowLayout(spacing: 8) {
+                        ResumePill(text: r.inviteText, off: !r.openToInvite)
+                        if let h = r.hoursText { ResumePill(text: h, off: false) }
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(20).frame(maxWidth: .infinity, alignment: .leading).background(Fomo.bg)
+            Rectangle().fill(Fomo.line).frame(height: 1)
+
+            VStack(alignment: .leading, spacing: 26) {
+                section(L("關於我")) {
+                    if let intro = r.intro, !intro.isEmpty { Text(intro).font(.subheadline).foregroundStyle(Fomo.ink).lineSpacing(5).fixedSize(horizontal: false, vertical: true) }
+                    else { note(r.introEmpty) }
+                }
+                section(L("專業技能")) {
+                    ForEach(r.skills) { s in entry(S(s.name), s.line, s.note) }
+                    if r.skills.isEmpty { note(r.skillsEmpty) }
+                }
+                section(L("合作偏好")) {
+                    ForEach(r.preferences, id: \.key) { p in
+                        HStack(alignment: .top, spacing: 10) {
+                            Text(p.key).font(.footnote).foregroundStyle(Fomo.muted).frame(width: 96, alignment: .leading)
+                            Text(p.value).font(.footnote.weight(.bold)).foregroundStyle(Fomo.ink).fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 0)
+                        }
+                    }
+                }
+                section(L("合作互評")) {
+                    if !r.tags.isEmpty { FlowLayout(spacing: 6) { ForEach(r.tags) { t in PeerTag(text: t.text) } } }
+                    note(r.reviewNote)
+                }
+                section(L("參賽紀錄")) {
+                    ForEach(r.teams) { t in entry(t.competition ?? t.title, t.line, nil) }
+                    if r.teams.isEmpty { note(L("還沒有紀錄。在平台上成隊、完成報名的比賽結束後，會出現在這裡。")) }
+                }
+                if r.showRecords || r.isMe {
+                    section(L("證照、作品與得獎")) {
+                        if r.isMe { Hintbar(text: r.recordsHint) }
+                        ForEach(r.credentials) { c in entry(c.title, c.line, c.skillsLine) }
+                        if r.credentials.isEmpty { note(L("還沒有證照或作品集。")) }
+                        ForEach(r.awards) { a in entry(a.competition, a.line, a.skillsLine) }
+                        if r.awards.isEmpty { note(L("還沒有得獎紀錄。")) }
+                    }
+                }
+            }
+            .padding(20)
+            HStack(spacing: 0) { Rectangle().fill(Fomo.orange).frame(width: 110, height: 8); Rectangle().fill(Fomo.yellow).frame(height: 8) }
+        }
+        .background(Fomo.card)
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .overlay { RoundedRectangle(cornerRadius: 10).stroke(Fomo.lineStrong, lineWidth: 1) }
+    }
+
+    private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 10) { SectionTitle(text: title); content() }
+    }
+    private func note(_ text: String) -> some View {
+        Text(text).font(.footnote).foregroundStyle(Fomo.muted).fixedSize(horizontal: false, vertical: true)
+    }
+    /// 一筆紀錄：粗體的名稱、一行小字、可以再加一行說明
+    private func entry(_ title: String, _ small: String, _ more: String?) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title).font(.subheadline.weight(.heavy)).foregroundStyle(Fomo.ink).fixedSize(horizontal: false, vertical: true)
+            Text(small).font(.caption).foregroundStyle(Fomo.muted).fixedSize(horizontal: false, vertical: true)
+            if let m = more, !m.isEmpty { Text(m).font(.footnote).foregroundStyle(Fomo.muted).fixedSize(horizontal: false, vertical: true) }
+            Rectangle().fill(Fomo.line.opacity(0.6)).frame(height: 1).padding(.top, 6)
+        }
+    }
+}
+
+/// 履歷上方的膠囊：開放被邀請、每週可投入幾小時
+struct ResumePill: View {
+    let text: String
+    let off: Bool
+    var body: some View {
+        Text(text).font(.footnote.weight(.heavy)).foregroundStyle(off ? Fomo.greyText : Fomo.ink)
+            .padding(.horizontal, 13).padding(.vertical, 6)
+            .background(off ? Fomo.greyBg : Fomo.peach).clipShape(Capsule())
+    }
+}
+/// 合作互評的標籤：準時可靠 ×2
+struct PeerTag: View {
+    let text: String
+    var body: some View {
+        Text(text).font(.caption.weight(.heavy)).foregroundStyle(Fomo.ink)
+            .padding(.horizontal, 8).padding(.vertical, 4)
+            .background(Fomo.cream).clipShape(RoundedRectangle(cornerRadius: 9))
     }
 }

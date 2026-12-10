@@ -2,24 +2,30 @@ import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
+#if canImport(Security)
+import Security
+#endif
 
-/// REST 客戶端：與網頁共用同一套 /api/v1；token 存在 UserDefaults（Demo 用，正式版改 Keychain）
+/// REST 客戶端：與網頁共用同一套 /api/v1。登入憑證放在鑰匙圈（Linux 上的契約測試沒有鑰匙圈，改放 UserDefaults）。
 final class APIClient {
     static let shared = APIClient()
     private let defaults = UserDefaults.standard
 
     var baseURL: String {
         get { defaults.string(forKey: "apiBase") ?? "http://localhost:8080" }
-        set { defaults.set(newValue, forKey: "apiBase") }
+        set { defaults.set(newValue.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "/+$", with: "", options: .regularExpression), forKey: "apiBase") }
     }
+    private var cached: String??
     var token: String? {
-        get { defaults.string(forKey: "token") }
-        set { defaults.set(newValue, forKey: "token") }
+        get { if let c = cached { return c }; let t = TokenStore.read(); cached = .some(t); return t }
+        set { cached = .some(newValue); TokenStore.write(newValue) }
     }
+    /// WebSocket 端點：和 API 同一個主機
+    var socketURL: URL? { URL(string: baseURL.replacingOccurrences(of: "^http", with: "ws", options: .regularExpression) + "/ws") }
 
     struct RequestError: LocalizedError {
         let status: Int; let code: String; let message: String; let reasons: [String]
-        var errorDescription: String? { reasons.isEmpty ? message : message + "：" + reasons.joined(separator: "；") }
+        var errorDescription: String? { reasons.isEmpty ? S(message) : S(message) + "：" + reasons.map { S($0) }.joined(separator: "；") }
     }
 
     private let encoder = JSONEncoder()
@@ -29,19 +35,22 @@ final class APIClient {
         let data = try await raw(method, path, body: body)
         if T.self == EmptyResponse.self { return EmptyResponse() as! T }
         do { return try decoder.decode(T.self, from: data) }
-        catch { throw RequestError(status: 200, code: "DECODE", message: "資料格式解析失敗：\(error)", reasons: []) }
+        catch { throw RequestError(status: 200, code: "DECODE", message: F("資料格式解析失敗：{0}", "\(error)"), reasons: []) }
     }
 
     @discardableResult
     func raw(_ method: String, _ path: String, body: Encodable? = nil) async throws -> Data {
-        guard let url = URL(string: baseURL + "/api/v1" + path) else { throw RequestError(status: 0, code: "URL", message: "API 網址無效", reasons: []) }
+        guard let url = URL(string: baseURL + "/api/v1" + path) else { throw RequestError(status: 0, code: "URL", message: L("API 網址無效"), reasons: []) }
         var req = URLRequest(url: url)
         req.httpMethod = method
+        req.timeoutInterval = 60
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         if let t = token { req.setValue("Bearer " + t, forHTTPHeaderField: "Authorization") }
         if let body = body { req.httpBody = try encoder.encode(AnyEncodable(body)) }
         let (data, response) = try await URLSession.shared.data(for: req)
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        let http = response as? HTTPURLResponse
+        let status = http?.statusCode ?? 0
+        ServerClock.sync(header: http?.value(forHTTPHeaderField: "X-Server-Time"))
         if status >= 400 {
             let err = try? decoder.decode(APIError.self, from: data)
             if status == 401 && !path.hasPrefix("/auth/") { token = nil; NotificationCenter.default.post(name: .sessionExpired, object: nil) }
@@ -52,8 +61,20 @@ final class APIClient {
 
     func get<T: Decodable>(_ path: String, as type: T.Type) async throws -> T { try await request("GET", path, as: type) }
     func post<T: Decodable>(_ path: String, _ body: Encodable? = EmptyBody(), as type: T.Type) async throws -> T { try await request("POST", path, body: body, as: type) }
-    func put<T: Decodable>(_ path: String, _ body: Encodable, as type: T.Type) async throws -> T { try await request("PUT", path, body: body, as: type) }
+    func put<T: Decodable>(_ path: String, _ body: Encodable? = EmptyBody(), as type: T.Type) async throws -> T { try await request("PUT", path, body: body, as: type) }
+    func delete<T: Decodable>(_ path: String, as type: T.Type) async throws -> T { try await request("DELETE", path, as: type) }
     func delete(_ path: String) async throws { _ = try await raw("DELETE", path) }
+
+    /// 查詢字串：["q": "簡報", "page": "1"] → "?page=1&q=%E7%B0%A1%E5%A0%B1"；值是空的那一項不帶
+    static func query(_ items: [String: String?]) -> String {
+        var allowed = CharacterSet.urlQueryAllowed
+        allowed.remove(charactersIn: "&=+?#")
+        let parts = items.compactMap { k, v -> String? in
+            guard let v = v, !v.isEmpty else { return nil }
+            return k + "=" + (v.addingPercentEncoding(withAllowedCharacters: allowed) ?? v)
+        }.sorted()
+        return parts.isEmpty ? "" : "?" + parts.joined(separator: "&")
+    }
 }
 
 struct EmptyBody: Encodable {}
@@ -68,14 +89,35 @@ struct AnyEncodable: Encodable {
 
 extension Notification.Name { static let sessionExpired = Notification.Name("sessionExpired") }
 
-// 請求 body
-struct LoginBody: Encodable { let account: String; let password: String }
-struct EngagementBody: Encodable { let direction: String; let userId: Int?; let message: String }
-struct CloseBody: Encodable { let result: String }
-struct VoteBody: Encodable { let agree: Bool }
-struct PromptBody: Encodable { let goal: String; let question: String }
-struct SkillBody: Encodable { let skillId: Int; let level: Int }
-struct GradeBody: Encodable { let courseId: Int; let score: Int; let semester: String?; let skillIds: [Int] }
-struct AvailabilityBody: Encodable { let hoursPerWeek: Int; let availableFrom: String; let availableTo: String }
-struct DeviceTokenBody: Encodable { let token: String }
-struct AwardBody: Encodable { let competition: String; let level: String; let rank: String; let awardDate: String; let skillIds: [Int]; var proofUrl: String? = nil }
+/// 登入憑證的存放處：iOS 用鑰匙圈（裝置第一次解鎖之後才讀得到，不會跟著備份到別的裝置）
+enum TokenStore {
+    private static let service = "tw.edu.fcu.campusmatch", account = "token"
+
+    static func read() -> String? {
+        #if canImport(Security)
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account,
+            kSecReturnData as String: true, kSecMatchLimit as String: kSecMatchLimitOne,
+        ]
+        var item: CFTypeRef?
+        if SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess, let data = item as? Data { return String(data: data, encoding: .utf8) }
+        return nil
+        #else
+        return UserDefaults.standard.string(forKey: "token")
+        #endif
+    }
+
+    static func write(_ value: String?) {
+        #if canImport(Security)
+        let base: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account]
+        SecItemDelete(base as CFDictionary)
+        guard let value = value, let data = value.data(using: .utf8) else { return }
+        var add = base
+        add[kSecValueData as String] = data
+        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        SecItemAdd(add as CFDictionary, nil)
+        #else
+        UserDefaults.standard.set(value, forKey: "token")
+        #endif
+    }
+}

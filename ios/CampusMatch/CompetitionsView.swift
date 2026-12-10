@@ -1,191 +1,340 @@
 import SwiftUI
 
-/// 競賽：競賽 Agent 依 Skill Profile 推薦；進入詳情後可呼叫學生 Agent（互補隊友）、教師 Agent（指導老師），並起草組隊案件（待確認動作）
+/// 找比賽：先選一場比賽，再開隊或找隊
 struct CompetitionsView: View {
     @EnvironmentObject var app: AppState
-    @State private var rec: CompetitionRecommendation?
     @State private var all: [Competition] = []
-    @State private var tab = 0
+    @State private var loaded = false
+    @State private var query = ""
+    @State private var status = "open"
+    @State private var category = ""
+    @State private var counts: [Int: Int] = [:]                 // 比賽 → 正在找人的隊伍數
+    @State private var mine: [Int: TeamCard] = [:]              // 比賽 → 我在這場比賽的隊伍
+    @State private var wanting: Int? = nil
 
-    private var open: [Competition] { all.filter { !$0.isClosed } }
-
-    var body: some View {
-        NavigationStack {
-            List {
-                Picker("範圍", selection: $tab) { Text("推薦給我").tag(0); Text("全部競賽").tag(1) }.pickerStyle(.segmented).listRowBackground(Color.clear)
-                if tab == 0 { recommended } else { ForEach(open) { c in row(c) } }
-            }
-            .navigationTitle("競賽")
-            .task { await load() }
-            .refreshable { await load() }
+    private func inStatus(_ c: Competition) -> Bool { status == "all" || (status == "closed" ? c.isClosed : !c.isClosed) }
+    private var categories: [String] {
+        var seen: [String] = []
+        for c in all where inStatus(c) && !seen.contains(c.category) { seen.append(c.category) }
+        return seen
+    }
+    /// 還能報名的排前面，快截止的在最上面；已截止的排後面，最近截止的在前
+    private var shown: [Competition] {
+        all.filter { inStatus($0) && (category.isEmpty || $0.category == category) && $0.matches(query) }.sorted { a, b in
+            if a.isClosed != b.isClosed { return !a.isClosed }
+            return a.isClosed ? (a.daysLeft ?? -9999) > (b.daysLeft ?? -9999) : (a.daysLeft ?? 9999) < (b.daysLeft ?? 9999)
         }
     }
-
-    @ViewBuilder private var recommended: some View {
-        if let r = rec {
-            Section {
-                if r.recommended.isEmpty { Text("目前沒有符合資格、與你的技能相關且還能報名的競賽。").foregroundStyle(Color.secondary) }
-                ForEach(r.recommended) { c in row(c) }
-            } header: { Text("競賽 Agent・可報名 \(r.totalEligible) 筆") } footer: { Text("契合度 = 75% 涵蓋率（核心技能權重 2、輔助 1）+ 25% 證據強度。日期與資格以官方公告為準。") }
-        } else { ProgressView() }
+    private var summary: String {
+        let n = shown.count
+        let head = status == "open" ? F("{0} 場還能報名的比賽", n) : status == "closed" ? F("{0} 場已截止的比賽", n) : F("{0} 場比賽", n)
+        return [head, L(status == "closed" ? "最近截止的排前面" : "依報名截止日排序"), L("點卡片看規則、官方報名連結、正在找人的隊伍")].joined(separator: " · ")
     }
 
-    private func row(_ c: Competition) -> some View {
-        NavigationLink(destination: CompetitionDetailView(id: c.id)) { CompetitionRow(c: c) }
+    var body: some View {
+        PageScroll {
+            PageHeader(title: L("找比賽"), lead: L("先選一場比賽，再開隊或找隊。報名在主辦單位的網站完成，日期與資格以官方公告為準。")) { Squirrel(pose: .cheer, size: 76) }
+            TextField(L("搜尋比賽名稱、主辦單位、技能…"), text: $query).autocorrectionDisabled().textInputAutocapitalization(.never).fieldBox()
+            Picker(L("報名狀態"), selection: $status) {
+                Text(L("報名中")).tag("open"); Text(L("已截止")).tag("closed"); Text(L("全部")).tag("all")
+            }
+            .pickerStyle(.menu).tint(Fomo.ink).fieldBox()
+            FlowLayout(spacing: 9) {
+                FilterPill(text: L("全部"), on: category.isEmpty) { category = "" }
+                ForEach(categories, id: \.self) { c in FilterPill(text: S(c), on: category == c) { category = category == c ? "" : c } }
+            }
+            if !loaded { LoadingRow() }
+            else if shown.isEmpty {
+                EmptyState(title: L("沒有符合條件的比賽"), note: L("換個關鍵字，或把分類改回「全部」。")) {
+                    Button(L("看全部報名中的比賽")) { query = ""; category = ""; status = "open" }.buttonStyle(.fomo(.white, small: true))
+                }
+                .softCard()
+            } else {
+                Text(summary).font(.footnote).foregroundStyle(Fomo.muted).fixedSize(horizontal: false, vertical: true)
+                LazyVStack(spacing: 14) {
+                    ForEach(shown) { c in
+                        CompetitionCardView(c: c, myTeam: mine[c.id], teams: counts[c.id] ?? 0, busy: wanting == c.id, want: { Task { await toggleWant(c) } })
+                    }
+                }
+            }
+        }
+        .task { await load() }
+        .refreshable { await load() }
+        .onChange(of: status) { _, _ in if !category.isEmpty && !categories.contains(category) { category = "" } }
     }
 
     private func load() async {
-        _ = await app.run {
-            rec = try await app.api.get("/agents/competitions?limit=10", as: CompetitionRecommendation.self)
-            all = try await app.api.get("/competitions", as: [Competition].self)
+        await app.run {
+            async let list = app.api.get("/competitions", as: [Competition].self)
+            async let wall = app.api.get("/cases/wall", as: [TeamCard].self)
+            async let my = app.api.get("/cases/wall?mine=true", as: [TeamCard].self)
+            let (l, w, m) = try await (list, wall, my)
+            all = l
+            counts = w.reduce(into: [:]) { $0[$1.competition.id, default: 0] += 1 }
+            mine = m.reduce(into: [:]) { $0[$1.competition.id] = $1 }
+        }
+        loaded = true
+    }
+
+    /// 想參加的比賽：在這裡按，個人頁的成長方向就會先列這幾場
+    private func toggleWant(_ c: Competition) async {
+        wanting = c.id; defer { wanting = nil }
+        await app.run {
+            let r: WantResult
+            if c.wanted == true { r = try await app.api.delete("/me/wanted-competitions/\(c.id)", as: WantResult.self) }
+            else { r = try await app.api.put("/me/wanted-competitions/\(c.id)", as: WantResult.self) }
+            if let i = all.firstIndex(where: { $0.id == c.id }) { all[i].wanted = r.wanted }
+            app.notify(r.wanted ? r.message + L("，個人頁的成長方向會先列這幾場") : r.message, .success)
         }
     }
 }
 
-struct CompetitionRow: View {
+/// 找比賽的一張卡片
+struct CompetitionCardView: View {
+    @EnvironmentObject var app: AppState
     let c: Competition
-    private var fitColor: Color { c.eligible == false ? Color.secondary : Color.accentColor }
+    let myTeam: TeamCard?
+    let teams: Int
+    let busy: Bool
+    let want: () -> Void
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text(c.shortName).font(.subheadline.weight(.semibold))
-                Spacer()
-                if c.fit != nil { Text(c.fitText).font(.headline).foregroundStyle(fitColor) }
+        VStack(alignment: .leading, spacing: 11) {
+            HStack(spacing: 8) {
+                Tag(text: S(c.category), tone: .yellow)
+                Spacer(minLength: 0)
+                Tag(text: c.stateText, tone: c.isClosed ? .grey : c.applyDeadline != nil ? .green : .cream)
+                WantButton(on: c.wanted == true, busy: busy, action: want)
             }
-            Text(c.metaLine).font(.caption).foregroundStyle(Color.secondary)
-            if let g = c.gapText { Text(g).font(.caption).foregroundStyle(Color.red) }
+            Text(c.displayName).font(.title3.weight(.heavy)).foregroundStyle(Fomo.ink).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 2) {
+                if let d = c.applyDeadline {
+                    (Text(F("報名截止 {0}", Fmt.md(d)) + " · ") + Text(Fmt.leftText(c.daysLeft)).foregroundStyle(c.urgent ? Fomo.orangeDark : Fomo.muted).fontWeight(c.urgent ? .heavy : .regular))
+                } else { T("報名日期未公告") }
+                Text(c.sizeText)
+            }
+            .font(.footnote).foregroundStyle(Fomo.muted)
+            FlowLayout(spacing: 6) {
+                if c.advisorRequired == true { Tag(text: L("需指導老師"), tone: .blue) }
+                ForEach(c.skills.prefix(3)) { s in Tag(text: S(s.name)) }
+            }
+            HStack(alignment: .center, spacing: 8) {
+                if let t = myTeam { Tag(text: F("我的隊伍：{0}", t.title), tone: .peach) }
+                else if teams > 0 { Text(F("{0} 隊正在找人", teams)).font(.subheadline.weight(.heavy)).foregroundStyle(Fomo.ink) }
+                else { T(c.isClosed ? "報名已截止" : "還沒有隊伍").font(.caption).foregroundStyle(Fomo.muted) }
+                Spacer(minLength: 0)
+                Button(L("看這場比賽")) { app.push(.competition(c.id)) }.buttonStyle(.fomo(.white, small: true))
+            }
         }
+        .card()
+        .contentShape(Rectangle())
+        .onTapGesture { app.push(.competition(c.id)) }
     }
 }
 
+/// ☆ 想參加／★ 想參加
+struct WantButton: View {
+    let on: Bool
+    let busy: Bool
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Text(on ? L("★ 想參加") : L("☆ 想參加")).font(.caption.weight(.heavy)).foregroundStyle(Fomo.ink)
+                .padding(.horizontal, 12).frame(minHeight: 32)
+                .background(on ? Fomo.yellow : Fomo.card).clipShape(Capsule())
+                .overlay { Capsule().stroke(on ? Fomo.ink : Fomo.line, lineWidth: 1.5) }
+                .frame(minHeight: 44)
+        }
+        .buttonStyle(.plain).disabled(busy).opacity(busy ? 0.6 : 1)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+/// 比賽頁：規則、需要的能力、官方報名連結、正在找人的隊伍
 struct CompetitionDetailView: View {
     @EnvironmentObject var app: AppState
     let id: Int
     @State private var c: Competition?
-    @State private var team: TeammatesResult?
-    @State private var teachers: TeachersResult?
-    @State private var invitees: Set<Int> = []
-    @State private var advisor: Int?
-    @State private var action: AssistantAction?
+    @State private var teams: [TeamCard] = []
     @State private var busy = false
+    @State private var applying: TeamCard?
 
     var body: some View {
-        List {
+        PageScroll {
             if let c = c {
                 info(c)
-                Section("所需技能") { FlowLayout { ForEach(c.skills) { s in SkillChip(name: s.name, level: s.minLevel, required: s.importance == "CORE", atLeast: true) } } }
-                if c.fit != nil {
-                    fitSection(c)
-                    if !c.isClosed { teamSection; teacherSection; if team != nil { draftSection } }
-                }
-            } else { ProgressView() }
+                teamList(c)
+                if !c.isClosed { teacherCard(c) }
+                side(c)
+            } else { LoadingRow() }
         }
-        .navigationTitle("競賽").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle(c?.displayName ?? L("找比賽")).navigationBarTitleDisplayMode(.inline)
         .task { await load() }
+        .refreshable { await load() }
+        .sheet(item: $applying) { t in ApplySheet(team: t) { await load() } }
     }
 
-    private func info(_ c: Competition) -> some View {
-        Section {
-            Text(c.name).font(.headline)
-            LabeledContent("主辦", value: c.organizer ?? "—")
-            LabeledContent("報名", value: c.deadlineText)
-            LabeledContent("隊伍", value: c.teamText)
-            if let d = c.description, !d.isEmpty { Text(d).font(.caption).foregroundStyle(Color.secondary) }
-            if let n = c.eligibilityNote, !n.isEmpty { Text("資格：" + n).font(.caption).foregroundStyle(Color.secondary) }
-            if let url = c.link { Link("官方網站", destination: url).font(.caption) }
-        } footer: { Text(c.checkedText) }
+    @ViewBuilder private func info(_ c: Competition) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            FlowLayout(spacing: 6) { Tag(text: S(c.category), tone: .yellow); Tag(text: L(Labels.level[c.level] ?? c.level)) }
+            Text(c.displayName).font(.title.weight(.black)).foregroundStyle(Fomo.ink).fixedSize(horizontal: false, vertical: true)
+            if !c.shortName.isEmpty && c.shortName != c.name { Text(c.name).font(.subheadline.weight(.heavy)).foregroundStyle(Fomo.ink).fixedSize(horizontal: false, vertical: true) }
+            if let o = c.organizer, !o.isEmpty { Text(o).font(.footnote).foregroundStyle(Fomo.muted).fixedSize(horizontal: false, vertical: true) }
+            if let d = c.description, !d.isEmpty { Text(d).font(.subheadline).foregroundStyle(Fomo.ink).lineSpacing(4).fixedSize(horizontal: false, vertical: true) }
+            T("這場比賽需要的能力").font(.subheadline.weight(.heavy)).foregroundStyle(Fomo.ink).padding(.top, 4)
+            FlowLayout(spacing: 6) {
+                ForEach(c.skills) { s in Tag(text: (c.have.contains(s.skillId) ? "✓ " : "") + S(s.name), tone: c.have.contains(s.skillId) ? .green : .cream) }
+            }
+            Text(c.haveText).font(.footnote).foregroundStyle(Fomo.muted).fixedSize(horizontal: false, vertical: true)
+            if let w = c.warningText { Text(w).font(.footnote.weight(.heavy)).foregroundStyle(Fomo.orangeDark).fixedSize(horizontal: false, vertical: true) }
+            HStack(spacing: 8) {
+                Tile(key: L("報名截止"), value: c.applyDeadline.map { Fmt.md($0) } ?? L("未公告"), note: Fmt.leftText(c.daysLeft), urgent: c.urgent)
+                Tile(key: L("每隊人數"), value: Fmt.teamSize(c.teamMin, c.teamMax), note: c.sizeNote)
+                Tile(key: L("指導老師"), value: c.advisorText, note: c.eventText)
+            }
+            if let url = c.link {
+                Link(destination: url) { Label(L("官方網站與報名"), systemImage: "arrow.up.right.square") }.buttonStyle(.fomo(.white, block: true))
+            }
+            Button(action: { Task { await toggleWant(c) } }) { Text(c.wanted == true ? L("★ 已加入想參加的比賽（按一下移除）") : L("☆ 想參加這場比賽")) }
+                .buttonStyle(.fomo(c.wanted == true ? .white : .primary, block: true)).disabled(busy)
+            T("加入之後，個人頁的「成長方向」會先列這場比賽還缺哪些技能。").font(.caption).foregroundStyle(Fomo.muted).fixedSize(horizontal: false, vertical: true)
+            Text(c.checkedText).font(.caption).foregroundStyle(Fomo.muted).fixedSize(horizontal: false, vertical: true)
+            if let a = c.attribution, !a.isEmpty { Text(Fmt.linked(a)).font(.caption).foregroundStyle(Fomo.muted).tint(Fomo.orangeDark).fixedSize(horizontal: false, vertical: true) }
+        }
+        .card()
     }
 
-    private func fitSection(_ c: Competition) -> some View {
-        Section("競賽 Agent・我的契合度") {
-            LabeledContent("契合度", value: c.fitText)
-            ForEach(c.blockedBy ?? [], id: \.self) { b in Text(b).font(.caption).foregroundStyle(Color.red) }
-            if let s = c.strengthText { Text(s).font(.caption) }
-            if let w = c.weaknessText { Text(w).font(.caption).foregroundStyle(Color.orange) }
-            if let g = c.gapText { Text(g).font(.caption).foregroundStyle(Color.red) }
+    @ViewBuilder private func teamList(_ c: Competition) -> some View {
+        HStack(spacing: 10) {
+            T("正在找人的隊伍").font(.title3.weight(.black)).foregroundStyle(Fomo.ink)
+            Tag(text: F("{0} 隊", teams.count))
+        }
+        if teams.isEmpty {
+            EmptyState(title: L("這場比賽還沒有隊伍在找人"), pose: nil).softCard()
+        }
+        ForEach(teams) { t in
+            TeamListRow(t: t, hasTeam: c.myTeam != nil) { applying = t }
         }
     }
 
-    private var teamSection: some View {
-        Section("學生 Agent・互補隊友") {
-            if let t = team {
-                if let s = t.suggestionText { Text(s).font(.caption) }
-                if t.candidates.isEmpty { Text("目前沒有能補上缺口、時間也配合得上的同學。").font(.caption).foregroundStyle(Color.secondary) }
-                ForEach(t.candidates) { x in
-                    Button { toggle(x.userId) } label: {
-                        HStack(alignment: .top) {
-                            Image(systemName: invitees.contains(x.userId) ? "checkmark.circle.fill" : "circle").foregroundStyle(Color.accentColor)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(x.headline).foregroundStyle(Color.primary)
-                                Text(x.why).font(.caption).foregroundStyle(Color.secondary)
-                            }
-                            Spacer()
-                            Text(Fmt.score(x.score)).font(.subheadline.weight(.semibold)).foregroundStyle(Color.primary)
-                        }
-                    }
-                }
-            } else { Button("找技能互補的隊友") { Task { await findTeam() } }.disabled(busy) }
+    @ViewBuilder private func teacherCard(_ c: Competition) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            T(c.advisorRequired == true ? "這場比賽需要指導老師" : "想找老師指導？").font(.headline.weight(.heavy)).foregroundStyle(Fomo.ink)
+            T("「找老師」會把全部老師依這場比賽需要的能力排好。老師不是平台使用者，要自己從系所網頁聯絡。").font(.footnote).foregroundStyle(Fomo.muted).fixedSize(horizontal: false, vertical: true)
+            Button(L("找專長相符的老師")) { Task { await app.open(link: "/teachers?competition=\(c.id)") } }.buttonStyle(.fomo(.white, small: true))
+        }
+        .softCard()
+    }
+
+    @ViewBuilder private func side(_ c: Competition) -> some View {
+        if let mine = c.myTeam {
+            VStack(alignment: .leading, spacing: 8) {
+                T("你已經有隊了").font(.title3.weight(.black)).foregroundStyle(Fomo.ink)
+                Text(F("同一場比賽只能參加一隊。你在「{0}」（{1}）。", mine.title, Labels.statusName(mine.status))).font(.subheadline).foregroundStyle(Fomo.ink).fixedSize(horizontal: false, vertical: true)
+                Button(L("到我的隊伍")) { app.push(.team(mine.id), on: .teams) }.buttonStyle(.fomo(.primary, block: true))
+            }
+            .card()
+        } else if !c.canOpen {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(c.cannotOpen.title).font(.headline.weight(.heavy)).foregroundStyle(Fomo.ink)
+                Text(c.cannotOpen.note).font(.footnote).foregroundStyle(Fomo.muted).fixedSize(horizontal: false, vertical: true)
+            }
+            .softCard()
         }
     }
 
-    private var teacherSection: some View {
-        Section {
-            if let t = teachers {
-                if t.teachers.isEmpty { Text("目前沒有專長相符的老師。").font(.caption).foregroundStyle(Color.secondary) }
-                ForEach(t.teachers) { x in
-                    Button { advisor = (advisor == x.teacherId ? nil : x.teacherId) } label: {
-                        HStack(alignment: .top) {
-                            Image(systemName: advisor == x.teacherId ? "largecircle.fill.circle" : "circle").foregroundStyle(Color.accentColor)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(x.headline).foregroundStyle(Color.primary)
-                                Text(x.why).font(.caption).foregroundStyle(Color.secondary)
-                                if let ct = x.confirmText { Text(ct).font(.caption).foregroundStyle(Color.orange) }
-                            }
-                            Spacer()
-                            Text(Fmt.score(x.fit)).font(.subheadline.weight(.semibold)).foregroundStyle(Color.primary)
-                        }
-                    }
-                }
-            } else { Button("找指導老師") { Task { await findTeachers() } }.disabled(busy) }
-        } header: { Text("教師 Agent・指導老師") } footer: { Text("教師資料來自系所公開網頁；平台不會替你聯絡老師，請自行聯絡並確認。") }
+    private func load() async {
+        let ok = await app.run {
+            async let comp = app.api.get("/competitions/\(id)", as: Competition.self)
+            async let wall = app.api.get("/cases/wall?competitionId=\(id)", as: [TeamCard].self)
+            let (a, b) = try await (comp, wall)
+            c = a; teams = b
+        }
+        if !ok && c == nil { app.popToRoot(.competitions) }
     }
 
-    private var draftSection: some View {
-        Section("組隊（待確認動作）") {
-            if let a = action {
-                ActionCardView(actionId: a.id, title: a.title, status: a.status, payload: a.payload, result: a.result, onChanged: { Task { await refreshAction() } })
-            } else {
-                Button(invitees.isEmpty ? "起草公開招募的組隊案件" : "用勾選的 \(invitees.count) 位起草組隊案件") { Task { await draft() } }.disabled(busy)
+    private func toggleWant(_ current: Competition) async {
+        busy = true; defer { busy = false }
+        await app.run {
+            let r: WantResult
+            if current.wanted == true { r = try await app.api.delete("/me/wanted-competitions/\(id)", as: WantResult.self) }
+            else { r = try await app.api.put("/me/wanted-competitions/\(id)", as: WantResult.self) }
+            c?.wanted = r.wanted
+            app.notify(r.message, .success)
+        }
+    }
+}
+
+/// 比賽頁裡的一支隊伍：隊名、隊長、人數、想找的技能、可以做的事
+struct TeamListRow: View {
+    @EnvironmentObject var app: AppState
+    let t: TeamCard
+    /// 我在這場比賽已經有隊了
+    let hasTeam: Bool
+    let apply: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(t.title).font(.headline.weight(.heavy)).foregroundStyle(Fomo.ink)
+            Text(t.ownerLine + " · " + t.countLine).font(.footnote).foregroundStyle(Fomo.muted).fixedSize(horizontal: false, vertical: true)
+            if let intro = t.intro, !intro.isEmpty { Text(intro).font(.subheadline).foregroundStyle(Fomo.ink).fixedSize(horizontal: false, vertical: true) }
+            FlowLayout(spacing: 6) {
+                ForEach(t.skills) { s in Tag(text: S(s.name), mark: s.required ? L("必") : nil) }
+                if let f = t.fit, f.passed { ForEach(f.tags, id: \.self) { g in Tag(text: S(g), tone: .green) } }
+            }
+            HStack {
+                Spacer(minLength: 0)
+                if t.my.isOwner || t.my.isMember { Button(L("我的隊伍")) { app.push(.team(t.id), on: .teams) }.buttonStyle(.fomo(.white, small: true)) }
+                else if let p = t.my.pending { Button(t.pendingText ?? "") { Task { await app.open(link: "/messages?e=\(p.id)") } }.buttonStyle(.fomo(.white, small: true)) }
+                else if let f = t.fit, f.passed, !hasTeam { Button(L("申請加入"), action: apply).buttonStyle(.fomo(.primary, small: true)) }
+                else if hasTeam { T("你已經有隊了").font(.caption).foregroundStyle(Fomo.muted) }
+                else if let f = t.fit, let why = f.blocked.first { Text(S(why)).font(.caption).foregroundStyle(Fomo.muted).multilineTextAlignment(.trailing).fixedSize(horizontal: false, vertical: true) }
             }
         }
+        .softCard()
+    }
+}
+
+/// 申請加入一支隊伍：可以附一句話；送出後開一個和隊長的對話
+struct ApplySheet: View {
+    @EnvironmentObject var app: AppState
+    @Environment(\.dismiss) private var dismiss
+    let team: TeamCard
+    let done: () async -> Void
+    @State private var note = ""
+    @State private var busy = false
+    @State private var error = ""
+
+    var body: some View {
+        NavigationStack {
+            PageScroll {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(team.title).font(.title3.weight(.black)).foregroundStyle(Fomo.ink)
+                    Text(team.ownerLine + " · " + team.countLine).font(.footnote).foregroundStyle(Fomo.muted).fixedSize(horizontal: false, vertical: true)
+                    LabeledField(label: L("想跟隊長說的話（選填）"), hint: L("送出後會開一個和隊長的對話，可以先聊再決定。")) {
+                        TextField(L("例：我做過兩次提案簡報，週末都有空。"), text: $note, axis: .vertical).lineLimit(3...6).padding(.vertical, 10).fieldBox()
+                    }
+                    if !error.isEmpty { Text(error).font(.footnote.weight(.heavy)).foregroundStyle(Fomo.orangeDark).fixedSize(horizontal: false, vertical: true) }
+                    Button(action: { Task { await send() } }) { Text(busy ? L("處理中…") : L("送出申請")) }.buttonStyle(.fomo(.primary, block: true)).disabled(busy)
+                }
+                .card()
+            }
+            .navigationTitle(L("申請加入")).navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(L("先不要")) { dismiss() } } }
+        }
+        .onChange(of: note) { _, new in if new.count > 300 { note = String(new.prefix(300)) } }
     }
 
-    private func toggle(_ uid: Int) { if invitees.contains(uid) { invitees.remove(uid) } else { invitees.insert(uid) } }
-
-    private func load() async { _ = await app.run { c = try await app.api.get("/competitions/\(id)", as: Competition.self) } }
-
-    private func findTeam() async {
-        busy = true
-        _ = await app.run { team = try await app.api.post("/agents/teammates", AgentRequest(competitionId: id, limit: 8), as: TeammatesResult.self) }
-        invitees = Set((team?.suggestedTeam.picks ?? []).map { $0.userId })
-        busy = false
-    }
-
-    private func findTeachers() async {
-        busy = true
-        _ = await app.run { teachers = try await app.api.post("/agents/teachers", AgentRequest(competitionId: id, limit: 5), as: TeachersResult.self) }
-        busy = false
-    }
-
-    private func draft() async {
-        busy = true
-        let body = DraftTeamBody(competitionId: id, inviteUserIds: Array(invitees), advisorTeacherId: advisor, hoursPerWeek: nil)
-        _ = await app.run { action = try await app.api.post("/assistant/actions/draft-team", body, as: AssistantAction.self) }
-        busy = false
-    }
-
-    private func refreshAction() async {
-        guard let a = action else { return }
-        _ = await app.run { action = try await app.api.get("/assistant/actions/\(a.id)", as: AssistantAction.self) }
+    private func send() async {
+        guard let role = team.fit?.roleId ?? team.roles.first?.id else { return }
+        busy = true; defer { busy = false }
+        do {
+            let text = note.trimmingCharacters(in: .whitespacesAndNewlines)
+            let e = try await app.api.post("/roles/\(role)/engagements", EngagementBody(direction: "APPLY", userId: nil, message: text.isEmpty ? nil : text), as: EngagementCreated.self)
+            dismiss()
+            app.notify(L("申請送出了，可以先和隊長聊聊"), .success)
+            await done()
+            await app.open(link: "/messages?e=\(e.id)")
+        } catch { self.error = error.localizedDescription }
     }
 }
