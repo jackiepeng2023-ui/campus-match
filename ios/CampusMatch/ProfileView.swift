@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 個人頁：我的個人履歷。「履歷總覽」是別人看到的樣子；成績與分數只有自己看得到
+/// 個人頁：我的個人履歷。「履歷總覽」是別人看到的樣子、「編輯履歷」分七段、「成長方向」看缺口與 AI 成長建議；成績與分數只有自己看得到
 struct ProfileView: View {
     @EnvironmentObject var app: AppState
     @State private var resume: Resume?
@@ -8,10 +8,15 @@ struct ProfileView: View {
     var body: some View {
         PageScroll {
             PageHeader(title: L("我的個人履歷"), lead: L("「履歷總覽」是別人看到的樣子。成績與分數只有你自己看得到。")) { Squirrel(pose: .head, size: 76) }
-            if let r = resume { ResumeSheet(r: r) } else { LoadingRow() }
+            SegmentBar(options: [(ProfileTab.view, L("履歷總覽")), (ProfileTab.edit, L("編輯履歷")), (ProfileTab.growth, L("成長方向"))], selection: $app.profileTab)
+            switch app.profileTab {
+            case .view: if let r = resume { ResumeSheet(r: r) } else { LoadingRow() }
+            case .edit: ProfileEditView { resume = nil }
+            case .growth: GrowthView()
+            }
         }
-        .task { await load() }
-        .refreshable { await load() }
+        .task(id: app.profileTab) { if app.profileTab == .view && resume == nil { await load() } }
+        .refreshable { if app.profileTab == .view { await load() } }
     }
 
     private func load() async {

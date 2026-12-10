@@ -60,6 +60,17 @@ final class AppState: ObservableObject {
     @Published var teacherCompetition: Int?
     /// 找隊友那一格停在「找同學」（否則是「找隊伍」）
     @Published var teamsPeople = false
+    /// 「找同學」一打開要先篩哪一項技能（成長方向的「找會這項技能的隊友」帶過來）
+    @Published var peopleSkill: Int?
+    /// 個人頁停在哪一個分頁、編輯履歷停在哪一段
+    @Published var profileTab = ProfileTab.view
+    @Published var profileSection = EditSection.basic
+    /// 個人管理中心停在「帳號設定」（否則是「我的找隊友」）
+    @Published var accountSettings = false
+    /// 找比賽那一格要不要打開「投稿比賽」
+    @Published var showSubmit = false
+    /// AI 助理上一次開著的對話：離開去看比賽、履歷再回來，接著原本的對話（不影響畫面，不用 @Published）
+    var assistantSession: Int?
     /// 目前開著的對話：這個對話的新訊息不算未讀
     var activeConversation: Int?
 
@@ -109,6 +120,7 @@ final class AppState: ObservableObject {
         me = nil
         conversations = []; convLoaded = false; unread = 0
         paths = [:]; tab = .competitions
+        teamsPeople = false; peopleSkill = nil; profileTab = .view; profileSection = .basic; accountSettings = false; showSubmit = false; assistantSession = nil
     }
 
     /// 登入後連上即時通道、載入對話列表
@@ -229,13 +241,20 @@ final class AppState: ObservableObject {
         case .team(let id): paths[.teams] = [.team(id)]; tab = .teams
         case .review(let id): paths[.teams] = [.team(id), .review(id)]; tab = .teams
         case .teams: teamsPeople = false; paths[.teams] = []; tab = .teams
-        case .people: teamsPeople = true; paths[.teams] = []; tab = .teams
+        case .people(let skill): teamsPeople = true; peopleSkill = skill; paths[.teams] = []; tab = .teams
         case .competition(let id): paths[.competitions] = [.competition(id)]; tab = .competitions
         case .competitions: paths[.competitions] = []; tab = .competitions
+        case .submissions: showSubmit = true; paths[.competitions] = []; tab = .competitions
         case .teachers(let competition): teacherCompetition = competition; paths[.teachers] = []; tab = .teachers
         case .resume(let id): push(.resume(id))
-        case .profile: paths[.profile] = []; tab = .profile
-        case .account: push(.account)
+        case .profile: profileTab = .view; paths[.profile] = []; tab = .profile
+        case .profileEdit(let section):
+            profileTab = .edit
+            if let s = section.flatMap({ EditSection(rawValue: $0) }) { profileSection = s }
+            paths[.profile] = []; tab = .profile
+        case .growth: profileTab = .growth; paths[.profile] = []; tab = .profile
+        case .account: accountSettings = false; push(.account)
+        case .accountSettings: accountSettings = true; push(.account)
         case .notifications: push(.notifications)
         case .assistant: push(.assistant)
         case .unknown: return false

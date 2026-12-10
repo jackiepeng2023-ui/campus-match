@@ -2,7 +2,9 @@
 """畫面快照工具的示範資料。
 
 對一台 Demo 模式的後端把主線走一遍（開隊、申請、邀請、洽談、成隊、報名追蹤、標記已報名），
-在幾個時間點把幾位示範同學看到的 API 回應存成檔案，並產生要拍哪些畫面的清單：
+在幾個時間點把幾位示範同學看到的 API 回應存成檔案，並產生要拍哪些畫面的清單。
+個人頁（編輯履歷、成長方向）、個人管理中心、互評、AI 助理、投稿比賽的資料也在這裡存。
+後端有接語言模型（或本機的測試替身 backend/tools/mock_anthropic.py）時，會多存「請 AI 回答」的確認視窗與回答兩個畫面；沒接就略過：
 
     fixtures/<角色>/index.json     「GET /cases/wall?mine=true」→ 檔名，另外記下當時的伺服器時間
     fixtures/<角色>/*.json         回應原文
@@ -14,7 +16,7 @@
 
 App 這一邊怎麼用這些檔案，見 ios/CampusMatch/DevShots.swift 與 ios/Checks/README.md。
 """
-import json, os, re, shutil, sys, urllib.error, urllib.parse, urllib.request
+import json, os, re, shutil, sys, time, urllib.error, urllib.parse, urllib.request
 
 BASE = (sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8080").rstrip("/") + "/api/v1"
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -79,6 +81,15 @@ class Persona:
         self.clock = clock or self.clock
         return out
 
+    def post(self, path, body):
+        """存下一筆 POST 回應。畫面快照模式不會真的送出資料，App 按下按鈕拿到的是這裡存的回應（只看路徑，不比對送出的內容）"""
+        status, out, raw, clock = call("POST", path, body, self.token, expect=200)
+        k = key("POST", path)
+        file = "POST_" + re.sub(r"[^A-Za-z0-9=._-]+", "_", k[5:]).strip("_") + ".json"
+        with open(os.path.join(self.dir, file), "wb") as f: f.write(raw)
+        self.routes[k] = file
+        return out
+
     def chat(self, conv):
         """對話頁：對話、訊息、隊伍群組的隊伍或洽談對象的履歷"""
         d = self.get(f"/conversations/{conv}")
@@ -92,12 +103,51 @@ class Persona:
             json.dump({"note": self.note, "serverTime": self.clock, "routes": dict(sorted(self.routes.items()))}, f, ensure_ascii=False, indent=1)
 
 
+REAL = set()        # 存檔前換掉的老師姓名：最後再掃一次所有檔案，確認沒有漏掉的
+ALIAS = "甲乙丙丁戊己庚辛壬癸子丑"
+
+
 def teachers(out):
     """老師是真實的公開資料（姓名、官網連結、指導紀錄）。示範資料檔不另外留一份，存檔前換成代稱；職稱、系所、專長照舊，畫面才看得出排序的依據"""
     for i, t in enumerate(out.get("items", [])):
-        t["name"] = "示範老師" + "甲乙丙丁戊己庚辛壬癸子丑"[i % 12]
+        REAL.add(t["name"])
+        t["name"] = "示範老師" + ALIAS[i % 12]
         t["profileUrl"] = "https://example.edu/teachers/%d" % (i + 1)
         if t.get("coaching"): t["coaching"] = "指導學生競賽／獲獎紀錄（官網列 2 筆）：這是示範用的文字，不是真實紀錄。"
+
+
+def assistant(out):
+    """AI 助理的一個對話。老師卡片同樣是真實的公開資料：姓名換成代稱（回覆文字、步驟摘要裡提到的也一起換），連結換成示範網址"""
+    names = {}
+    for m in out.get("messages", []):
+        for c in m.get("cards") or []:
+            for t in c.get("teachers", []) if c.get("type") == "teachers" else []:
+                if t["name"] not in names: names[t["name"]] = "示範老師" + ALIAS[len(names) % 12]
+                n = list(names).index(t["name"]) + 1
+                for k in ("profileUrl", "sourceUrl"):
+                    if t.get(k): t[k] = "https://example.edu/teachers/%d" % n
+                for k in ("coaching", "research"):
+                    if t.get(k): t[k] = "這是示範用的文字，不是真實紀錄。"
+    REAL.update(names)
+
+    def walk(x):
+        if isinstance(x, str):
+            for real, fake in names.items(): x = x.replace(real, fake)
+            return x
+        if isinstance(x, list): return [walk(v) for v in x]
+        if isinstance(x, dict): return {k: walk(v) for k, v in x.items()}
+        return x
+    new = walk(dict(out)); out.clear(); out.update(new)
+
+
+def ask(token, text, session=None):
+    """問 AI 助理一句，等它做完；回傳（對話編號, 那一則回覆）"""
+    posted = call("POST", "/assistant/messages", {"sessionId": session, "text": text}, token, expect=200)[1]
+    for _ in range(400):
+        m = call("GET", f"/assistant/messages/{posted['assistantMessageId']}", None, token, expect=200)[1]
+        if m["status"] != "RUNNING": return posted["sessionId"], m
+        time.sleep(0.3)
+    sys.exit("AI 助理超過兩分鐘沒有完成")
 
 
 def tabs(p, competition=None):
@@ -131,6 +181,19 @@ def main():
 
     # ---- a：江筱涵剛登入（示範資料的起點：收到一筆邀請、有一支結束的隊伍等她給回饋）----
     A = login(1)
+    # 先讓她有東西可以看：兩場想參加的比賽、一筆等審核和一筆被退回的投稿、問過 AI 助理兩次
+    for c in [c for c in call("GET", "/competitions?status=open", None, A, expect=200)[1] if (c.get("daysLeft") or 0) > 5][:2]:
+        call("PUT", f"/me/wanted-competitions/{c['id']}", {}, A, expect=200)
+    for name, link in [("校園永續創意提案競賽", "https://example.edu/contest/green"), ("全國大專院校服務設計競賽", "https://example.edu/contest/service")]:
+        call("POST", "/me/competition-submissions", {"name": name, "organizer": "示範主辦單位", "url": link, "applyDeadline": "2027-03-15", "teamMin": 2, "teamMax": 5,
+                                                     "advisorRequired": None, "category": None, "description": "示範用的投稿。"}, A, expect=200)
+    sent = call("GET", "/me/competition-submissions", None, A, expect=200)[1]["items"]
+    call("PUT", f"/admin/competitions/{next(x['id'] for x in sent if x['name'].startswith('全國'))}/reject", {"note": "官方網址打不開，請確認網址後再投一次。"}, admin, expect=200)
+    session, plan = ask(A, "我想參加比賽，幫我規劃")
+    picked = next((c["recommended"][0] for c in plan.get("cards") or [] if c.get("type") == "competitions" and c.get("recommended")), None)
+    if picked: ask(A, "「%s」適合我嗎？" % (picked.get("shortName") or picked["name"]), session)
+    ask(A, "我的技能強弱項是什麼？")
+
     a = Persona("a", A, "student001 剛登入：收到一筆邀請、有一支已結束的隊伍等她給回饋")
     comps, wall, _ = tabs(a)
     open_comps = [c for c in comps if not c.get("isClosed") and c.get("status") != "CLOSED"]
@@ -146,6 +209,30 @@ def main():
     someone = talk["peer"]["id"]
     if joinable: a.get(f"/cases/{joinable['id']}")
     a.get("/people?page=1&size=20", bare=True)
+    # 個人頁：編輯履歷（收到的互評、科目清單）、成長方向（想參加的比賽、系統推薦、AI 成長建議）
+    a.get("/me/reviews")
+    dep, deg = a.me["departmentId"], a.me["degree"]
+    year = a.get(f"/courses/options?departmentId={dep}&degree={deg}").get("nearestYear")
+    if year: a.get(f"/courses?departmentId={dep}&degree={deg}&entryYear={year}&requirement=REQUIRED")
+    a.get("/me/wanted-competitions")
+    a.get("/agents/competitions?limit=6")
+    advice = a.get("/me/growth-advice/status")
+    want = {"goal": "畢業後成為前端工程師", "question": "下學期該補什麼、該參加哪種比賽？"}
+    a.post("/me/growth-prompt", want)
+    if advice["available"]:
+        preview = a.post("/me/growth-advice/preview", dict(want, sections=[x["key"] for x in advice["sections"]]))
+        a.post("/me/growth-advice", dict(want, sections=[x["key"] for x in advice["sections"]], digest=preview["digest"]))
+    else: print("這台後端沒有接上語言模型（%s）：略過「請 AI 回答」的確認視窗與回答兩個畫面" % advice.get("reason"))
+    # 個人管理中心、互評、投稿、AI 助理
+    a.get("/me/engagements")
+    ended = next((t for t in a.get("/cases?member=true") if t["status"] == "CLOSED" and (t.get("pendingReviews") or 0) > 0), None)
+    if ended:
+        a.get(f"/cases/{ended['id']}/reviews/pending")
+        a.get(f"/cases/{ended['id']}")
+    a.get("/me/competition-submissions")
+    a.get("/assistant/status")
+    a.get("/assistant/sessions")
+    a.get(f"/assistant/sessions/{session}", scrub=assistant)
     tour += [
         {"name": "10-competitions", "persona": "a", "link": "/competitions", "pages": 3},
         {"name": "11-competition", "persona": "a", "link": f"/competitions/{target['id']}", "pages": 3},
@@ -157,8 +244,26 @@ def main():
         {"name": "50-notifications", "persona": "a", "link": "/notifications"},
         {"name": "60-profile", "persona": "a", "link": "/profile", "pages": 4},
         {"name": "61-resume", "persona": "a", "link": f"/users/{someone}", "pages": 3},
-        {"name": "70-account", "persona": "a", "link": "/account", "pages": 2},
+        {"name": "70-account", "persona": "a", "link": "/account", "pages": 3},
+        {"name": "16-submit", "persona": "a", "link": "/competitions?submit=1", "pages": 3},
+        {"name": "62-edit-basic", "persona": "a", "link": "/profile?tab=edit&sec=basic", "pages": 2},
+        {"name": "63-edit-skills", "persona": "a", "link": "/profile?tab=edit&sec=skills", "flags": ["evidence"], "pages": 3},
+        {"name": "64-edit-records", "persona": "a", "link": "/profile?tab=edit&sec=records", "pages": 2},
+        {"name": "65-edit-awards", "persona": "a", "link": "/profile?tab=edit&sec=awards", "pages": 2},
+        {"name": "66-edit-prefs", "persona": "a", "link": "/profile?tab=edit&sec=prefs", "pages": 3},
+        {"name": "67-edit-grades", "persona": "a", "link": "/profile?tab=edit&sec=grades", "flags": ["courses"], "pages": 3},
+        {"name": "68-edit-reviews", "persona": "a", "link": "/profile?tab=edit&sec=reviews", "pages": 2},
+        {"name": "69-growth", "persona": "a", "link": "/profile?tab=growth", "pages": 5},
+        {"name": "69-growth-prompt", "persona": "a", "link": "/profile?tab=growth", "flags": ["prompt"], "pages": 7},
+        {"name": "71-account-settings", "persona": "a", "link": "/account?tab=settings", "pages": 3},
+        {"name": "80-assistant", "persona": "a", "link": "/assistant"},
+        {"name": "81-assistant-session", "persona": "a", "link": "/assistant", "flags": [f"session={session}"], "pages": 8},
+        {"name": "82-assistant-history", "persona": "a", "link": "/assistant", "flags": ["history"]},
     ]
+    if ended: tour.append({"name": "73-review", "persona": "a", "link": f"/cases/{ended['id']}/review", "pages": 3})
+    if advice["available"]:
+        tour += [{"name": "69-growth-advice", "persona": "a", "link": "/profile?tab=growth", "flags": ["advice"], "pages": 3},
+                 {"name": "69-growth-answer", "persona": "a", "link": "/profile?tab=growth", "flags": ["answer"], "pages": 7}]
     if joinable:
         tour += [{"name": "13-apply", "persona": "a", "link": f"/competitions/{busy['id']}", "flags": [f"apply={joinable['id']}"]},
                  {"name": "27-team-peek", "persona": "a", "link": "/teams", "flags": [f"peek={joinable['id']}"], "pages": 2}]
@@ -225,6 +330,7 @@ def main():
         {"name": "44-chat-applicant", "persona": "o", "link": f"/messages/{talkAB}"},
         {"name": "45-chat-team", "persona": "o", "link": f"/messages/{groupA}"},
         {"name": "51-notifications-owner", "persona": "o", "link": "/notifications"},
+        {"name": "72-account-owner", "persona": "o", "link": "/account", "pages": 2},
     ]
     o.close()
 
@@ -309,6 +415,10 @@ def main():
     with open(os.path.join(HERE, "tour.json"), "w", encoding="utf-8") as f:
         f.write("[\n" + ",\n".join(" " + json.dumps(s, ensure_ascii=False) for s in tour) + "\n]\n")
     call("POST", "/admin/reset", {}, admin, expect=200)
+    # 換掉的老師姓名不能留在任何一個檔案裡
+    leaked = sorted({os.path.relpath(os.path.join(d, f), OUT) for d, _, fs in os.walk(OUT) for f in fs
+                     if any(n in open(os.path.join(d, f), encoding="utf-8").read() for n in REAL)})
+    if leaked: sys.exit("這些檔案裡還有老師的真實姓名，沒有換成代稱：" + "、".join(leaked))
     files = sum(len(fs) for _, _, fs in os.walk(OUT))
     size = sum(os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(OUT) for f in fs)
     print(f"示範資料：{len(os.listdir(OUT))} 個角色、{files} 個檔案、{size // 1024} KB；要拍的畫面 {len(tour)} 步")

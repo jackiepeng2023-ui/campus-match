@@ -64,6 +64,7 @@ struct PeopleView: View {
             if page != 1 { page = 1 } else { await load() }
         }
         .onChange(of: page) { _, _ in if ready { Task { await load() } } }
+        .onChange(of: app.peopleSkill) { _, want in if let w = want, ready { skillId = w; app.peopleSkill = nil } }
         .task {
             for await event in app.events() {
                 guard ready else { continue }
@@ -88,6 +89,7 @@ struct PeopleView: View {
     /// 第一次先拿到我當隊長的隊伍；有的話預設依第一支隊伍排序
     private func start() async {
         if app.meta == nil { app.meta = try? await app.api.get("/meta", as: Meta.self) }
+        if let want = app.peopleSkill { skillId = want; app.peopleSkill = nil }
         await load()
         if let first = teams.first, caseId == 0 { caseId = first.caseId; await load() }
         ready = true

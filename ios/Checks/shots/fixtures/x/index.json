@@ -1,6 +1,6 @@
 {
  "note": "不能申請這一隊的人",
- "serverTime": "2026-12-08T06:33:36.052212044Z",
+ "serverTime": "2026-12-08T07:17:54.621795479Z",
  "routes": {
   "GET /cases/28": "../v/cases_28.json",
   "GET /cases/wall": "cases_wall.json",

@@ -52,6 +52,7 @@ struct CompetitionsView: View {
                 .softCard()
             } else {
                 Text(summary).font(.footnote).foregroundStyle(Fomo.muted).fixedSize(horizontal: false, vertical: true)
+                Button(L("找不到比賽？投稿一場")) { app.showSubmit = true }.buttonStyle(.fomo(.white, small: true))
                 LazyVStack(spacing: 14) {
                     ForEach(shown) { c in
                         CompetitionCardView(c: c, myTeam: mine[c.id], teams: counts[c.id] ?? 0, busy: wanting == c.id, want: { Task { await toggleWant(c) } }, open: { opening = OpenTarget(id: c.id) })
@@ -62,6 +63,8 @@ struct CompetitionsView: View {
         .task { await load() }
         .refreshable { await load() }
         .sheet(item: $opening) { o in OpenTeamSheet(competitionId: o.id) }
+        .sheet(isPresented: $app.showSubmit) { SubmitCompetitionSheet(categories: categories) }
+        .devOpen("submit", $app.showSubmit)
         .onChange(of: status) { _, _ in if !category.isEmpty && !categories.contains(category) { category = "" } }
     }
 

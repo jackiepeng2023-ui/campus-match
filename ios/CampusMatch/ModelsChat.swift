@@ -205,10 +205,10 @@ extension Conversation {
 /// 通知與系統訊息裡的連結：後端給的是網頁的路徑，App 依路徑換到對應的畫面
 enum AppLink: Equatable {
     case engagement(Int), conversation(Int), messages
-    case team(Int), review(Int), teams, people
-    case competition(Int), competitions
+    case team(Int), review(Int), teams, people(Int?)
+    case competition(Int), competitions, submissions
     case teachers(Int?)
-    case resume(Int), profile, account, notifications, assistant
+    case resume(Int), profile, profileEdit(String?), growth, account, accountSettings, notifications, assistant
     case unknown
 
     init(_ link: String?) {
@@ -225,12 +225,13 @@ enum AppLink: Equatable {
             else if let id = number { self = .conversation(id) }
             else { self = .messages }
         case "cases", "teams":
-            if let id = number { self = parts.count > 2 && parts[2] == "review" ? .review(id) : .team(id) } else { self = query["tab"] == "people" ? .people : .teams }
-        case "competitions": self = number.map { .competition($0) } ?? .competitions
+            if let id = number { self = parts.count > 2 && parts[2] == "review" ? .review(id) : .team(id) } else { self = query["tab"] == "people" ? .people(query["skill"].flatMap { Int($0) }) : .teams }
+        case "competitions": self = number.map { .competition($0) } ?? (query["submit"] != nil ? .submissions : .competitions)
         case "teachers": self = .teachers(query["competition"].flatMap { Int($0) })
         case "users": self = number.map { .resume($0) } ?? .unknown
-        case "profile", "growth": self = .profile
-        case "account": self = .account
+        case "profile": self = query["tab"] == "edit" ? .profileEdit(query["sec"]) : query["tab"] == "growth" ? .growth : .profile
+        case "growth": self = .growth
+        case "account": self = query["tab"] == "settings" ? .accountSettings : .account
         case "notifications": self = .notifications
         case "assistant": self = .assistant
         default: self = .unknown

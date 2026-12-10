@@ -43,6 +43,8 @@ struct Me: Codable, Identifiable {
     let unreadNotifications: Int
     /// 3.1：履歷與合作偏好、每週已經排掉的時數、帳號存的語言（zh-TW／en，沒存過是空的）
     let profile: Profile?; let committedHours: Int?; let locale: String?
+    /// 這個帳號的信箱收不收得到通知信（示範與測試帳號的信箱不是真的）
+    let emailNotifications: Bool?
     var isAdmin: Bool { role == "ADMIN" }
 }
 
@@ -66,6 +68,8 @@ struct Meta: Codable {
     let levelBands: [LevelBand]?; let certificateCatalog: [CatalogCertificate]?; let maxSkillsPerEvidence: Int?; let termsVersion: String?
     /// 3.1：示範模式的系統日期（登入頁會寫出來）；mailEnabled、pushEnabled 是伺服器有沒有設定寄信與推播
     let demo: Bool?; let demoDate: String?; let now: String?; let mailEnabled: Bool?; let pushEnabled: Bool?
+    /// 同一個對話幾分鐘內只寄一封新訊息的通知信
+    let mailMessageGapMinutes: Int?
 }
 
 // 正式科目表（GET /courses）：系所 × 學制 × 入學學年度；requirement = REQUIRED／ELECTIVE／GENERAL
@@ -279,6 +283,17 @@ enum Fmt {
         guard let d = date(s) else { return nil }
         let f = formatter("yyyy/MM/dd"); f.timeZone = TimeZone(identifier: "Asia/Taipei")
         return f.string(from: d)
+    }
+    /// 日期選擇器選的那一天 → 2026-12-08（用這台裝置的日曆：選到哪一天就是哪一天）
+    static func ymd(_ d: Date) -> String {
+        let c = Calendar.current.dateComponents([.year, .month, .day], from: d)
+        return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
+    }
+    /// 2026-12-08 → 日期選擇器用的 Date
+    static func ymdDate(_ s: String?) -> Date? {
+        let p = String((s ?? "").prefix(10)).split(separator: "-").compactMap { Int($0) }
+        guard p.count == 3 else { return nil }
+        return Calendar.current.date(from: DateComponents(year: p[0], month: p[1], day: p[2]))
     }
     /// 文字裡的網址做成可以點的連結（比賽的資料來源標示會帶授權條款的網址），其餘照原文顯示
     static func linked(_ text: String) -> AttributedString {

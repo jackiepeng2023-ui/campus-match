@@ -1,13 +1,13 @@
 {
  "note": "收到邀請的人：等她回覆",
- "serverTime": "2026-12-08T06:33:35.985808770Z",
+ "serverTime": "2026-12-08T07:17:54.535587488Z",
  "routes": {
   "GET /cases/28": "cases_28.json",
   "GET /cases/wall": "cases_wall.json",
   "GET /cases/wall?mine=true": "../a/cases_wall_mine=true.json",
   "GET /cases?member=true": "cases_member=true.json",
-  "GET /competitions": "../a/competitions.json",
-  "GET /competitions?status=open": "../a/competitions_status=open.json",
+  "GET /competitions": "../b/competitions.json",
+  "GET /competitions?status=open": "../b/competitions_status=open.json",
   "GET /conversations": "conversations.json",
   "GET /conversations/19": "conversations_19.json",
   "GET /conversations/19/messages": "conversations_19_messages_limit=50.json",

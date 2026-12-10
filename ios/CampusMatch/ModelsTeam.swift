@@ -165,7 +165,10 @@ struct MyReviews: Codable {
 
 // ---------- 學生投稿比賽（GET /me/competition-submissions）----------
 struct SubmissionList: Codable {
-    struct Item: Codable, Identifiable { let id: Int; let name: String; let status: String; let url: String?; let applyDeadline: String?; let note: String?; let createdAt: String? }
+    struct Item: Codable, Identifiable {
+        let id: Int; let name: String; let status: String; let organizer: String?; let url: String?; let applyDeadline: String?; let teamMin: Int?; let teamMax: Int?
+        let note: String?; let submittedAt: String?; let reviewedAt: String?
+    }
     let items: [Item]; let limit: Int; let pending: Int
 }
 

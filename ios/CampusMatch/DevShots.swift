@@ -150,6 +150,7 @@ enum DevShots {
             app.booting = true                               // 再回到啟動畫面：上一步的畫面整個拆掉，捲到哪裡、還沒回來的請求都不會帶到下一步
             await pause(0.5)
             app.paths = [:]; app.tab = .competitions; app.teacherCompetition = nil
+            app.showSubmit = false; app.teamsPeople = false; app.peopleSkill = nil; app.profileTab = .view; app.profileSection = .basic; app.accountSettings = false; app.assistantSession = nil
             if step.signedOut == true {
                 app.me = nil; persona = nil
             } else {

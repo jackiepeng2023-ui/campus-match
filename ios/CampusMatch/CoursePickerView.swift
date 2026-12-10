@@ -1,13 +1,14 @@
 import SwiftUI
 
-/// 從正式科目表點選科目、填入分數：系所（預設本系）× 學制 × 入學學年度 → 必修／選修／校共同·通識／搜尋全校
+/// 從正式科目表點選科目、填入分數（編輯履歷的「修課成績」裡）：系所（預設本系）× 學制 × 入學學年度 → 必修／選修／校共同・通識／搜尋全校
 struct CoursePickerView: View {
     @EnvironmentObject var app: AppState
-    @Environment(\.dismiss) private var dismiss
+    let me: Me
+    let saved: () -> Void
     @State private var departmentId = 0
     @State private var degree = "BACHELOR"
-    @State private var entryYear: Int? = nil
-    @State private var options: CourseOptions? = nil
+    @State private var entryYear = 0
+    @State private var options: CourseOptions?
     @State private var tab = "REQUIRED"
     @State private var query = ""
     @State private var courses: [Course] = []
@@ -15,96 +16,118 @@ struct CoursePickerView: View {
     @State private var pickedSkill: [Int: Int] = [:]        // courseId → 自填技能
     @State private var loading = false
     @State private var saving = false
-    private let tabs = [("REQUIRED", "必修"), ("ELECTIVE", "選修"), ("GENERAL", "通識"), ("SEARCH", "搜尋")]
 
-    var changed: [Course] {
+    /// 填了分數、而且和原本不一樣（或補了技能）的科目
+    private var changed: [Course] {
         courses.filter { c in
             guard let t = scores[c.id], let v = Int(t), (0...100).contains(v) else { return false }
             return v != c.myScore || pickedSkill[c.id] != nil
         }
     }
+    private var hint: String {
+        guard let o = options else { return "" }
+        if o.years.isEmpty { return L("這個系所／學制尚無科目表，可用「搜尋全校」找科目，或請管理員補登") }
+        if let mine = me.entryYear, !o.years.contains(mine), departmentId == me.departmentId {
+            return F("你的入學學年度 {0} 尚無科目表，顯示最接近的 {1} 學年度；可切換其他年度", mine, o.nearestYear ?? 0)
+        }
+        return ""
+    }
+    private var summary: String {
+        let names = changed.prefix(4).map { S($0.name) }.joined(separator: "、") + (changed.count > 4 ? "…" : "")
+        return F("已填 {0} 筆未儲存", changed.count) + (changed.isEmpty ? "" : "：" + names) + L("；分數只有你本人可見，自填的技能對照須經管理員核准後才計入排序")
+    }
 
     var body: some View {
-        List {
-            if let meta = app.meta {
-                Section {
-                    Picker("系所", selection: $departmentId) { ForEach(meta.departments) { Text("\($0.college)／\($0.name)").tag($0.id) } }
-                    Picker("學制", selection: $degree) { ForEach(["BACHELOR", "MASTER", "PHD"], id: \.self) { Text(Labels.degree[$0] ?? $0).tag($0) } }
-                    if let o = options, !o.years.isEmpty {
-                        Picker("入學學年度", selection: Binding(get: { entryYear ?? o.nearestYear ?? o.years[0] }, set: { entryYear = $0; Task { await reload() } })) { ForEach(o.years, id: \.self) { Text("\($0) 學年度").tag($0) } }
-                        if let mine = app.me?.entryYear, !o.years.contains(mine), departmentId == app.me?.departmentId {
-                            Text("你的入學學年度 \(mine) 尚無科目表，顯示最接近的 \(o.nearestYear ?? 0) 學年度").font(.caption).foregroundStyle(.secondary)
-                        }
-                    } else if options != nil {
-                        Text("這個系所／學制尚無科目表，可用「搜尋」找科目").font(.caption).foregroundStyle(.secondary)
-                    }
-                    Picker("", selection: $tab) { ForEach(tabs, id: \.0) { Text($0.1).tag($0.0) } }.pickerStyle(.segmented).labelsHidden()
-                    if tab == "SEARCH" {
-                        HStack { TextField("科目名稱或課程編碼（全校四個年度）", text: $query).onSubmit { Task { await reload() } }; Button("搜尋") { Task { await reload() } }.buttonStyle(.bordered).controlSize(.small) }
-                    }
-                } footer: { Text("科目清單來自學校公告的各系所必修科目表／應修學分表；分數只有你本人可見，學期會依入學年度與科目年級自動推算。") }
-                Section {
-                    if loading { ProgressView() }
-                    else if courses.isEmpty { Text(tab == "SEARCH" ? "輸入關鍵字後搜尋" : "此年度沒有這類科目").foregroundStyle(.secondary) }
-                    ForEach(courses) { c in
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack(alignment: .top) {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    HStack(spacing: 6) {
-                                        Text(c.name)
-                                        Text(Labels.requirement[c.requirement] ?? c.requirement).font(.caption2.weight(.semibold)).padding(.horizontal, 6).padding(.vertical, 2)
-                                            .background(c.requirement == "REQUIRED" ? Color.accentColor.opacity(0.12) : Color.secondary.opacity(0.12)).clipShape(Capsule())
-                                    }
-                                    Text(meta1(c)).font(.caption).foregroundStyle(.secondary)
-                                    if let s = c.skills { Text("→ " + s).font(.caption).foregroundStyle(.secondary) }
-                                    if let p = c.pendingSkills { Text("待核准：" + p).font(.caption).foregroundStyle(.tertiary) }
-                                }
-                                Spacer()
-                                TextField("分數", text: Binding(get: { scores[c.id] ?? c.myScore.map(String.init) ?? "" }, set: { scores[c.id] = $0 }))
-                                    .keyboardType(.numberPad).multilineTextAlignment(.center).frame(width: 64).textFieldStyle(.roundedBorder)
-                            }
-                            if c.skills == nil {
-                                Picker("這門課對應的技能", selection: Binding(get: { pickedSkill[c.id] ?? 0 }, set: { pickedSkill[c.id] = $0 == 0 ? nil : $0 })) {
-                                    Text("尚無對照，自填技能…").tag(0)
-                                    ForEach(meta.skills) { Text("\($0.category)｜\($0.name)").tag($0.id) }
-                                }.font(.caption).labelsHidden()
-                            }
-                        }
-                    }
-                } header: { Text(tab == "SEARCH" ? "搜尋結果" : "\(entryYear ?? options?.nearestYear ?? 0) 學年度 \(tabs.first { $0.0 == tab }?.1 ?? "")") }
+        VStack(alignment: .leading, spacing: 10) {
+            Picker(L("系所"), selection: $departmentId) {
+                ForEach(College.group(app.meta?.departments ?? [])) { c in Section(S(c.name)) { ForEach(c.departments) { d in Text(S(d.name)).tag(d.id) } } }
+            }
+            .pickerStyle(.menu).tint(Fomo.ink).frame(maxWidth: .infinity, alignment: .leading).fieldBox()
+            HStack(spacing: 10) {
+                Picker(L("學制"), selection: $degree) { ForEach(["BACHELOR", "MASTER", "PHD"], id: \.self) { k in Text(L(Labels.degree[k] ?? k)).tag(k) } }
+                    .pickerStyle(.menu).tint(Fomo.ink).frame(maxWidth: .infinity, alignment: .leading).fieldBox()
+                if let o = options, !o.years.isEmpty {
+                    Picker(L("入學學年度"), selection: $entryYear) { ForEach(o.years, id: \.self) { y in Text(F("{0} 學年度入學", y)).tag(y) } }
+                        .pickerStyle(.menu).tint(Fomo.ink).frame(maxWidth: .infinity, alignment: .leading).fieldBox()
+                }
+            }
+            Picker(L("科目類別"), selection: $tab) {
+                Text(L("必修")).tag("REQUIRED"); Text(L("選修")).tag("ELECTIVE"); Text(L("校共同・通識")).tag("GENERAL"); Text(L("搜尋全校")).tag("SEARCH")
+            }
+            .pickerStyle(.segmented)
+            if !hint.isEmpty { Text(hint).font(.caption).foregroundStyle(Fomo.muted).fixedSize(horizontal: false, vertical: true) }
+            if tab == "SEARCH" {
+                HStack(spacing: 8) {
+                    TextField(L("輸入科目名稱或課程編碼，搜尋全校四個年度的科目表（外系選修）"), text: $query).autocorrectionDisabled().textInputAutocapitalization(.never).submitLabel(.search).fieldBox()
+                        .onSubmit { Task { await reload() } }
+                    Button(L("搜尋")) { Task { await reload() } }.buttonStyle(.fomo(.white, small: true))
+                }
+            }
+            if loading { LoadingRow() }
+            else if courses.isEmpty {
+                Text(L(tab == "SEARCH" ? "輸入關鍵字後按搜尋" : "此年度沒有這類科目（校共同必修與通識自 115 學年度起為全校共用清單；之前年度列在各系科目表內）"))
+                    .font(.caption).foregroundStyle(Fomo.muted).fixedSize(horizontal: false, vertical: true)
+            }
+            ForEach(courses) { c in
+                Rectangle().fill(Fomo.line).frame(height: 1)
+                row(c)
+            }
+            if !courses.isEmpty {
+                Text(summary).font(.caption).foregroundStyle(Fomo.muted).fixedSize(horizontal: false, vertical: true)
+                Button(saving ? L("儲存中…") : F("儲存 {0} 筆分數", changed.count)) { Task { await save() } }
+                    .buttonStyle(.fomo(.primary, small: true)).disabled(changed.isEmpty || saving)
             }
         }
-        .navigationTitle("科目清單")
-        .toolbar {
-            ToolbarItem(placement: .confirmationAction) {
-                Button(saving ? "儲存中…" : "儲存 \(changed.count) 筆") { Task { await save() } }.disabled(changed.isEmpty || saving)
-            }
-        }
+        .padding(12).background(Fomo.bg).clipShape(RoundedRectangle(cornerRadius: 14))
         .onChange(of: departmentId) { _, _ in Task { await reloadOptions() } }
         .onChange(of: degree) { _, _ in Task { await reloadOptions() } }
+        .onChange(of: entryYear) { _, _ in Task { await reload() } }
         .onChange(of: tab) { _, _ in Task { await reload() } }
         .task {
             if app.meta == nil { app.meta = try? await app.api.get("/meta", as: Meta.self) }
-            if departmentId == 0, let me = app.me { departmentId = me.departmentId; degree = me.degree }
-            await reloadOptions()
+            if departmentId == 0 { degree = me.degree; departmentId = me.departmentId }      // 改了系所會觸發載入
         }
     }
 
-    private func meta1(_ c: Course) -> String {
+    @ViewBuilder private func row(_ c: Course) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(S(c.name)).font(.subheadline.weight(.heavy)).foregroundStyle(Fomo.ink).fixedSize(horizontal: false, vertical: true)
+                    Tag(text: L(Labels.requirement[c.requirement] ?? c.requirement), tone: c.requirement == "REQUIRED" ? .blue : c.requirement == "GENERAL" ? .purple : .cream)
+                }
+                Text(detail(c)).font(.caption).foregroundStyle(Fomo.muted).fixedSize(horizontal: false, vertical: true)
+                if let s = c.skills { Text("→ " + S(s)).font(.caption).foregroundStyle(Fomo.muted).fixedSize(horizontal: false, vertical: true) }
+                if let p = c.pendingSkills { Text(F("（待核准：{0}）", S(p))).font(.caption).foregroundStyle(Fomo.faint) }
+                if c.skills == nil {
+                    Picker(L("這門課對應的技能"), selection: Binding(get: { pickedSkill[c.id] ?? 0 }, set: { pickedSkill[c.id] = $0 == 0 ? nil : $0 })) {
+                        Text(L("尚無對照，自填技能…")).tag(0)
+                        ForEach(app.meta?.skills ?? []) { s in Text(S(s.category) + "｜" + S(s.name)).tag(s.id) }
+                    }
+                    .pickerStyle(.menu).tint(Fomo.orangeDark).font(.caption)
+                }
+            }
+            Spacer(minLength: 4)
+            TextField(L("分數"), text: Binding(get: { scores[c.id] ?? c.myScore.map { String($0) } ?? "" }, set: { scores[c.id] = $0 }))
+                .keyboardType(.numberPad).multilineTextAlignment(.center).frame(width: 64).fieldBox()
+        }
+    }
+
+    private func detail(_ c: Course) -> String {
         var parts: [String] = []
-        if let gy = c.gradeYear { parts.append("\(gy) 年級" + (c.term.map { " 第 \($0) 學期" } ?? "")) }
-        if let cr = c.credits { parts.append("\(cr.truncatingRemainder(dividingBy: 1) == 0 ? String(Int(cr)) : String(cr)) 學分") }
+        if let gy = c.gradeYear { parts.append(F("{0} 年級", gy) + (c.term.map { F(" 第 {0} 學期", $0) } ?? "")) }
+        if let cr = c.credits { parts.append(F("{0} 學分", cr.truncatingRemainder(dividingBy: 1) == 0 ? String(Int(cr)) : String(cr))) }
         if let code = c.code { parts.append(code) }
-        if tab == "SEARCH" { parts.append("\(c.department ?? "校共同／通識") · \(c.entryYear ?? 0) 學年度 · \(Labels.degree[c.degree ?? ""] ?? "")") }
-        if let g = c.groupCode { parts.append("（\(g)）") }
+        if tab == "SEARCH" { parts.append(joined([c.department.map { S($0) } ?? L("校共同／通識"), F("{0} 學年度", c.entryYear ?? 0), Labels.degree[c.degree ?? ""].map { L($0) }], " · ")) }
+        if let g = c.groupCode { parts.append("（" + g + "）") }
         return parts.joined(separator: " · ")
     }
 
     private func reloadOptions() async {
         guard departmentId > 0 else { return }
         options = try? await app.api.get("/courses/options?departmentId=\(departmentId)&degree=\(degree)", as: CourseOptions.self)
-        entryYear = options?.nearestYear
-        await reload()
+        let year = options?.nearestYear ?? 0
+        if year != entryYear { entryYear = year } else { await reload() }       // 換了年度會觸發載入
     }
 
     private func reload() async {
@@ -113,17 +136,18 @@ struct CoursePickerView: View {
         do {
             if tab == "SEARCH" {
                 let q = query.trimmingCharacters(in: .whitespaces)
-                courses = q.isEmpty ? [] : try await app.api.get("/courses?q=\(q.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? q)", as: [Course].self)
-            } else if let y = entryYear ?? options?.nearestYear {
-                courses = try await app.api.get("/courses?departmentId=\(departmentId)&degree=\(degree)&entryYear=\(y)&requirement=\(tab)", as: [Course].self)
+                courses = q.isEmpty ? [] : try await app.api.get("/courses" + APIClient.query(["q": q]), as: [Course].self)
+            } else if entryYear > 0 {
+                courses = try await app.api.get("/courses?departmentId=\(departmentId)&degree=\(degree)&entryYear=\(entryYear)&requirement=\(tab)", as: [Course].self)
             } else { courses = [] }
         } catch { app.fail(error); courses = [] }
     }
 
     private func save() async {
         saving = true; defer { saving = false }
+        let n = changed.count
         let body = changed.map { c in GradeBody(courseId: c.id, score: Int(scores[c.id] ?? "") ?? 0, semester: nil, skillIds: pickedSkill[c.id].map { [$0] } ?? []) }
-        let ok = await app.run { _ = try await app.api.put("/me/grades", body, as: Me.self) }
-        if ok { await app.reloadMe(); await reload() }
+        let ok = await app.run { let me = try await app.api.put("/me/grades", body, as: Me.self); app.me = me }
+        if ok { app.notify(F("已儲存 {0} 筆成績，技能已重新整理", n), .success); saved(); await reload() }
     }
 }

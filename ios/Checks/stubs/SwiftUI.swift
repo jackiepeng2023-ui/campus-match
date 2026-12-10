@@ -39,6 +39,7 @@ public protocol ObservableObject: AnyObject {}
     public var wrappedValue: Value { get { fatalError() } nonmutating set {} }
     public var projectedValue: Binding<Value> { self }
     public init(get: @escaping () -> Value, set: @escaping (Value) -> Void) {}
+    public init(projectedValue: Binding<Value>) {}
     public static func constant(_ value: Value) -> Binding<Value> { fatalError() }
     public subscript<Subject>(dynamicMember keyPath: WritableKeyPath<Value, Subject>) -> Binding<Subject> { fatalError() }
 }
@@ -184,8 +185,8 @@ public extension Button where Label == Text {
     init<S: StringProtocol>(_ title: S, role: ButtonRole?, action: @escaping () -> Void) { self.init(action: action) { Text(title) } }
 }
 public struct Link<Label: View>: _Primitive { public init(destination: URL, @ViewBuilder label: () -> Label) {} }
+public struct ShareLink<Label: View>: _Primitive { public init(item: URL, subject: Text? = nil, message: Text? = nil, @ViewBuilder label: () -> Label) {} }
 public extension Link where Label == Text { init<S: StringProtocol>(_ title: S, destination: URL) { self.init(destination: destination) { Text(title) } } }
-public struct ShareLink<Label: View>: _Primitive { public init(item: URL, @ViewBuilder label: () -> Label) {} }
 public struct TextField: _Primitive {
     public init<S: StringProtocol>(_ title: S, text: Binding<String>) {}
     public init<S: StringProtocol>(_ title: S, text: Binding<String>, axis: Axis) {}
@@ -202,6 +203,8 @@ public struct HStack<Content: View>: _Primitive { public init(alignment: Vertica
 public struct ZStack<Content: View>: _Primitive { public init(alignment: Alignment = .center, @ViewBuilder content: () -> Content) {} }
 public struct LazyVStack<Content: View>: _Primitive { public init(alignment: HorizontalAlignment = .center, spacing: CGFloat? = nil, @ViewBuilder content: () -> Content) {} }
 public struct Group<Content: View>: _Primitive { public init(@ViewBuilder content: () -> Content) {} }
+public struct Grid<Content: View>: _Primitive { public init(alignment: Alignment = .center, horizontalSpacing: CGFloat? = nil, verticalSpacing: CGFloat? = nil, @ViewBuilder content: () -> Content) {} }
+public struct GridRow<Content: View>: _Primitive { public init(alignment: VerticalAlignment? = nil, @ViewBuilder content: () -> Content) {} }
 public struct Form<Content: View>: _Primitive { public init(@ViewBuilder content: () -> Content) {} }
 public struct List<Content: View>: _Primitive { public init(@ViewBuilder content: () -> Content) {} }
 public struct ScrollView<Content: View>: _Primitive { public init(_ axes: Axis.Set = .vertical, showsIndicators: Bool = true, @ViewBuilder content: () -> Content) {} }
@@ -244,6 +247,9 @@ public extension ForEach where ID == Data.Element.ID, Content: View, Data.Elemen
 public extension ForEach where Content: View { init(_ data: Data, id: KeyPath<Data.Element, ID>, @ViewBuilder content: @escaping (Data.Element) -> Content) { self.init() } }
 public extension ForEach where Data == Range<Int>, ID == Int, Content: View { init(_ data: Range<Int>, @ViewBuilder content: @escaping (Int) -> Content) { self.init() } }
 public extension ForEach where Content: View { func onDelete(perform action: ((IndexSet) -> Void)?) -> some View { _Modified() } }
+public extension ForEach where Content: View {
+    init<C>(_ data: Binding<C>, @ViewBuilder content: @escaping (Binding<C.Element>) -> Content) where Data == LazyMapSequence<C.Indices, (C.Index, ID)>, ID == C.Element.ID, C: MutableCollection, C: RandomAccessCollection, C.Element: Identifiable, C.Index: Hashable { self.init() }
+}
 
 public struct ToolbarItem<Content: View>: _Primitive { public init(placement: ToolbarItemPlacement = .automatic, @ViewBuilder content: () -> Content) {} }
 
@@ -466,6 +472,8 @@ public extension View {
     func navigationDestination<D: Hashable, C: View>(for data: D.Type, @ViewBuilder destination: @escaping (D) -> C) -> some View { _Modified() }
     func sheet<Item: Identifiable, Content: View>(item: Binding<Item?>, onDismiss: (() -> Void)? = nil, @ViewBuilder content: @escaping (Item) -> Content) -> some View { _Modified() }
     func presentationDetents(_ detents: Set<PresentationDetent>) -> some View { _Modified() }
+    func interactiveDismissDisabled(_ isDisabled: Bool = true) -> some View { _Modified() }
+    func gridCellColumns(_ count: Int) -> some View { _Modified() }
     func submitLabel(_ submitLabel: SubmitLabel) -> some View { _Modified() }
     func focused(_ condition: FocusState<Bool>.Binding) -> some View { _Modified() }
     func textContentType(_ textContentType: UITextContentType?) -> some View { _Modified() }

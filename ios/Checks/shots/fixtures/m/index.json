@@ -1,14 +1,14 @@
 {
  "note": "隊員：已成隊",
- "serverTime": "2026-12-08T06:33:36.240782179Z",
+ "serverTime": "2026-12-08T07:17:54.827154322Z",
  "routes": {
   "GET /cases/28": "../m/cases_28.json",
   "GET /cases/28/conversation": "../o/cases_28_conversation.json",
   "GET /cases/wall": "cases_wall.json",
   "GET /cases/wall?mine=true": "cases_wall_mine=true.json",
   "GET /cases?member=true": "cases_member=true.json",
-  "GET /competitions": "../a/competitions.json",
-  "GET /competitions?status=open": "../a/competitions_status=open.json",
+  "GET /competitions": "../b/competitions.json",
+  "GET /competitions?status=open": "../b/competitions_status=open.json",
   "GET /conversations": "conversations.json",
   "GET /conversations/17": "conversations_17.json",
   "GET /conversations/17/messages": "conversations_17_messages_limit=50.json",

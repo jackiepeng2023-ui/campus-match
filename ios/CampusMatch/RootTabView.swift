@@ -39,7 +39,8 @@ struct RootTabView: View {
         case .notifications: NotificationsView()
         case .account: AccountView()
         case .team(let id): TeamView(id: id)
-        case .review, .assistant: ComingSoonView()
+        case .review(let id): ReviewView(caseId: id)
+        case .assistant: AssistantView()
         }
     }
 }
@@ -53,6 +54,9 @@ struct TopBar: View {
             (Text("FOMO").foregroundStyle(Fomo.ink) + Text("鬆").foregroundStyle(Fomo.orange)).font(.system(size: 24, weight: .black))      // 品牌名稱，不翻譯
                 .accessibilityLabel(Text("Fomo鬆"))
             Spacer(minLength: 8)
+            Button(action: { app.push(.assistant) }) { Squirrel(pose: .wink, size: 40) }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text(L("AI 助理")))
             Button(action: { app.push(.notifications) }) {
                 Image(systemName: "bell").font(.system(size: 17, weight: .bold)).foregroundStyle(Fomo.ink)
                     .frame(width: 40, height: 40).background(Fomo.card).clipShape(Circle())
