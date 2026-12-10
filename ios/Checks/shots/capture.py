@@ -1,0 +1,281 @@
+#!/usr/bin/env python3
+"""畫面快照工具的示範資料。
+
+對一台 Demo 模式的後端把主線走一遍（開隊、申請、邀請、洽談、成隊、報名追蹤），
+在幾個時間點把幾位示範同學看到的 API 回應存成檔案，並產生要拍哪些畫面的清單：
+
+    fixtures/<角色>/index.json     「GET /cases/wall?mine=true」→ 檔名，另外記下當時的伺服器時間
+    fixtures/<角色>/*.json         回應原文
+    tour.json                      每一步：哪個角色、到哪一頁、先打開什麼、拍幾頁
+
+用法（會先重置示範資料，只能對 Demo 模式的環境執行；密碼讀環境變數，不會印出來）：
+
+    APP_DEMO_PASSWORD=… python3 ios/Checks/shots/capture.py [http://localhost:8080]
+
+App 這一邊怎麼用這些檔案，見 ios/CampusMatch/DevShots.swift 與 ios/Checks/README.md。
+"""
+import json, os, re, shutil, sys, urllib.error, urllib.parse, urllib.request
+
+BASE = (sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8080").rstrip("/") + "/api/v1"
+HERE = os.path.dirname(os.path.abspath(__file__))
+OUT = os.path.join(HERE, "fixtures")
+PW = os.environ.get("APP_DEMO_PASSWORD") or sys.exit("請先設定環境變數 APP_DEMO_PASSWORD（示範帳號的密碼）")
+opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+def call(method, path, body=None, token=None, expect=None):
+    """回傳（狀態碼, 解析後的內容, 回應原文, X-Server-Time）"""
+    req = urllib.request.Request(BASE + path, method=method, data=None if body is None else json.dumps(body).encode())
+    req.add_header("Content-Type", "application/json")
+    if token: req.add_header("Authorization", "Bearer " + token)
+    try:
+        with opener.open(req, timeout=60) as r: status, raw, clock = r.status, r.read(), r.headers.get("X-Server-Time", "")
+    except urllib.error.HTTPError as e: status, raw, clock = e.code, e.read(), e.headers.get("X-Server-Time", "")
+    out = json.loads(raw) if raw else None
+    if expect is not None and status != expect:
+        sys.exit(f"{method} {path} → {status}（預期 {expect}）：{out.get('message') if isinstance(out, dict) else ''}")
+    return status, out, raw, clock
+
+
+def login(n):
+    account = n if isinstance(n, str) else "student%03d@example.edu" % n
+    return call("POST", "/auth/login", {"account": account, "password": PW}, expect=200)[1]["token"]
+
+
+def key(method, path):
+    """和 DevShots.swift 的 Fixtures.key 相同：查詢參數解碼後依「名稱=值」排序"""
+    u = urllib.parse.urlsplit(path)
+    items = sorted(k + "=" + v for k, v in urllib.parse.parse_qsl(u.query, keep_blank_values=True))
+    return method + " " + u.path + ("?" + "&".join(items) if items else "")
+
+
+class Persona:
+    """一位示範同學在某個時間點看到的資料"""
+
+    seen = {}          # （檔名, 內容）→ 第一次存下來的位置；內容相同的回應只存一份
+
+    def __init__(self, name, token, note):
+        self.name, self.token, self.note, self.routes, self.clock = name, token, note, {}, ""
+        self.dir = os.path.join(OUT, name)
+        os.makedirs(self.dir)
+        self.meta = self.get("/meta")
+        self.me = self.get("/me")
+        self.conversations = self.get("/conversations")
+        self.get("/me/notifications")
+
+    def get(self, path, bare=False, scrub=None):
+        """存下一筆 GET 回應；bare=True 另外登記成不帶查詢參數也拿得到（畫面的參數會變的列表用）；scrub 是存檔前要先換掉內容的函式"""
+        status, out, raw, clock = call("GET", path, None, self.token, expect=200)
+        if scrub: scrub(out); raw = json.dumps(out, ensure_ascii=False, separators=(",", ":")).encode()
+        k = key("GET", path)
+        file = re.sub(r"[^A-Za-z0-9=._-]+", "_", k[4:]).strip("_") + ".json"
+        same = (file, b"" if path == "/meta" else raw)       # /meta 每次只差一個時間欄位，全部共用第一份
+        if same in Persona.seen: file = Persona.seen[same]
+        else:
+            with open(os.path.join(self.dir, file), "wb") as f: f.write(raw)
+            Persona.seen[same] = "../" + self.name + "/" + file
+        self.routes[k] = file
+        if bare: self.routes[k.split("?")[0]] = file
+        self.clock = clock or self.clock
+        return out
+
+    def chat(self, conv):
+        """對話頁：對話、訊息、隊伍群組的隊伍或洽談對象的履歷"""
+        d = self.get(f"/conversations/{conv}")
+        self.get(f"/conversations/{conv}/messages?limit=50", bare=True)
+        if d["kind"] == "TEAM": self.get(f"/cases/{d['team']['id']}")
+        elif d.get("peer"): self.get(f"/users/{d['peer']['id']}/resume")
+        return d
+
+    def close(self):
+        with open(os.path.join(self.dir, "index.json"), "w", encoding="utf-8") as f:
+            json.dump({"note": self.note, "serverTime": self.clock, "routes": dict(sorted(self.routes.items()))}, f, ensure_ascii=False, indent=1)
+
+
+def teachers(out):
+    """老師是真實的公開資料（姓名、官網連結、指導紀錄）。示範資料檔不另外留一份，存檔前換成代稱；職稱、系所、專長照舊，畫面才看得出排序的依據"""
+    for i, t in enumerate(out.get("items", [])):
+        t["name"] = "示範老師" + "甲乙丙丁戊己庚辛壬癸子丑"[i % 12]
+        t["profileUrl"] = "https://example.edu/teachers/%d" % (i + 1)
+        if t.get("coaching"): t["coaching"] = "指導學生競賽／獲獎紀錄（官網列 2 筆）：這是示範用的文字，不是真實紀錄。"
+
+
+def tabs(p, competition=None):
+    """五格主畫面與通知、個人頁會要的資料"""
+    comps = p.get("/competitions")
+    p.get("/competitions?status=open")
+    wall = p.get("/cases/wall")
+    mine = p.get("/cases/wall?mine=true")
+    p.get("/cases?member=true")
+    basis = competition or (mine[0]["competition"]["id"] if mine else None)
+    p.get("/teachers/ranking?page=1&size=12" + (f"&competitionId={basis}" if basis else ""), bare=True, scrub=teachers)
+    p.get(f"/users/{p.me['id']}/resume")
+    return comps, wall, mine
+
+
+def competition_page(p, cid):
+    p.get(f"/competitions/{cid}")
+    return p.get(f"/cases/wall?competitionId={cid}")
+
+
+def main():
+    if os.path.isdir(OUT): shutil.rmtree(OUT)
+    os.makedirs(OUT)
+    admin = login("admin@example.edu")
+    call("POST", "/admin/reset", {}, admin, expect=200)
+    tour = [
+        {"name": "01-login", "signedOut": True},
+        {"name": "02-register", "signedOut": True, "flags": ["register"], "pages": 3},
+        {"name": "03-server", "signedOut": True, "flags": ["server"]},
+    ]
+
+    # ---- a：江筱涵剛登入（示範資料的起點：收到一筆邀請、有一支結束的隊伍等她給回饋）----
+    A = login(1)
+    a = Persona("a", A, "student001 剛登入：收到一筆邀請、有一支已結束的隊伍等她給回饋")
+    comps, wall, _ = tabs(a)
+    open_comps = [c for c in comps if not c.get("isClosed") and c.get("status") != "CLOSED"]
+    target = next((c for c in open_comps if "FITI" in c["name"]), None) or next(c for c in open_comps if (c.get("teamMax") or 0) >= 4 and (c.get("daysLeft") or 0) > 10)
+    competition_page(a, target["id"])
+    busy = max((c for c in open_comps if c["id"] != target["id"]), key=lambda c: sum(1 for t in wall if t["competition"]["id"] == c["id"]))
+    busy_teams = competition_page(a, busy["id"])
+    joinable = next((t for t in busy_teams if (t.get("fit") or {}).get("passed") and not t.get("my")), busy_teams[0] if busy_teams else None)
+    other = next(c["id"] for c in a.conversations if c["kind"] == "TALK")
+    talk = a.chat(other)
+    group = next((c["id"] for c in a.conversations if c["kind"] == "TEAM"), None)
+    if group: a.chat(group)
+    someone = talk["peer"]["id"]
+    tour += [
+        {"name": "10-competitions", "persona": "a", "link": "/competitions", "pages": 3},
+        {"name": "11-competition", "persona": "a", "link": f"/competitions/{target['id']}", "pages": 3},
+        {"name": "12-competition-teams", "persona": "a", "link": f"/competitions/{busy['id']}", "pages": 3},
+        {"name": "20-teams", "persona": "a", "link": "/teams", "pages": 3},
+        {"name": "30-teachers", "persona": "a", "link": "/teachers", "pages": 2},
+        {"name": "40-messages", "persona": "a", "link": "/messages"},
+        {"name": "41-chat-invited", "persona": "a", "link": f"/messages/{other}"},
+        {"name": "50-notifications", "persona": "a", "link": "/notifications"},
+        {"name": "60-profile", "persona": "a", "link": "/profile", "pages": 4},
+        {"name": "61-resume", "persona": "a", "link": f"/users/{someone}", "pages": 3},
+        {"name": "70-account", "persona": "a", "link": "/account", "pages": 2},
+    ]
+    if joinable: tour.insert(6, {"name": "13-apply", "persona": "a", "link": f"/competitions/{busy['id']}", "flags": [f"apply={joinable['id']}"]})
+    if group: tour.insert(-4, {"name": "42-chat-team-ended", "persona": "a", "link": f"/messages/{group}"})
+    a.close()
+
+    # ---- 主線：江筱涵開隊，一位同學申請、一位收到邀請、一位已經加入 ----
+    skills = {s["name"]: s["id"] for s in a.meta["skills"]}
+    team = call("POST", "/cases", {
+        "competitionId": target["id"], "title": "二手教科書傳承隊", "need": 3,
+        "skills": [{"skillId": skills["簡報設計"], "required": False, "minLevel": 1}, {"skillId": skills["UI/UX 設計"], "required": False, "minLevel": 1}],
+        "intro": "想做校園二手教科書平台，缺會做簡報和介面的隊友。", "hoursPerWeek": 4, "sizeMin": None, "sizeMax": None, "sizeConfirmed": True,
+    }, A, expect=200)[1]
+    role = team["roles"][0]["id"]
+    cast = []
+    for n in range(10, 51):                                   # 找三位通過條件的同學當 B（申請）、C（收到邀請）、D（已加入）
+        t = login(n)
+        card = next((x for x in call("GET", f"/cases/wall?competitionId={target['id']}", None, t, expect=200)[1] if x["id"] == team["id"]), None)
+        if not card or not (card.get("fit") or {}).get("passed"): continue
+        me = call("PUT", "/me/profile", {"hoursPerWeek": 20}, t, expect=200)[1]
+        cast.append((t, me))
+        if len(cast) == 3: break
+    if len(cast) < 3: sys.exit("通過條件的同學不到 3 位")
+    (B, meB), (C, meC), (D, meD) = cast
+
+    applied = call("POST", f"/roles/{role}/engagements", {"direction": "APPLY", "userId": None, "message": "我做過兩次提案簡報，也會用 Figma，可以幫忙。"}, B, expect=200)[1]
+    talkAB = next(c["id"] for c in call("GET", "/conversations", None, A, expect=200)[1] if c["kind"] == "TALK" and (c.get("engagement") or {}).get("id") == applied["id"])
+    for i, (who, text) in enumerate([(A, "嗨，謝謝你來申請！你週末有空一起討論題目嗎？"), (B, "有，週六下午可以。我先把之前的簡報整理給你看。"), (A, "太好了，那週六下午兩點圖書館見。")]):
+        call("POST", f"/conversations/{talkAB}/messages", {"body": text, "clientId": f"shots-{i}"}, who, expect=200)
+    invitedC = call("POST", f"/roles/{role}/engagements", {"direction": "INVITE", "userId": meC["id"], "message": "看到你會做介面設計，想邀請你一起做提案。"}, A, expect=200)[1]
+    invitedD = call("POST", f"/roles/{role}/engagements", {"direction": "INVITE", "userId": meD["id"], "message": None}, A, expect=200)[1]
+    call("POST", f"/engagements/{invitedD['id']}/accept", {}, D, expect=200)
+    groupA = call("GET", f"/cases/{team['id']}/conversation", None, A, expect=200)[1]["conversationId"]
+    for i, (who, text) in enumerate([(D, "大家好，我是剛加入的，請多指教！"), (A, "歡迎！我們先約第一次討論，大家什麼時候方便？")]):
+        call("POST", f"/conversations/{groupA}/messages", {"body": text, "clientId": f"shots-g{i}"}, who, expect=200)
+
+    # ---- o：隊長（招募中：一位隊友、一筆申請等她回覆、一筆邀請等對方回覆）----
+    o = Persona("o", A, "student001 當隊長：招募中，一位隊友、一筆申請等她回覆、一筆邀請等對方回覆")
+    tabs(o, target["id"])
+    competition_page(o, target["id"])
+    o.get(f"/cases/{team['id']}")
+    o.get(f"/cases/{team['id']}/conversation")
+    o.get(f"/roles/{role}/recommendations")
+    o.get("/people?page=1&size=20", bare=True)
+    o.get(f"/people?page=1&size=20&caseId={team['id']}")
+    o.get("/me/engagements")
+    o.chat(talkAB)
+    o.chat(groupA)
+    tour += [
+        {"name": "21-teams-mine", "persona": "o", "link": "/teams", "pages": 2},
+        {"name": "22-team-owner", "persona": "o", "link": f"/teams/{team['id']}", "pages": 4},
+        {"name": "43-messages-owner", "persona": "o", "link": "/messages"},
+        {"name": "44-chat-applicant", "persona": "o", "link": f"/messages/{talkAB}"},
+        {"name": "45-chat-team", "persona": "o", "link": f"/messages/{groupA}"},
+        {"name": "51-notifications-owner", "persona": "o", "link": "/notifications"},
+    ]
+    o.close()
+
+    # ---- b：申請的人（等隊長回覆）----
+    b = Persona("b", B, "申請的人：等隊長回覆")
+    tabs(b, target["id"])
+    competition_page(b, target["id"])
+    b.get(f"/cases/{team['id']}")
+    b.get("/me/engagements")
+    b.chat(next(c["id"] for c in b.conversations if (c.get("engagement") or {}).get("id") == applied["id"]))
+    tour += [
+        {"name": "23-team-applicant", "persona": "b", "link": f"/teams/{team['id']}", "pages": 3},
+        {"name": "46-chat-applied", "persona": "b", "link": f"/messages?e={applied['id']}"},
+    ]
+    b.close()
+
+    # ---- c：收到邀請的人（等她回覆）----
+    c = Persona("c", C, "收到邀請的人：等她回覆")
+    tabs(c, target["id"])
+    c.get(f"/cases/{team['id']}")
+    c.get("/me/engagements")
+    c.chat(next(x["id"] for x in c.conversations if (x.get("engagement") or {}).get("id") == invitedC["id"]))
+    tour += [
+        {"name": "24-team-invited", "persona": "c", "link": f"/teams/{team['id']}", "pages": 3},
+        {"name": "47-chat-invited-new", "persona": "c", "link": f"/messages?e={invitedC['id']}"},
+        {"name": "52-notifications-invited", "persona": "c", "link": "/notifications"},
+    ]
+    c.close()
+
+    # ---- 成隊：接受申請、人數確認、提前成隊；指導老師已找到、還沒標記報名 ----
+    call("POST", f"/engagements/{applied['id']}/accept", {}, A, expect=200)
+    call("POST", f"/cases/{team['id']}/form", {}, A, expect=200)
+    call("PUT", f"/cases/{team['id']}/advisor", {"found": True}, A, expect=200)
+    call("POST", f"/conversations/{groupA}/messages", {"body": "名單確定了，我今天晚上去官方網站報名。", "clientId": "shots-g9"}, A, expect=200)
+
+    # ---- r：隊長（已成隊，報名追蹤進行中）----
+    r = Persona("r", A, "student001 當隊長：已成隊，報名追蹤進行中")
+    tabs(r, target["id"])
+    r.get(f"/cases/{team['id']}")
+    r.get(f"/cases/{team['id']}/conversation")
+    r.get("/me/engagements")
+    r.chat(groupA)
+    tour += [
+        {"name": "25-team-formed", "persona": "r", "link": f"/teams/{team['id']}", "pages": 4},
+        {"name": "48-chat-team-track", "persona": "r", "link": f"/messages/{groupA}"},
+    ]
+    r.close()
+
+    # ---- m：隊員（已成隊）----
+    m = Persona("m", D, "隊員：已成隊")
+    tabs(m, target["id"])
+    m.get(f"/cases/{team['id']}")
+    m.get(f"/cases/{team['id']}/conversation")
+    m.get("/me/engagements")
+    m.chat(next(x["id"] for x in m.conversations if x["kind"] == "TEAM" and x["team"]["id"] == team["id"]))
+    tour += [{"name": "26-team-member", "persona": "m", "link": f"/teams/{team['id']}", "pages": 3}]
+    m.close()
+
+    tour.sort(key=lambda s: s["name"])
+    with open(os.path.join(HERE, "tour.json"), "w", encoding="utf-8") as f:
+        f.write("[\n" + ",\n".join(" " + json.dumps(s, ensure_ascii=False) for s in tour) + "\n]\n")
+    call("POST", "/admin/reset", {}, admin, expect=200)
+    files = sum(len(fs) for _, _, fs in os.walk(OUT))
+    size = sum(os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(OUT) for f in fs)
+    print(f"示範資料：{len(os.listdir(OUT))} 個角色、{files} 個檔案、{size // 1024} KB；要拍的畫面 {len(tour)} 步")
+
+
+if __name__ == "__main__":
+    main()

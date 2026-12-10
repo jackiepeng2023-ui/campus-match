@@ -58,6 +58,8 @@ final class AppState: ObservableObject {
     @Published var paths: [AppTab: [Route]] = [:]
     /// 找老師的排序依據要帶哪一場比賽（從比賽頁、報名追蹤連過來時設定）
     @Published var teacherCompetition: Int?
+    /// 換一個數字，主畫面就整個重建（畫面快照工具每一步用一次）
+    @Published var epoch = 0
     /// 目前開著的對話：這個對話的新訊息不算未讀
     var activeConversation: Int?
 
@@ -111,7 +113,7 @@ final class AppState: ObservableObject {
 
     /// 登入後連上即時通道、載入對話列表
     private func started() {
-        guard isStudent else { return }
+        guard isStudent, !DevShots.active else { return }
         realtime.connect()
         Task { await loadConversations() }
     }

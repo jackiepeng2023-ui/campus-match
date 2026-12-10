@@ -1,0 +1,229 @@
+import SwiftUI
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+// 畫面快照工具：只在「開發版＋模擬器」有作用；正式版只留本檔最後那幾行空的替身。用法見 ios/Checks/README.md。
+//   1. 在 ios/Checks/shots/ 放一個名叫 RUN 的檔案（內容留空＝全部都拍；也可以寫步驟名稱的開頭，用逗號隔開）
+//   2. 從 Xcode 在模擬器執行 App
+//   3. App 不連後端，改讀 ios/Checks/shots/fixtures/ 的示範資料，照 tour.json 一步一步換畫面，把畫面存成 PNG 到 ios/Checks/shots/out/
+//   4. 跑完寫出 out/DONE.json 並刪掉 RUN，下一次執行就是一般的 App
+#if DEBUG && (targetEnvironment(simulator) || FOMO_TYPECHECK)
+import UIKit
+
+/// 示範資料：把 /api/v1 的請求改成讀檔案。URLProtocol 會在背景執行緒被呼叫，所以狀態用鎖保護
+enum Fixtures {
+    /// ios/Checks/shots（由這個原始檔的位置往回推，所以只有在編譯這份程式的那台電腦的模擬器上找得到）
+    static let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Checks/shots")
+    static let active = FileManager.default.fileExists(atPath: root.appendingPathComponent("RUN").path)
+
+    struct Index: Decodable { let serverTime: String; let routes: [String: String] }
+    private static let lock = NSLock()
+    private static var persona = ""
+    private static var index: Index?
+    private static var missing: [String] = []
+    private static var blocked: [String] = []
+    private static var approx: [String] = []
+
+    /// 換成另一位示範同學看到的資料（fixtures/<名稱>/）
+    static func use(_ name: String) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        persona = name
+        index = (try? Data(contentsOf: root.appendingPathComponent("fixtures/\(name)/index.json"))).flatMap { try? JSONDecoder().decode(Index.self, from: $0) }
+        return index != nil
+    }
+
+    static func report() -> (missing: [String], blocked: [String], approx: [String]) {
+        lock.lock(); defer { lock.unlock() }
+        return (missing, blocked, approx)
+    }
+
+    /// 「GET /cases/wall?mine=true」：查詢參數解碼後依名稱排序，和 capture.py 寫進 index.json 的鍵相同
+    static func key(_ method: String, _ url: URL) -> (full: String, bare: String) {
+        let path = url.path.hasPrefix("/api/v1") ? String(url.path.dropFirst(7)) : url.path
+        let items = (URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []).map { $0.name + "=" + ($0.value ?? "") }.sorted()
+        let bare = method + " " + path
+        return (items.isEmpty ? bare : bare + "?" + items.joined(separator: "&"), bare)
+    }
+
+    static func respond(_ method: String, _ url: URL) -> (status: Int, body: Data, time: String) {
+        let k = key(method, url)
+        lock.lock(); defer { lock.unlock() }
+        let time = index?.serverTime ?? ""
+        for name in [k.full, k.bare] {
+            guard let file = index?.routes[name], let data = try? Data(contentsOf: root.appendingPathComponent("fixtures/\(persona)/\(file)")) else { continue }
+            if name != k.full, !approx.contains(k.full) { approx.append(k.full) }      // 沒有完全相同的查詢參數，拿不帶參數的那一筆代替
+            return (200, data, time)
+        }
+        if method == "GET" {
+            if !missing.contains(k.full) { missing.append(k.full) }
+            return (404, error("NOT_FOUND", "示範資料裡沒有這一筆：\(k.full)"), time)
+        }
+        if !blocked.contains(k.full) { blocked.append(k.full) }
+        return (409, error("SHOTS", "畫面快照模式不會送出資料"), time)
+    }
+
+    private static func error(_ code: String, _ message: String) -> Data {
+        (try? JSONSerialization.data(withJSONObject: ["code": code, "message": message])) ?? Data()
+    }
+}
+
+final class FixtureProtocol: URLProtocol {
+    override class func canInit(with request: URLRequest) -> Bool { Fixtures.active && request.url?.path.hasPrefix("/api/v1/") == true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        guard let url = request.url else { return }
+        let r = Fixtures.respond(request.httpMethod ?? "GET", url)
+        if let response = HTTPURLResponse(url: url, statusCode: r.status, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json", "X-Server-Time": r.time]) {
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        }
+        client?.urlProtocol(self, didLoad: r.body)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}
+
+enum DevShots {
+    static var active: Bool { Fixtures.active }
+    /// App 啟動時呼叫（要在第一個請求送出之前）
+    static func prepare() { if active { _ = URLProtocol.registerClass(FixtureProtocol.self) } }
+
+    /// tour.json 的一步：換成哪一位示範同學、到哪一頁、要不要先打開什麼、拍幾頁
+    struct Step: Decodable {
+        let name: String
+        var persona: String?
+        /// 和網頁相同的路徑，例如 /competitions/3、/teams、/messages/12
+        var link: String?
+        var signedOut: Bool?
+        /// 畫面出現後要打開的東西，例如 "register"、"apply=27"；各畫面用 devOpen 或 DevShots.flag 讀
+        var flags: [String]?
+        var wait: Double?
+        /// 內容比一個畫面長時往下捲、最多拍幾張
+        var pages: Int?
+    }
+    struct Report: Encodable {
+        var shots: [String] = [], missing: [String] = [], blocked: [String] = [], approx: [String] = [], errors: [String] = []
+        var screen = "", finishedAt = ""
+    }
+
+    @MainActor private static var flags: [String: String] = [:]
+    @MainActor static func flag(_ name: String) -> Bool { flags[name] != nil }
+    @MainActor static func value(_ name: String) -> Int? { flags[name].flatMap { Int($0) } }
+
+    @MainActor static func run(_ app: AppState) async {
+        guard active else { return }
+        let fm = FileManager.default
+        let out = Fixtures.root.appendingPathComponent("out")
+        try? fm.createDirectory(at: out, withIntermediateDirectories: true)
+        try? fm.removeItem(at: out.appendingPathComponent("DONE.json"))
+        var report = Report()
+        let only = ((try? String(contentsOf: Fixtures.root.appendingPathComponent("RUN"), encoding: .utf8)) ?? "")
+            .split(whereSeparator: { ", \n\r\t".contains($0) }).map(String.init)
+        var steps: [Step] = []
+        do { steps = try JSONDecoder().decode([Step].self, from: Data(contentsOf: Fixtures.root.appendingPathComponent("tour.json"))) }
+        catch { report.errors.append("tour.json：\(error)") }
+
+        var persona: String?
+        for step in steps where only.isEmpty || only.contains(where: { step.name.hasPrefix($0) }) {
+            flags = (step.flags ?? []).reduce(into: [:]) { all, f in
+                let parts = f.split(separator: "=", maxSplits: 1).map(String.init)
+                all[parts[0]] = parts.count > 1 ? parts[1] : ""
+            }
+            app.toast = nil
+            if step.signedOut == true {
+                app.paths = [:]; app.me = nil; app.booting = false; persona = nil
+            } else {
+                let p = step.persona ?? "a"
+                if p != persona {
+                    persona = nil
+                    guard Fixtures.use(p), await enter(app) else { report.errors.append("\(step.name)：示範資料 \(p) 讀不到"); continue }
+                    persona = p
+                }
+                app.paths = [:]; app.tab = .competitions; app.teacherCompetition = nil
+                if let link = step.link, !(await app.open(link: link)) { report.errors.append("\(step.name)：認不得的連結 \(link)") }
+            }
+            app.epoch += 1                                   // 整個主畫面重建：上一步開著的視窗、捲到哪裡都歸零
+            await pause(step.wait ?? 1.5)
+            for page in 0..<max(1, step.pages ?? 1) {
+                if page > 0 {
+                    guard scrollDown() else { break }
+                    await pause(0.6)
+                }
+                let file = step.name + (page == 0 ? "" : "-\(page + 1)") + ".png"
+                if snapshot(to: out.appendingPathComponent(file)) { report.shots.append(file) } else { report.errors.append("\(file)：存不了") }
+            }
+        }
+
+        let r = Fixtures.report()
+        report.missing = r.missing; report.blocked = r.blocked; report.approx = r.approx
+        if let w = window { report.screen = "\(Int(w.bounds.width))×\(Int(w.bounds.height)) pt" }
+        report.finishedAt = ISO8601DateFormatter().string(from: Date())
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        if let data = try? encoder.encode(report) { try? data.write(to: out.appendingPathComponent("DONE.json")) }
+        try? fm.removeItem(at: Fixtures.root.appendingPathComponent("RUN"))
+        flags = [:]
+        app.notify("畫面快照完成：\(report.shots.count) 張", report.errors.isEmpty ? .success : .error)      // 開發工具的訊息，不翻譯
+    }
+
+    /// 換成這位示範同學：和登入後做的事一樣，只是不連即時通道
+    @MainActor private static func enter(_ app: AppState) async -> Bool {
+        app.meta = try? await app.api.get("/meta", as: Meta.self)
+        guard let me = try? await app.api.get("/me", as: Me.self) else { return false }
+        app.me = me; app.unread = me.unreadNotifications; app.booting = false
+        await app.loadConversations()
+        return true
+    }
+
+    @MainActor private static func pause(_ seconds: Double) async { try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000)) }
+
+    @MainActor private static var window: UIWindow? {
+        let all = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap { $0.windows }
+        return all.first { $0.isKeyWindow } ?? all.first
+    }
+
+    @MainActor private static func snapshot(to url: URL) -> Bool {
+        guard let w = window else { return false }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 2
+        let image = UIGraphicsImageRenderer(bounds: w.bounds, format: format).image { _ in _ = w.drawHierarchy(in: w.bounds, afterScreenUpdates: true) }
+        guard let data = image.pngData() else { return false }
+        return (try? data.write(to: url)) != nil
+    }
+
+    /// 最上層畫面裡最大的那個可以上下捲的區塊往下捲八成；已經到底回傳 false
+    @MainActor private static func scrollDown() -> Bool {
+        guard let w = window else { return false }
+        var top = w.rootViewController
+        while let next = top?.presentedViewController { top = next }
+        let host: UIView = top?.view ?? w
+        var found: [UIScrollView] = []
+        func walk(_ v: UIView) {
+            if let s = v as? UIScrollView, !s.isHidden, s.contentSize.height > s.bounds.height + 1 { found.append(s) }
+            v.subviews.forEach(walk)
+        }
+        walk(host)
+        guard let s = found.max(by: { $0.bounds.width * $0.bounds.height < $1.bounds.width * $1.bounds.height }) else { return false }
+        let bottom = s.contentSize.height + s.adjustedContentInset.bottom - s.bounds.height
+        let next = min(bottom, s.contentOffset.y + s.bounds.height * 0.8)
+        if next <= s.contentOffset.y + 1 { return false }
+        s.setContentOffset(CGPoint(x: s.contentOffset.x, y: next), animated: false)
+        return true
+    }
+}
+#else
+enum DevShots {
+    static let active = false
+    static func prepare() {}
+    @MainActor static func run(_ app: AppState) async {}
+    @MainActor static func flag(_ name: String) -> Bool { false }
+    @MainActor static func value(_ name: String) -> Int? { nil }
+}
+#endif
+
+extension View {
+    /// 畫面快照工具這一步指定了這個名稱時，畫面出現後把開關打開（例如先打開某個視窗再拍）。平常沒有作用
+    func devOpen(_ name: String, _ isOn: Binding<Bool>) -> some View {
+        onAppear { if DevShots.flag(name) { isOn.wrappedValue = true } }
+    }
+}

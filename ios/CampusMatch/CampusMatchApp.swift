@@ -7,12 +7,14 @@ struct CampusMatchApp: App {
     @StateObject private var app = AppState()
     @Environment(\.scenePhase) private var scenePhase
 
+    init() { DevShots.prepare() }
+
     var body: some Scene {
         WindowGroup {
             AppRoot()
                 .environmentObject(app)
                 .preferredColorScheme(.light)                    // 和網頁一樣只有淺色一種外觀
-                .task { await app.bootstrap() }
+                .task { await app.bootstrap(); await DevShots.run(app) }
                 .onReceive(NotificationCenter.default.publisher(for: .sessionExpired)) { _ in app.logout() }
                 .onReceive(NotificationCenter.default.publisher(for: .openLink)) { note in
                     if let link = note.object as? String { Task { await app.open(link: link) } }
@@ -29,6 +31,7 @@ struct CampusMatchApp: App {
 final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        if DevShots.active { return true }                  // 畫面快照模式不問推播權限
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
             if granted { DispatchQueue.main.async { application.registerForRemoteNotifications() } }
         }

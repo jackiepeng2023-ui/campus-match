@@ -169,7 +169,7 @@ struct CompetitionDetailView: View {
             } else { LoadingRow() }
         }
         .navigationTitle(c?.displayName ?? L("找比賽")).navigationBarTitleDisplayMode(.inline)
-        .task { await load() }
+        .task { await load(); if let t = DevShots.value("apply") { applying = teams.first { $0.id == t } } }
         .refreshable { await load() }
         .sheet(item: $applying) { t in ApplySheet(team: t) { await load() } }
     }

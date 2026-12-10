@@ -1,0 +1,30 @@
+{
+ "note": "student001 剛登入：收到一筆邀請、有一支已結束的隊伍等她給回饋",
+ "serverTime": "2026-12-08T06:00:23.840168446Z",
+ "routes": {
+  "GET /cases/27": "cases_27.json",
+  "GET /cases/wall": "cases_wall.json",
+  "GET /cases/wall?competitionId=5": "cases_wall_competitionId=5.json",
+  "GET /cases/wall?competitionId=6": "cases_wall_competitionId=6.json",
+  "GET /cases/wall?mine=true": "cases_wall_mine=true.json",
+  "GET /cases?member=true": "cases_member=true.json",
+  "GET /competitions": "competitions.json",
+  "GET /competitions/5": "competitions_5.json",
+  "GET /competitions/6": "competitions_6.json",
+  "GET /competitions?status=open": "competitions_status=open.json",
+  "GET /conversations": "conversations.json",
+  "GET /conversations/15": "conversations_15.json",
+  "GET /conversations/15/messages": "conversations_15_messages_limit=50.json",
+  "GET /conversations/15/messages?limit=50": "conversations_15_messages_limit=50.json",
+  "GET /conversations/16": "conversations_16.json",
+  "GET /conversations/16/messages": "conversations_16_messages_limit=50.json",
+  "GET /conversations/16/messages?limit=50": "conversations_16_messages_limit=50.json",
+  "GET /me": "me.json",
+  "GET /me/notifications": "me_notifications.json",
+  "GET /meta": "meta.json",
+  "GET /teachers/ranking": "teachers_ranking_page=1_size=12.json",
+  "GET /teachers/ranking?page=1&size=12": "teachers_ranking_page=1_size=12.json",
+  "GET /users/1/resume": "users_1_resume.json",
+  "GET /users/8/resume": "users_8_resume.json"
+ }
+}

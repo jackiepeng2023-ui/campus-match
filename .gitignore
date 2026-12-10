@@ -6,6 +6,9 @@ ios/*.xcworkspace/
 # XcodeGen 依 ios/project.yml 產生的兩個檔，每次 xcodegen generate 都會重寫
 ios/CampusMatch/Info.plist
 ios/CampusMatch/CampusMatch.entitlements
+# 畫面快照工具：啟動用的檔案與拍出來的圖（見 ios/Checks/README.md）
+ios/Checks/shots/RUN
+ios/Checks/shots/out/
 .DS_Store
 *.log
 .m2/

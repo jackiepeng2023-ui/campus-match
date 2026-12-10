@@ -1,0 +1,24 @@
+{
+ "note": "收到邀請的人：等她回覆",
+ "serverTime": "2026-12-08T06:00:24.699215261Z",
+ "routes": {
+  "GET /cases/28": "cases_28.json",
+  "GET /cases/wall": "cases_wall.json",
+  "GET /cases/wall?mine=true": "../a/cases_wall_mine=true.json",
+  "GET /cases?member=true": "cases_member=true.json",
+  "GET /competitions": "../a/competitions.json",
+  "GET /competitions?status=open": "../a/competitions_status=open.json",
+  "GET /conversations": "conversations.json",
+  "GET /conversations/19": "conversations_19.json",
+  "GET /conversations/19/messages": "conversations_19_messages_limit=50.json",
+  "GET /conversations/19/messages?limit=50": "conversations_19_messages_limit=50.json",
+  "GET /me": "me.json",
+  "GET /me/engagements": "me_engagements.json",
+  "GET /me/notifications": "me_notifications.json",
+  "GET /meta": "../a/meta.json",
+  "GET /teachers/ranking": "teachers_ranking_competitionId=6_page=1_size=12.json",
+  "GET /teachers/ranking?competitionId=6&page=1&size=12": "teachers_ranking_competitionId=6_page=1_size=12.json",
+  "GET /users/1/resume": "../b/users_1_resume.json",
+  "GET /users/11/resume": "users_11_resume.json"
+ }
+}

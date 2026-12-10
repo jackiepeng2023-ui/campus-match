@@ -8,10 +8,10 @@ swiftc -swift-version 5 -parse-as-library -emit-module -module-name UIKit -emit-
 swiftc -swift-version 5 -parse-as-library -emit-module -module-name SwiftUI -I "$OUT" -emit-module-path "$OUT/SwiftUI.swiftmodule" "$HERE/stubs/SwiftUI.swift"
 cd "$HERE/../CampusMatch"
 FILES=$(ls *.swift | grep -v '^CampusMatchApp.swift$')
-FAILED=0
+FAILED=0          # -D DEBUG -D FOMO_TYPECHECK：連只在開發版＋模擬器才編的畫面快照工具（DevShots.swift）一起檢查
 for f in $FILES; do          # 一次以一個檔案為主檔：每個檔案的診斷都會完整列出，不會因為別的檔案先出錯而被略過
   OTHERS=$(echo "$FILES" | tr ' ' '\n' | grep -v "^$f$")
-  if ! swiftc -frontend -typecheck -swift-version 5 -parse-as-library -warnings-as-errors -module-name CampusMatch -I "$OUT" -primary-file "$f" $OTHERS; then FAILED=$((FAILED+1)); fi
+  if ! swiftc -frontend -typecheck -swift-version 5 -parse-as-library -warnings-as-errors -D DEBUG -D FOMO_TYPECHECK -module-name CampusMatch -I "$OUT" -primary-file "$f" $OTHERS; then FAILED=$((FAILED+1)); fi
 done
 if [ "$FAILED" -gt 0 ]; then echo "typecheck FAILED: $FAILED file(s)"; exit 1; fi
 echo "typecheck ok: $(echo $FILES | wc -w) files"

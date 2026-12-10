@@ -6,7 +6,7 @@ struct AppRoot: View {
     var body: some View {
         Group {
             if app.booting { ZStack { Fomo.bg.ignoresSafeArea(); Squirrel(pose: .stand, size: 150) } }
-            else if let me = app.me { if me.isAdmin { AdminNoticeView() } else { RootTabView() } }
+            else if let me = app.me { if me.isAdmin { AdminNoticeView() } else { RootTabView().id(app.epoch) } }
             else { LoginView() }
         }
         .safeAreaInset(edge: .top, spacing: 0) { if app.me != nil && app.online == .polling { OfflineBar() } }
@@ -70,6 +70,8 @@ struct LoginView: View {
         }
         .onChange(of: mode) { _, _ in error = "" }
         .sheet(isPresented: $showServer) { ServerSettingsView() }
+        .devOpen("server", $showServer)
+        .onAppear { if DevShots.flag("register") { mode = .register } }
     }
 
     private var loginForm: some View {
