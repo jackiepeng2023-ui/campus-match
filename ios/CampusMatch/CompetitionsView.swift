@@ -145,11 +145,12 @@ struct CompetitionCardView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {                                                     // .tcard：每一塊之間 11
-            HStack(alignment: .center, spacing: 8) {                                                  // .top-line
+            FlowLayout(spacing: 12, lineSpacing: 8, between: true) {                                  // .top-line：左邊領域、右邊報名狀態與「想參加」；領域的名稱太長時右邊那一組換到下一列
                 Tag(text: S(c.category), tone: .yellow)
-                Spacer(minLength: 4)
-                Tag(text: c.stateText, tone: c.isClosed ? .grey : c.applyDeadline != nil ? .green : .cream)
-                WantButton(on: c.wanted == true, busy: busy, action: want)
+                HStack(alignment: .center, spacing: 8) {
+                    Tag(text: c.stateText, tone: c.isClosed ? .grey : c.applyDeadline != nil ? .green : .cream)
+                    WantButton(on: c.wanted == true, busy: busy, action: want)
+                }
             }
             .frame(minHeight: 32)
             Text(c.displayName).css(18, 800).multilineTextAlignment(.leading).mt(11)

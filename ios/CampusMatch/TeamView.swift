@@ -285,9 +285,9 @@ struct TeamView: View {
             }
             Hint(t.manageHint).mt(10)
             if t.canChange {
-                HStack(alignment: .bottom, spacing: 10) {                                               // #recruit-form
-                    VStack(alignment: .leading, spacing: 0) { Text(L("還缺幾人")).css(13, 800).mb(5); NumberField(value: $need, range: 0...max(0, t.needMax)).frame(width: 96) }
-                    VStack(alignment: .leading, spacing: 0) { Text(L("每週需要幾小時")).css(13, 800).mb(5); NumberField(value: $hours, range: 1...40).frame(width: 96) }
+                FlowLayout(spacing: 10, bottom: true) {                                                 // #recruit-form：兩欄加一顆按鈕，對齊下緣；放不下就換列（欄位的寬度跟著標題，標題不換行）
+                    VStack(alignment: .leading, spacing: 0) { Text(L("還缺幾人")).css(13, 800).nowrap().mb(5); NumberField(value: $need, range: 0...max(0, t.needMax)).frame(width: 96) }
+                    VStack(alignment: .leading, spacing: 0) { Text(L("每週需要幾小時")).css(13, 800).nowrap().mb(5); NumberField(value: $hours, range: 1...40).frame(width: 96) }
                     Button(L("儲存調整")) { Task { await saveRecruit(t) } }.buttonStyle(.fomo(.primary, small: true)).disabled(busy || (need == t.need && hours == (t.hoursPerWeek ?? hours)))
                 }
                 .mt(14)

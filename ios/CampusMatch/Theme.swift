@@ -83,6 +83,8 @@ extension View {
     }
     /// white-space: nowrap
     func nowrap() -> some View { lineLimit(1).fixedSize(horizontal: true, vertical: false) }
+    /// 按鈕、標籤、篩選鈕上的字：中文介面不換行（white-space: nowrap）；英文的字比較長，網頁在英文介面改成可以換行（html[lang=en] 那幾條），這裡跟著
+    func nowrapZh() -> some View { lineLimit(I18n.isEn ? nil : 1).fixedSize(horizontal: !I18n.isEn, vertical: true) }
     /// margin-bottom、margin-top
     func mb(_ n: CGFloat) -> some View { padding(.bottom, n) }
     func mt(_ n: CGFloat) -> some View { padding(.top, n) }
@@ -179,7 +181,7 @@ struct FomoButtonStyle: ButtonStyle {
         return configuration.label
             .css(size == .regular ? 15 : size == .sm ? 13 : 12, ghost ? 800 : 900, color: kind == .danger ? Fomo.red : Fomo.ink)
             .underline(ghost)
-            .multilineTextAlignment(.center)
+            .multilineTextAlignment(.center).nowrapZh()
             .padding(.horizontal, h + border).padding(.vertical, v + border)
             .frame(maxWidth: block ? .infinity : nil, minHeight: tiny ? 32 : 44)
             .background {
@@ -258,7 +260,7 @@ struct Tag: View {
             if let m = mark { Text(m).font(.px(11, 800)).foregroundStyle(Fomo.red) }
         }
         .css(12, 800, color: tone == .grey ? Fomo.greyText : Fomo.ink)
-        .lineLimit(wraps ? nil : 1).fixedSize(horizontal: !wraps, vertical: true)
+        .lineLimit(wraps || I18n.isEn ? nil : 1).fixedSize(horizontal: !(wraps || I18n.isEn), vertical: true)
         .padding(.horizontal, 11).padding(.vertical, 4)
         .background(fill).clipShape(RoundedRectangle(cornerRadius: 20))
         .overlay { if tone == .line { RoundedRectangle(cornerRadius: 20).strokeBorder(Fomo.line, lineWidth: Fomo.thin) } }
@@ -356,7 +358,7 @@ struct FilterPill: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 6) {
-                Text(text).css(fontSize, 800)
+                Text(text).css(fontSize, 800).multilineTextAlignment(.leading).nowrapZh()
                 if badge > 0 { CountBadge(count: badge, ring: .white) }
             }
             .padding(EdgeInsets(top: padding.top + Fomo.thin, leading: padding.leading + Fomo.thin, bottom: padding.bottom + Fomo.thin, trailing: padding.trailing + Fomo.thin))
@@ -408,7 +410,7 @@ struct Segment<Value: Hashable>: View {
         layout {
             ForEach(options, id: \.value) { o in
                 Button(action: { selection = o.value }) {
-                    Text(o.label).css(13, 800, color: selection == o.value ? Fomo.ink : Fomo.muted)
+                    Text(o.label).css(13, 800, color: selection == o.value ? Fomo.ink : Fomo.muted).multilineTextAlignment(.center).nowrapZh()
                         .padding(.horizontal, 15).padding(.vertical, 7).frame(minWidth: minWidth, minHeight: 44)
                         .background { if selection == o.value { Capsule().fill(Fomo.yellow) } }
                         .overlay { if selection == o.value { Capsule().strokeBorder(Fomo.ink, lineWidth: Fomo.thin) } }
@@ -693,7 +695,7 @@ extension View {
 }
 
 /// 輸入框裡的提示字（::placeholder）；search 是篩選列的搜尋框
-func Placeholder(_ text: String, search: Bool = false) -> Text { Text(text).font(.px(search ? 13 : 15, search ? 800 : 400)).foregroundColor(Fomo.hint) }
+func Placeholder(_ text: String, search: Bool = false) -> Text { Text(text).font(.px(search ? 13 : 15)).foregroundColor(Fomo.hint) }          // ::placeholder 的粗細固定是 400
 
 /// .filterbar：搜尋框加右邊的東西（按鈕或下拉）。放得下就同一列（搜尋框至少 260 寬），放不下右邊的換到下一列
 struct FilterBar<Field: View, Trailing: View>: View {
@@ -1055,17 +1057,22 @@ struct FlowLayout: Layout {
     var alignment: Alignment = .leading
     /// 同一列的項目對齊中線（align-items: center）
     var centered = true
+    /// 同一列的項目對齊下緣（align-items: flex-end）
+    var bottom = false
     /// justify-content: space-between：同一列有兩個以上的項目時，多出來的寬度平均放在項目之間
     var between = false
-    /// 每個項目 flex: 1：同一列的項目平分整列的寬度（一個項目自己一列就佔滿）
+    /// 每個項目 flex: 1：同一列的項目平分整列的寬度（一個項目自己一列就佔滿）。換不換列看的是每個項目縮到最窄有多寬，和網頁相同
     var fill = false
     /// 最後一個項目靠右（margin-left: auto）
     var pushLast = false
     /// 寬度只到內容那麼寬（行內的 span），不佔滿整列
     var hug = false
 
-    private func rows(_ width: CGFloat, _ subviews: Subviews) -> [(items: [(index: Int, size: CGSize)], width: CGFloat, height: CGFloat)] {
-        var out: [(items: [(index: Int, size: CGSize)], width: CGFloat, height: CGFloat)] = []
+    private typealias Row = (items: [(index: Int, size: CGSize)], width: CGFloat, height: CGFloat)
+
+    private func rows(_ width: CGFloat, _ subviews: Subviews) -> [Row] {
+        if fill { return filled(width, subviews) }
+        var out: [Row] = []
         var cur: [(index: Int, size: CGSize)] = [], x: CGFloat = 0, h: CGFloat = 0
         for (i, s) in subviews.enumerated() {
             var sz = s.sizeThatFits(.unspecified)
@@ -1076,6 +1083,38 @@ struct FlowLayout: Layout {
         }
         if !cur.isEmpty { out.append((cur, x, h)) }
         return out
+    }
+    /// flex: 1 的排法：先照「縮到最窄」的寬度決定哪幾個同一列，再把這一列平分；有人縮不到平分的寬度，就先拿自己要的，其餘的再平分
+    private func filled(_ width: CGFloat, _ subviews: Subviews) -> [Row] {
+        var groups: [[(index: Int, least: CGFloat)]] = [], cur: [(index: Int, least: CGFloat)] = [], used: CGFloat = 0
+        for (i, s) in subviews.enumerated() {
+            let least = min(width, s.sizeThatFits(ProposedViewSize(width: 0, height: nil)).width)
+            if !cur.isEmpty, used + spacing + least > width + 0.5 { groups.append(cur); cur = []; used = 0 }
+            used += (cur.isEmpty ? 0 : spacing) + least
+            cur.append((i, least))
+        }
+        if !cur.isEmpty { groups.append(cur) }
+        return groups.map { g in
+            let room = width - spacing * CGFloat(g.count - 1)
+            var w = g.map { $0.least }, fixed = g.map { _ in false }
+            for _ in g.indices {
+                var taken: CGFloat = 0, free = 0
+                for k in g.indices { if fixed[k] { taken += w[k] } else { free += 1 } }
+                guard free > 0 else { break }
+                let share = (room - taken) / CGFloat(free)
+                var again = false
+                for k in g.indices where !fixed[k] {
+                    if g[k].least > share + 0.5 { w[k] = g[k].least; fixed[k] = true; again = true } else { w[k] = share }
+                }
+                if !again { break }
+            }
+            var items: [(index: Int, size: CGSize)] = [], h: CGFloat = 0
+            for (k, it) in g.enumerated() {
+                let height = subviews[it.index].sizeThatFits(ProposedViewSize(width: w[k], height: nil)).height
+                items.append((it.index, CGSize(width: w[k], height: height))); h = max(h, height)
+            }
+            return (items, width, h)
+        }
     }
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let width = proposal.width ?? 10_000
@@ -1090,13 +1129,11 @@ struct FlowLayout: Layout {
             let spread = between && row.items.count > 1
             var x = bounds.minX + (spread || fill ? 0 : alignment == .center ? (bounds.width - row.width) / 2 : alignment == .trailing ? bounds.width - row.width : 0)
             let gap = spread ? spacing + max(0, bounds.width - row.width) / CGFloat(row.items.count - 1) : spacing
-            let share = (bounds.width - spacing * CGFloat(row.items.count - 1)) / CGFloat(row.items.count)
-            let extra = max(0, bounds.width - row.width) / CGFloat(row.items.count)
             for item in row.items {
-                var size = item.size
-                if fill { size.width = row.items.allSatisfy({ $0.size.width <= share + 0.5 }) ? share : item.size.width + extra }      // 平分；有人比平分的寬度還寬，就各自多拿一樣多
+                let size = item.size
                 if pushLast && item.index == subviews.count - 1 { x = max(x, bounds.maxX - size.width) }
-                subviews[item.index].place(at: CGPoint(x: x, y: y + (centered ? (row.height - size.height) / 2 : 0)), proposal: ProposedViewSize(size))
+                let dy = bottom ? row.height - size.height : centered ? (row.height - size.height) / 2 : 0
+                subviews[item.index].place(at: CGPoint(x: x, y: y + dy), proposal: ProposedViewSize(size))
                 x += size.width + gap
             }
             y += row.height + (lineSpacing ?? spacing)
