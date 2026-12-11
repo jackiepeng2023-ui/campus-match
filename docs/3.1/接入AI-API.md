@@ -56,6 +56,22 @@ java -jar backend/target/campus-match-1.0.0.jar
 
 金鑰只在啟動時讀一次：換金鑰要重新啟動。開、關 AI 不用重新啟動（第 4 節）。【一手：讀程式】
 
+#### Mac 上的 Docker（2026-12-12 補）
+
+`docker-compose.yml` 原本沒有把 `APP_ANTHROPIC_*` 帶進後端容器，所以在 Mac 上設了也沒用；現在會帶進去。【一手：實跑 `docker compose config`：沒設時金鑰是空的、模型用預設；Terminal 設的或專案根目錄 `.env` 裡的值都會帶進去】
+
+1. 在 `~/Projects/campus-match` 建一個 `.env`（已經在 `.gitignore`，不會進版本庫），用文字編輯器寫一行 `APP_ANTHROPIC_API_KEY=你的金鑰`。
+2. `cd ~/Projects/campus-match && docker compose --profile app up -d --build`
+3. `docker compose logs backend | grep "Claude API"`，要看到 `已設定金鑰`。
+
+#### Azure 示範主機（2026-12-12 補）
+
+1. Azure 入口網站 → 這台的 App Service（名稱在 Cloud Shell 的 `fomo-azure.state` 或 `deploy/azure/.state`）→「環境變數」→ 新增 `APP_ANTHROPIC_API_KEY` → 套用。在網頁上填，不要用 `az … --settings` 在指令列打金鑰，指令會留在 shell 的歷史紀錄。
+2. 套用後網站會重新啟動。示範主機設了 `APP_RESET_ON_START=true`，所以示範資料也會回到初始狀態。【一手：讀程式】
+3. `az webapp log tail -g <資源群組> -n <網站名稱>`，要看到 `Claude API：已設定金鑰`。
+4. 再跑一次 `deploy-demo.sh` 不會清掉這個金鑰：腳本只設它自己列出的那幾個名稱。【一手：讀程式；`appsettings set` 不刪除其他設定是推論】
+5. 示範帳號的密碼是給評審與 TestFlight 測試的人共用的，接上金鑰之後任何拿到密碼的人都會用到你的額度：每人每日上限見第 6 節，另外建議在 Claude Console 給這把金鑰的工作區設月支出上限。
+
 ### 2.3 確認接上了
 
 1. 啟動紀錄有一行 `Claude API：已設定金鑰`。沒有金鑰時是 `未設定金鑰`。【一手：實跑】

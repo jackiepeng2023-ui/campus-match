@@ -27,6 +27,11 @@ services:
       SPRING_DATASOURCE_PASSWORD: campus
       APP_SEED_MODE: demo
       APP_RESET_ON_START: "true"
+      # Claude API：值從專案根目錄的 .env（不進版本庫）或 Terminal 的環境變數帶進來；沒設就是空的，AI 走固定流程
+      APP_ANTHROPIC_API_KEY: ${APP_ANTHROPIC_API_KEY:-}
+      APP_ANTHROPIC_EXTRA_BODY: ${APP_ANTHROPIC_EXTRA_BODY:-}
+      APP_ANTHROPIC_MODEL: ${APP_ANTHROPIC_MODEL:-claude-sonnet-5-5}
+      APP_ANTHROPIC_MODEL_FAST: ${APP_ANTHROPIC_MODEL_FAST:-claude-haiku-5-5}
     ports: ["8080:8080"]
 volumes:
   pgdata: {}

@@ -43,5 +43,5 @@
 - **示範帳號的密碼也是管理員（admin@example.edu）的密碼**：知道密碼的人可以重置資料、快轉時間。只給信任的人。
 - 費用會從 Azure for Students 的額度扣；可以在 Azure 入口網站的「成本管理」看。不用的時候可以暫停網站：`az webapp stop -g fomo-demo-rg -n <網站名稱>`（資料庫另外計費）。
 - 全部刪掉（不能復原）：`az group delete --name fomo-demo-rg`。
-- 沒有設定 Claude API 金鑰：AI 助理走固定流程。沒有設定寄信與推播。
+- 沒有設定 Claude API 金鑰：AI 助理走固定流程。要接上見 [`docs/3.1/接入AI-API.md`](../../docs/3.1/接入AI-API.md) 第 2.2 節「Azure 示範主機」（在入口網站的「環境變數」加，不經過這支腳本）。沒有設定寄信與推播。
 - 跑完把印出來的「區域」告訴 Claude：隱私權政策要寫伺服器在哪裡。
