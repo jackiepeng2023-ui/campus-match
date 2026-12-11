@@ -69,7 +69,7 @@ final class MainLineUITests: XCTestCase {
             _ = try admin.ok("POST", "/admin/reset", nil, "重置示範資料")
             try captain.login(Config.captainAccount, password)
             try applicant.login(Config.applicantAccount, password)
-            return "示範資料的基準日 \(str(obj(meta.json)["demoDate"]))，條款 \(str(obj(meta.json)["termsVersion"]))，技能 \(arr(obj(meta.json)["skills"]).count) 項"
+            return "示範資料的基準日 \(str(obj(meta.json)["demoDate"]))，條款 \(str(obj(meta.json)["termsVersion"]))，技能 \(arr(obj(meta.json)["skills"]).count) 項；連線：\(admin.probes.joined(separator: "、"))"
         }
 
         app = XCUIApplication()
@@ -144,7 +144,7 @@ final class MainLineUITests: XCTestCase {
             engagementId = id
             let heading = label("等你回覆的申請（1）")
             let started = Date()
-            if heading.waitForExistence(timeout: 15) { return String(format: "%.1f 秒內出現，沒有碰畫面", Date().timeIntervalSince(started)) + offline() }
+            if heading.waitForExistence(timeout: 15) { return "\(tenths(Date().timeIntervalSince(started))) 秒內出現，沒有碰畫面" + offline() }
             pullToRefresh()
             try waitFor(heading, 10, "下拉重新整理之後的「等你回覆的申請（1）」")
             throw Fail("申請有收到，但 15 秒內沒有自己出現，要下拉重新整理才看得到（即時更新沒有作用）" + offline())
@@ -173,7 +173,7 @@ final class MainLineUITests: XCTestCase {
             _ = try applicant.ok("POST", "/conversations/\(conversationId)/messages", message, "江筱涵傳訊息")
             let started = Date()
             guard label(Config.answer).waitForExistence(timeout: 15) else { throw Fail("15 秒內沒有出現對方的訊息（即時訊息沒有作用）" + offline()) }
-            return String(format: "%.1f 秒內出現，沒有碰畫面", Date().timeIntervalSince(started)) + offline()
+            return "\(tenths(Date().timeIntervalSince(started))) 秒內出現，沒有碰畫面" + offline()
         }
 
         step("08 接受申請：在對話上方按「接受」") {
@@ -268,7 +268,7 @@ final class MainLineUITests: XCTestCase {
             guard str(last?["kind"]) == "SYSTEM", !body.isEmpty else { throw Fail("接受之後，對話裡最後一則不是系統訊息：\(body)") }
             let started = Date()
             guard label(String(body.prefix(12))).waitForExistence(timeout: 15) else { throw Fail("15 秒內沒有出現系統訊息「\(body)」（即時更新沒有作用）" + offline()) }
-            return String(format: "%.1f 秒內出現「%@」；後端：隊伍 %@", Date().timeIntervalSince(started), body, str(accepted["status"])) + offline()
+            return "\(tenths(Date().timeIntervalSince(started))) 秒內出現「\(body)」；後端：隊伍 \(str(accepted["status"]))" + offline()
         }
 
         record.finish()

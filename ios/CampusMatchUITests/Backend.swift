@@ -16,6 +16,8 @@ func arr(_ any: Any?) -> [[String: Any]] { any as? [[String: Any]] ?? [] }
 func int(_ any: Any?) -> Int? { (any as? NSNumber)?.intValue }
 func str(_ any: Any?) -> String { any as? String ?? "" }
 func flag(_ any: Any?) -> Bool { (any as? NSNumber)?.boolValue ?? false }
+/// 秒數寫到小數一位
+func tenths(_ seconds: Double) -> String { String(format: "%.1f", seconds) }
 
 /// 很小的 HTTP 客戶端。直接用 socket、不經過 URLSession：測試程式自己的 App 沒有放行 http 的設定
 /// （App Transport Security），本機的後端又只有 http。用 HTTP/1.0：伺服器回完就關連線，讀到結束就是完整的回應。
@@ -82,7 +84,20 @@ final class Backend {
         }
     }
 
-    private func exchange(_ request: [UInt8]) throws -> Data {
+    // MARK: 連線
+
+    /// 一個可以連的位址（localhost 會解析出 IPv4 的 127.0.0.1 和 IPv6 的 ::1 兩個）
+    private struct Address {
+        let family: Int32, type: Int32, proto: Int32
+        let bytes: [UInt8]
+        var name: String { family == AF_INET ? "IPv4" : family == AF_INET6 ? "IPv6" : "family \(family)" }
+    }
+    /// 第一次連線時挑好的那一個位址，之後都用它
+    private var chosen: Address?
+    /// 挑位址時每一個試出來的結果（寫進測試結果，連不上時查原因用）
+    private(set) var probes: [String] = []
+
+    private func resolve() throws -> [Address] {
         var hints = addrinfo()
         hints.ai_family = AF_UNSPEC
         #if canImport(Glibc)
@@ -93,44 +108,111 @@ final class Backend {
         var list: UnsafeMutablePointer<addrinfo>?
         guard getaddrinfo(host, String(port), &hints, &list) == 0, list != nil else { throw Fail("找不到後端的主機 \(host)") }
         defer { freeaddrinfo(list) }
-        // localhost 可能先解析成 IPv6（::1）再來才是 127.0.0.1：一個一個試
-        var fd: Int32 = -1
+        var out: [Address] = []
         var node = list
         while let n = node {
-            let s = socket(n.pointee.ai_family, n.pointee.ai_socktype, n.pointee.ai_protocol)
-            if s >= 0 {
-                if connect(s, n.pointee.ai_addr, n.pointee.ai_addrlen) == 0 { fd = s; break }
-                close(s)
+            if let a = n.pointee.ai_addr {
+                let raw = UnsafeRawBufferPointer(start: UnsafeRawPointer(a), count: Int(n.pointee.ai_addrlen))
+                out.append(Address(family: n.pointee.ai_family, type: n.pointee.ai_socktype, proto: n.pointee.ai_protocol, bytes: [UInt8](raw)))
             }
             node = n.pointee.ai_next
         }
-        guard fd >= 0 else { throw Fail("連不上後端 \(host):\(port)。後端有在跑嗎？（專案根目錄：docker compose --profile app up -d --build）") }
-        defer { close(fd) }
-        var wait = timeval(tv_sec: 30, tv_usec: 0)                                 // 最多等 30 秒，不會卡住整個測試
+        return out.filter { $0.family == AF_INET } + out.filter { $0.family != AF_INET }      // 先試 IPv4
+    }
+
+    /// 連上一個位址，回傳 socket；seconds 秒內連不上就丟錯誤
+    private func open(_ a: Address, seconds: Int32) throws -> Int32 {
+        let fd = socket(a.family, a.type, a.proto)
+        guard fd >= 0 else { throw Fail("開不了 socket（errno \(errno)）") }
+        let flags = fcntl(fd, F_GETFL)
+        _ = fcntl(fd, F_SETFL, flags | O_NONBLOCK)                                  // 先不等待：連線自己算時間，不會卡很久
+        let started = a.bytes.withUnsafeBytes { connect(fd, $0.baseAddress!.assumingMemoryBound(to: sockaddr.self), socklen_t(a.bytes.count)) }
+        if started != 0 {
+            guard errno == EINPROGRESS else { let e = errno; close(fd); throw Fail("連不上（errno \(e)）") }
+            var waiting = pollfd(fd: fd, events: Int16(POLLOUT), revents: 0)
+            guard poll(&waiting, 1, seconds * 1000) > 0 else { close(fd); throw Fail("\(seconds) 秒內連不上") }
+            var problem: Int32 = 0
+            var size = socklen_t(MemoryLayout<Int32>.size)
+            getsockopt(fd, SOL_SOCKET, SO_ERROR, &problem, &size)
+            guard problem == 0 else { close(fd); throw Fail("連不上（errno \(problem)）") }
+        }
+        _ = fcntl(fd, F_SETFL, flags)
+        #if !canImport(Glibc)
+        var on: Int32 = 1
+        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))      // 對方先關連線時不要整個程式被 SIGPIPE 結束
+        #endif
+        return fd
+    }
+
+    /// 在一條連線上送出請求、讀回應。收到的長度夠了（Content-Length）就不再等對方關連線；
+    /// 標頭已經收完之後才斷線或被重置，當成正常結束（有的轉接程式關連線時送的是 RST）
+    private func talk(_ fd: Int32, _ request: [UInt8], seconds: Int) throws -> Data {
+        var wait = timeval(tv_sec: seconds, tv_usec: 0)
         setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &wait, socklen_t(MemoryLayout<timeval>.size))
         setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &wait, socklen_t(MemoryLayout<timeval>.size))
         #if canImport(Glibc)
-        let quiet = Int32(MSG_NOSIGNAL)                                            // 對方先關連線時不要整個程式被 SIGPIPE 結束
+        let quiet = Int32(MSG_NOSIGNAL)
         #else
-        var on: Int32 = 1
-        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
         let quiet: Int32 = 0
         #endif
         var sent = 0
         while sent < request.count {
             let n = request[sent...].withUnsafeBytes { send(fd, $0.baseAddress, $0.count, quiet) }
-            if n <= 0 { throw Fail("送不到後端 \(host):\(port)（連線中斷）") }
+            if n <= 0 { throw Fail("請求送不出去（errno \(errno)，已送 \(sent) 位元組）") }
             sent += n
         }
         var out = Data()
         var chunk = [UInt8](repeating: 0, count: 16384)
+        let split = Data("\r\n\r\n".utf8)
+        var need: Int?                                                               // 整份回應應該有多長（標頭＋Content-Length）
         while true {
+            if let need, out.count >= need { break }
             let n = chunk.withUnsafeMutableBytes { recv(fd, $0.baseAddress, $0.count, 0) }
-            if n < 0 { throw Fail("讀不到後端的回應（等太久或連線中斷）") }
             if n == 0 { break }
+            if n < 0 {
+                if out.range(of: split) != nil { break }
+                throw Fail(out.isEmpty ? "\(seconds) 秒內沒有收到任何回應（errno \(errno)）" : "回應讀到一半斷了（errno \(errno)，收到 \(out.count) 位元組）")
+            }
             out.append(chunk, count: n)
+            if need == nil, let cut = out.range(of: split) {
+                let head = String(decoding: out[out.startIndex..<cut.lowerBound], as: UTF8.self).lowercased()
+                if let line = head.components(separatedBy: "\r\n").first(where: { $0.hasPrefix("content-length:") }),
+                   let length = Int(line.dropFirst("content-length:".count).trimmingCharacters(in: .whitespaces)) {
+                    need = out.distance(from: out.startIndex, to: cut.upperBound) + length
+                }
+            }
         }
         return out
+    }
+
+    /// 第一次：每個位址用「查健康狀態」試一遍（這個請求重送幾次都沒關係），挑第一個有回應的。
+    /// 有的環境 localhost 的其中一種位址連得上卻不會回應，所以不能只看連不連得上
+    private func choose() throws -> Address {
+        if let chosen { return chosen }
+        let ask = [UInt8]("GET /api/v1/health HTTP/1.0\r\nHost: \(host):\(port)\r\nAccept: application/json\r\nConnection: close\r\n\r\n".utf8)
+        for a in try resolve() {
+            let started = Date()
+            do {
+                let fd = try open(a, seconds: 4)
+                defer { close(fd) }
+                let answer = try talk(fd, ask, seconds: 6)
+                guard String(decoding: answer.prefix(12), as: UTF8.self).hasPrefix("HTTP/") else { throw Fail("回的不是 HTTP") }
+                probes.append("\(a.name) 有回應（\(tenths(Date().timeIntervalSince(started))) 秒）")
+                chosen = a
+                return a
+            } catch {
+                probes.append("\(a.name) 不行：\(error)（\(tenths(Date().timeIntervalSince(started))) 秒）")
+            }
+        }
+        throw Fail("連不上後端 \(host):\(port)（\(probes.joined(separator: "；"))）。後端有在跑嗎？（專案根目錄：docker compose --profile app up -d --build）")
+    }
+
+    private func exchange(_ request: [UInt8]) throws -> Data {
+        let a = try choose()
+        let fd: Int32
+        do { fd = try open(a, seconds: 6) } catch { throw Fail("連不上後端 \(host):\(port)（\(a.name)）：\(error)") }
+        defer { close(fd) }
+        do { return try talk(fd, request, seconds: 30) } catch { throw Fail("後端 \(host):\(port)（\(a.name)）：\(error)") }
     }
 
     /// 分塊傳輸（chunked）的內容接回一整份。用 HTTP/1.0 送出時伺服器不該這樣回，保險起見還是處理
