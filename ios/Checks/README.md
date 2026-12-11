@@ -11,7 +11,7 @@
 | `i18n.sh`、`i18n/` | 英文規則的對照測試：同一批文字各用網頁的規則（`web/src/i18n.js`）和 App 的規則（`I18n.swift`）換成英文，逐筆比對結果是否相同 |
 | `table.sh` | 表格分欄寬的算術、行內文字怎麼切段：把 `Theme.swift` 裡那兩個函式抽出來單獨編譯，用網頁在手機寬度量到的欄寬來對（專業技能、修課成績、科目清單、證照與作品集四張表） |
 | `shots/` | 畫面快照與網頁對照：不接後端，把 App 的每個畫面在模擬器上跑一遍存成圖，再和網頁版在手機寬度的截圖逐頁比（見下面） |
-| `shots/live/` | 主線 UI 測試（`ios/CampusMatchUITests/`，在 Xcode 按 Product → Test）每一步的截圖與 `RESULT.json`。不進版本控制；做法見 [`ios/README.md`](../README.md#主線-ui-測試campusmatchuitests) |
+| `shots/live/` | 主線 UI 測試（`ios/CampusMatchUITests/`，在 Xcode 按 Product → Test）每一步的截圖與 `RESULT.json`，每跑一次一個資料夾。不進版本控制；做法見 [`ios/README.md`](../README.md#主線-ui-測試campusmatchuitests) |
 
 `stubs/` 裡的檔案**不是** SwiftUI，也不能用來執行 App；簽章依 iOS 17 SDK 的公開介面手寫（少數幾個是 iOS 26 才有的），只為了讓 Swift 編譯器能檢查 App 自己的程式。通過這幾支檢查不等於 Xcode 編譯通過。
 `RootTabView.swift` 最後那一段（從螢幕左緣右滑回上一頁）靠 Objective-C 的方法覆寫，Linux 上檢查不到，用 `#if !FOMO_TYPECHECK` 跳過，只有 Xcode 會編到。

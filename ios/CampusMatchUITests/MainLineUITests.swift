@@ -8,7 +8,7 @@ import XCTest
 ///
 /// 前提：後端在這台 Mac 上以示範模式執行（專案根目錄：docker compose --profile app up -d --build），http://localhost:8080。
 /// 注意：一開始會把示範資料重置成剛啟動的樣子（POST /admin/reset），只能對示範用的資料庫跑；不是示範模式會直接停下來。
-/// 結果：每一步的截圖和 RESULT.json 寫在 ios/Checks/shots/live/（不進版本庫）。做法與環境變數見 ios/README.md。
+/// 結果：每一步的截圖和 RESULT.json 寫在 ios/Checks/shots/live/<開始的時間>/（不進版本庫）。做法與環境變數見 ios/README.md。
 final class MainLineUITests: XCTestCase {
 
     // MARK: 設定
@@ -356,7 +356,7 @@ final class MainLineUITests: XCTestCase {
         record.running(stepName, log)                                                           // 馬上寫進檔案：測試中途被 XCTest 中斷時，做到哪裡還查得到
     }
 
-    /// 拍一張整個螢幕，存到 ios/Checks/shots/live/，也附在 Xcode 的測試報告裡
+    /// 拍一張整個螢幕，存到這一次的結果資料夾，也附在 Xcode 的測試報告裡
     @MainActor @discardableResult
     private func shot(_ name: String) -> String? {
         guard app != nil else { return nil }
@@ -580,7 +580,7 @@ private func having(_ key: String, _ how: String, _ value: String) -> NSPredicat
 
 // MARK: - 結果
 
-/// 每一步的結果與截圖：寫到 ios/Checks/shots/live/（從這個原始檔的位置往上找；模擬器裡的測試程式可以直接寫這台 Mac 上的資料夾）
+/// 每一步的結果與截圖：寫到 ios/Checks/shots/live/<開始的時間>/（從這個原始檔的位置往上找；模擬器裡的測試程式可以直接寫這台 Mac 上的資料夾）
 private final class Recorder {
     private let folder: URL
     private let api: String
@@ -592,9 +592,15 @@ private final class Recorder {
 
     init(api: String, source: String = #filePath) {
         self.api = api
-        folder = URL(fileURLWithPath: source).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Checks/shots/live", isDirectory: true)
-        try? FileManager.default.removeItem(at: folder)
+        // 每跑一次一個資料夾（名字是開始的時間），舊的不刪；latest.txt 記最新的是哪一個
+        let base = URL(fileURLWithPath: source).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Checks/shots/live", isDirectory: true)
+        let clock = DateFormatter()
+        clock.locale = Locale(identifier: "en_US_POSIX")
+        clock.dateFormat = "yyyyMMdd-HHmmss"
+        let name = clock.string(from: Date())
+        folder = base.appendingPathComponent(name, isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try? Data(name.utf8).write(to: base.appendingPathComponent("latest.txt"))
         write(done: false)
     }
 

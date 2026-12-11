@@ -34,7 +34,7 @@
 | 對照 | 建置、拍照、和網頁逐頁比、修正，共 10 輪 | `3b0d2fc`、`f7b20be`、`7322923`、`3bc4c28`、`c6d40e4`、`b06ee36`、`f845834`、`f640531`、`43d9d32`、`f1a532e`、`b652b8e`、`43f44d4`、`87cccc7` |
 | 實際操作 | 主線 UI 測試（XCUITest）：模擬器接真的後端把主線走一遍，每一步截圖；畫面加上測試用的識別名稱；Xcode 執行時出現過的兩種警告 | `577e233`、`d5e2d9a`、`35abede`、`9e365bb`、`52093c2`、`0449ff2` |
 
-規模【一手：讀程式】：`ios/CampusMatch/` 31 個 Swift 檔、約 10,200 行；`ios/CampusMatchUITests/` 2 個 Swift 檔、約 880 行；這一輪和 iOS 有關的提交 44 個。
+規模【一手：讀程式】：`ios/CampusMatch/` 31 個 Swift 檔、約 10,200 行；`ios/CampusMatchUITests/` 2 個 Swift 檔、約 880 行；這一輪和 iOS 有關的提交 45 個。
 
 ## 3 外觀怎麼跟著網頁
 
@@ -231,7 +231,7 @@ App 這一邊是在模擬器上量的（`00-metrics-1` 到 `6` 這六張，做�
 | 13 | 寫一句話、申請加入 | 通過 | 36.0 | 跳出「申請送出了，可以先和隊長聊聊」，自動進到和隊長的對話；後端有這筆申請 |
 | 14 | 江筱涵從後端接受 | 通過 | 1.3 | 對話裡 **1.1 秒內**自己出現「已經是隊友了。之後的討論可以到隊伍群組。」；後端：已成隊 |
 
-每一步的截圖與動作紀錄在 Mac 上的 `ios/Checks/shots/live/`（不進版本控制）。
+每一步的截圖與動作紀錄在 Mac 上的 `ios/Checks/shots/live/20261211-153350/`（不進版本控制）。
 
 **跑了五次才全部通過；前四次沒過的原因都在測試程式，不在 App：**
 
@@ -338,7 +338,7 @@ App 這一邊是在模擬器上量的（`00-metrics-1` 到 `6` 這六張，做�
 |---|---|---|
 | `web/src/style.css`、`web/src/views/*.vue`、`web/src/components/*.vue` | 每個畫面的樣式、文字、條件 | 一手：讀程式 |
 | 模擬器上的畫面快照與 `DONE.json`（311 張；字體的 OpenType 功能、每一步的時間） | 第 3.3、4.2 節 | 一手：實跑 |
-| 主線 UI 測試的 `RESULT.json` 與每一步的截圖（Mac 上的 `ios/Checks/shots/live/`）；Xcode 的測試結果（0 failures，689 秒） | 第 1、4.3 節 | 一手：實跑 |
+| 主線 UI 測試的 `RESULT.json` 與每一步的截圖（Mac 上的 `ios/Checks/shots/live/20261211-153350/`）；Xcode 的測試結果（0 failures，689 秒） | 第 1、4.3 節 | 一手：實跑 |
 | 網頁在 Chromium 上的截圖與元素位置 | 第 3.3、4.2、6 節 | 一手：實跑 |
 | [MDN：text-spacing-trim](https://developer.mozilla.org/en-US/docs/Web/CSS/text-spacing-trim)，2026-12-10 讀取 | 第 4.2 節：字體要有 `halt` 或 `chws` 才會擠標點 | 二手（瀏覽器文件） |
 | [Fatbobman：Controlling Orphans in SwiftUI Text](https://fatbobman.com/en/posts/controlling-orphans-in-swiftui-text/)，2026-12-11 讀取 | 第 3.3 節第 7 項：SwiftUI 的文字預設避免孤字、沒有公開的開關（文中提到的未公開介面沒有使用） | 二手（個人技術文章）；App 這一邊的行為另外在模擬器上量過 |
