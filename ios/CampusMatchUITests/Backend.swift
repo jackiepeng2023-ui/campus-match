@@ -212,7 +212,8 @@ final class Backend {
         let fd: Int32
         do { fd = try open(a, seconds: 6) } catch { throw Fail("連不上後端 \(host):\(port)（\(a.name)）：\(error)") }
         defer { close(fd) }
-        do { return try talk(fd, request, seconds: 30) } catch { throw Fail("後端 \(host):\(port)（\(a.name)）：\(error)") }
+        // 最多等兩分鐘：重置示範資料在比較慢的機器上（Docker、電腦正忙）要二三十秒以上
+        do { return try talk(fd, request, seconds: 120) } catch { throw Fail("後端 \(host):\(port)（\(a.name)）：\(error)") }
     }
 
     /// 分塊傳輸（chunked）的內容接回一整份。用 HTTP/1.0 送出時伺服器不該這樣回，保險起見還是處理
