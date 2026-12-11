@@ -18,7 +18,8 @@ struct CampusMatchApp: App {
                 .environmentObject(app)
                 .preferredColorScheme(.light)                    // 和網頁一樣只有淺色一種外觀
                 .task { await app.bootstrap(); await app.openPending(); await DevShots.run(app) }
-                .onReceive(NotificationCenter.default.publisher(for: .sessionExpired)) { _ in app.logout() }
+                // 憑證失效（401）是 API 客戶端在背景執行緒發現、發出通知的：回到主執行緒再登出，不然就是在背景改畫面用的資料
+                .onReceive(NotificationCenter.default.publisher(for: .sessionExpired).receive(on: DispatchQueue.main)) { _ in app.logout() }
                 .onReceive(NotificationCenter.default.publisher(for: .openLink)) { _ in Task { await app.openPending() } }
                 .onChange(of: scenePhase) { _, phase in
                     // 回到前景：連線斷了就立刻重連，並把對話列表與未讀數補回來

@@ -11,7 +11,8 @@ struct RootTabView: View {
         VStack(spacing: 0) {
             TopBar()
             if app.online == .polling { OfflineBar() }
-            TabView(selection: $app.tab) {
+            // 值沒有變就不寫回去：SwiftUI 在更新畫面的途中會把同樣的值再寫一次，那時候改 @Published 的資料會被警告
+            TabView(selection: Binding(get: { app.tab }, set: { if app.tab != $0 { app.tab = $0 } })) {
                 stack(.competitions) { CompetitionsView() }
                 stack(.teams) { TeamsView() }
                 stack(.teachers) { TeachersView() }
@@ -24,7 +25,7 @@ struct RootTabView: View {
     }
 
     private func stack<Root: View>(_ tab: AppTab, @ViewBuilder root: () -> Root) -> some View {
-        NavigationStack(path: Binding(get: { app.paths[tab] ?? [] }, set: { app.paths[tab] = $0 })) {
+        NavigationStack(path: Binding(get: { app.paths[tab] ?? [] }, set: { if (app.paths[tab] ?? []) != $0 { app.paths[tab] = $0 } })) {
             root()
                 .toolbar(.hidden, for: .navigationBar)
                 .toolbar(.hidden, for: .tabBar)

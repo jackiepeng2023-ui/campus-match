@@ -1774,8 +1774,9 @@ final class KeyboardWatcher: ObservableObject {
     private var tokens: [NSObjectProtocol] = []
     init() {
         let nc = NotificationCenter.default
-        tokens.append(nc.addObserver(forName: UIResponder.keyboardWillShowNotification, object: nil, queue: .main) { [weak self] _ in self?.up = true })
-        tokens.append(nc.addObserver(forName: UIResponder.keyboardWillHideNotification, object: nil, queue: .main) { [weak self] _ in self?.up = false })
+        // 通知可能在 SwiftUI 更新畫面的途中送到（輸入框拿到游標的那一刻），所以晚一拍再改，不在更新途中改 @Published 的資料
+        tokens.append(nc.addObserver(forName: UIResponder.keyboardWillShowNotification, object: nil, queue: .main) { [weak self] _ in DispatchQueue.main.async { [weak self] in self?.up = true } })
+        tokens.append(nc.addObserver(forName: UIResponder.keyboardWillHideNotification, object: nil, queue: .main) { [weak self] _ in DispatchQueue.main.async { [weak self] in self?.up = false } })
     }
     deinit { tokens.forEach { NotificationCenter.default.removeObserver($0) } }
 }
