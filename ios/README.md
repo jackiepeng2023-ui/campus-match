@@ -150,6 +150,8 @@ App 上登入的是示範帳號張俊傑（隊長）；另一位同學江筱涵�
 2. Xcode 選一台模擬器，Product → Test（⌘U）。整趟大約 9 到 12 分鐘（2026-12-11 在 iPhone 18 Pro 模擬器上整趟跑完兩次，686 秒與 535 秒），另外每次要等 2 到 3 分鐘讓 Xcode 編譯、啟動測試程式。慢在 XCUITest 每問一次畫面都要把整頁的無障礙樹走一遍。
 3. 結果在 `ios/Checks/shots/live/<開始的時間>/`（不進版本控制；每跑一次一個資料夾，舊的不會刪，`live/latest.txt` 記最新的是哪一個）：`RESULT.json` 是每一步過了沒有、花了幾秒、畫面跳出過哪些訊息、點了哪裡（正在跑的那一步也會寫進去）；每一步一張截圖；沒過的那一步另外存一份當時畫面上有哪些東西（`.txt`）。Xcode 的測試報告裡也有同樣的截圖。
 
+另一支 `testLegalPages` 只看畫面、**不重置資料**（約 4 分鐘）：登入張俊傑 → 個人管理中心 → 帳號設定的「關於」→ 隱私權政策、服務條款、開源授權各開一次（開源授權捲到授權全文）→ 登出，在註冊頁點「服務條款」；最後停在登入頁。後端要有 `GET /meta/legal`（舊版就在第一步停下來）。只跑這一支：在 Xcode 點 `func testLegalPages()` 左邊的菱形。2026-12-11 跑過，7 步全過（262 秒）。
+
 - **一開始會重置示範資料**（`POST /admin/reset`），過程中會寫入資料。後端不是示範模式（`APP_SEED_MODE=demo`）時第一步就停下來，不會動資料。
 - 這一次執行固定用繁體中文、連 `http://localhost:8080`，不改 App 存起來的設定；App 已經登入張俊傑就沿用，否則用示範帳號登入。
 - 示範密碼讀環境變數 `APP_DEMO_PASSWORD`；沒有設定就讀 `backend/src/main/resources/application.yml` 裡的預設值。後端的位址可以用 `FOMO_API` 換掉。兩個都設在 Scheme 的 Test › Arguments › Environment Variables。
