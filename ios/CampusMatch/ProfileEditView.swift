@@ -143,15 +143,18 @@ struct ProfileEditView: View {
             .mt(2).mb(4)
             if me.skills.isEmpty { Para(L("還沒有技能。先做一項技能自評。"), 15, color: Fomo.muted).block(.center).padding(.vertical, 30) }
             else {
-                TableWrap { _ in                                                                           // 階級、可信狀態兩欄在表頭上寫了寬度（80、100）；手機上放不下，技能那一欄會被擠到一個字寬，和網頁相同
-                    CSSTable(columns: [.auto, .fixed(80), .fixed(100), .auto, .auto]) {
-                        Th(L("技能")); Th(L("階級")); Th(L("可信狀態")); Th(L("佐證（只有你看得到明細）")); Th("")
-                        TableRule(strong: true)
-                        ForEach(me.skills) { s in
-                            skillRow(s, note: me.selfNotes[s.name])
-                            TableRule()
-                            if open.contains(s.skillId) { evidence(s); TableRule() }
+                // 手機寬度的排法（style.css 的 .skilltable）：五欄排不下，一項技能排成一塊——第一行名稱，第二行階級、可信狀態、佐證幾筆、移除自評
+                VStack(alignment: .leading, spacing: 0) {
+                    FlowLayout(spacing: 12, lineSpacing: 2) {                                              // tr.sk-head：欄名排成一行小字，下面一條線
+                        ForEach([L("技能"), L("階級"), L("可信狀態"), L("佐證（只有你看得到明細）")], id: \.self) { name in
+                            FlowLayout(spacing: 0, lineSpacing: 0) { InlineText(name, size: 12, weight: 700, color: Fomo.muted) }
                         }
+                    }
+                    .block().padding(.bottom, 6).ruleBottom(Fomo.line, Fomo.thin)
+                    ForEach(me.skills) { s in
+                        let last = s.skillId == me.skills.last?.skillId, shown = open.contains(s.skillId)
+                        skillRow(s, note: me.selfNotes[s.name]).padding(.top, 10).padding(.bottom, 4).ruleBottom(Fomo.line, last && !shown ? 0 : 1)
+                        if shown { evidence(s).ruleBottom(Fomo.line, last ? 0 : 1) }
                     }
                 }
                 .mt(8)
@@ -160,23 +163,26 @@ struct ProfileEditView: View {
         .panel()
     }
 
-    @ViewBuilder private func skillRow(_ s: UserSkill, note: String?) -> some View {
-        VStack(alignment: .leading, spacing: 0) {                                                         // 名稱 類別（小字）；下面是自評時寫的那一句
-            FlowLayout(spacing: 0, lineSpacing: 0) { InlineText(S(s.name) + " "); InlineText(S(s.category), size: 13, color: Fomo.muted, line: 22.4) }
-            if let n = note { FlowLayout(spacing: 0, lineSpacing: 0) { InlineText(n, size: 13, color: Fomo.muted) } }
+    /// tr.sk-row：第一行名稱與類別（下面是自評時寫的那一句），第二行階級、可信狀態、佐證幾筆、移除自評；一行放不下再換行
+    private func skillRow(_ s: UserSkill, note: String?) -> some View {
+        FlowLayout(spacing: 8, lineSpacing: 2) {
+            VStack(alignment: .leading, spacing: 0) {
+                FlowLayout(spacing: 0, lineSpacing: 0) { InlineText(S(s.name) + " "); InlineText(S(s.category), size: 13, color: Fomo.muted, line: 22.4) }
+                if let n = note { FlowLayout(spacing: 0, lineSpacing: 0) { InlineText(n, size: 13, color: Fomo.muted) } }
+            }
+            .fullRow()
+            pill(S(s.tier), s.level >= 3 ? .purple : s.level == 2 ? .blue : .cream)
+            pill(S(s.trustLabel), trustTone(s.trust))
+            Button(action: { if open.contains(s.skillId) { open.remove(s.skillId) } else { open.insert(s.skillId) } }) {
+                BtnText(s.evidenceLine + (open.contains(s.skillId) ? " ▴" : " ▾"))
+            }
+            .buttonStyle(.fomo(.ghost, small: true))
+            .accessibilityAddTraits(open.contains(s.skillId) ? .isSelected : [])
+            if s.hasSelf { Button(action: { Task { await remove("/me/skills/\(s.skillId)") } }) { BtnText(L("移除自評")) }.buttonStyle(.fomo(.ghost, small: true)).disabled(busy) }
         }
-        .td()
-        pill(S(s.tier), s.level >= 3 ? .purple : s.level == 2 ? .blue : .cream).td()
-        pill(S(s.trustLabel), trustTone(s.trust)).td()
-        Button(action: { if open.contains(s.skillId) { open.remove(s.skillId) } else { open.insert(s.skillId) } }) {
-            BtnText(s.evidenceLine + (open.contains(s.skillId) ? " ▴" : " ▾"))
-        }
-        .buttonStyle(.fomo(.ghost, small: true)).td()
-        .accessibilityAddTraits(open.contains(s.skillId) ? .isSelected : [])
-        if s.hasSelf { Button(action: { Task { await remove("/me/skills/\(s.skillId)") } }) { BtnText(L("移除自評")) }.buttonStyle(.fomo(.ghost, small: true)).disabled(busy).td() }
-        else { TdEmpty() }
+        .block()
     }
-    /// 打開的那一列（佔整列、底色是頁面的米色）：這項技能的每一筆佐證（只有自己看得到明細）
+    /// tr.sk-detail：打開的那一塊（底色是頁面的米色）：這項技能的每一筆佐證（只有自己看得到明細）
     private func evidence(_ s: UserSkill) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(s.evidence ?? []) { e in
@@ -191,7 +197,7 @@ struct ProfileEditView: View {
                 .padding(.vertical, 3)
             }
         }
-        .td().block().background(Fomo.bg).tableSpan()
+        .td().block().background(Fomo.bg)
     }
 
     // MARK: 證照與作品集

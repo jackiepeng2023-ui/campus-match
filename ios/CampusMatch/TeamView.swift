@@ -428,13 +428,17 @@ struct RegistrationTrackView: View {
 
     private var full: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .center, spacing: 16) {                                                     // .with-art
-                if team.registeredAt != nil { Squirrel(pose: .cheer, size: 68) }
-                VStack(alignment: .leading, spacing: 0) {
-                    Para(L("報名追蹤"), 13, 800)
-                    Text(team.trackHeadline).css(26, 900, lh: 1.2, tracking: -1)
-                    SubSmall(team.trackDeadline)
+            // 第一列：.with-art，右上角是「收起來」（隊伍群組才有）。展開之後這一區可能比畫面高、要在區內捲動，按鈕放最上面才隨時按得到，位置也和收起時的「展開」相同
+            FlowLayout(spacing: 26, lineSpacing: 14, centered: false, pushLast: !plain) {
+                HStack(alignment: .center, spacing: 16) {                                                 // .with-art
+                    if team.registeredAt != nil { Squirrel(pose: .cheer, size: 68) }
+                    VStack(alignment: .leading, spacing: 0) {
+                        Para(L("報名追蹤"), 13, 800)
+                        Text(team.trackHeadline).css(26, 900, lh: 1.2, tracking: -1)
+                        SubSmall(team.trackDeadline)
+                    }
                 }
+                if !plain { Button(L("收起來")) { open = false }.buttonStyle(.fomoTiny()) }
             }
             VStack(alignment: .leading, spacing: 6) {                                                     // ul.checks
                 row(team.rowSize) { EmptyView() }
@@ -469,12 +473,7 @@ struct RegistrationTrackView: View {
             }
             .environment(\.stretchY, true)
             if sizing { sizeForm }
-            // .foot：說明的最後面接著「收起來」（行內的按鈕，上面有 8 的外距）。按鈕上下各墊 8，字和按鈕的中線才會對齊；下面多出來的 8 再扣掉
-            FlowLayout(spacing: 0, lineSpacing: 0) {
-                InlineText(team.trackFoot + " ", size: 12, color: Fomo.muted)
-                if !plain { Button(L("收起來")) { open = false }.buttonStyle(.fomoTiny()).padding(.vertical, 8) }
-            }
-            .padding(.bottom, plain ? 0 : -8)
+            FlowLayout(spacing: 0, lineSpacing: 0) { InlineText(team.trackFoot, size: 12, color: Fomo.muted) }       // .foot
         }
     }
 

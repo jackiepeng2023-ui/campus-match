@@ -122,12 +122,29 @@ struct ChatView: View {
     @State private var busy = false
     @FocusState private var typing: Bool
     private let pageSize = 50
+    /// 報名追蹤那一區的內容有多高（量出來的）。放得下就這麼高；放不下就只給剩下的高度，在自己那一區捲動
+    @State private var trackHeight: CGFloat = 50
+    private struct TrackHeight: PreferenceKey {
+        static let defaultValue: CGFloat = 0
+        static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+    }
 
     var body: some View {
         ImCard {
             if let c = conv {
                 header(c)
-                if c.isTeam, let t = team, t.active { RegistrationTrackView(team: t) { team = $0 } }
+                if c.isTeam, let t = team, t.active {
+                    // .im-main > .track：展開之後比卡片剩下的高度還高時，在自己那一區捲動；輸入列和至少 88 高的訊息留在卡片裡（網頁 style.css 同一條規則）。
+                    // 這一區先拿高度（layoutPriority），其餘的照最少要的高度留著
+                    ScrollView {
+                        RegistrationTrackView(team: t) { team = $0 }
+                            .background { GeometryReader { g in Color.clear.preference(key: TrackHeight.self, value: g.size.height) } }
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .frame(maxHeight: trackHeight)
+                    .layoutPriority(1)
+                    .onPreferenceChange(TrackHeight.self) { h in if h > 0, abs(h - trackHeight) > 0.25 { trackHeight = h } }
+                }
                 if !c.isTeam, let p = c.peer { strip(c, p) }
                 ScrollViewReader { proxy in
                     ScrollView {
@@ -144,6 +161,7 @@ struct ChatView: View {
                         }
                         .padding(12)
                     }
+                    .frame(minHeight: 88)                                                                 // .im-body 的 min-height：報名追蹤再高，也留一小段訊息
                     .scrollDismissesKeyboard(.interactively)
                     .onChange(of: log.rows.last?.id) { _, _ in withAnimation { proxy.scrollTo("bottom", anchor: .bottom) } }
                     .onChange(of: typing) { _, on in if on { DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { withAnimation { proxy.scrollTo("bottom", anchor: .bottom) } } } }

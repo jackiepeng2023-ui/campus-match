@@ -370,8 +370,8 @@ struct Tag: View {
     var body: some View {
         let shown = I18n.fd(text)
         HStack(spacing: 4) {
-            // 英文介面的標籤可以從任何兩個字母中間換行（overflow-wrap: anywhere），最窄是最寬的那個字母；表格分欄寬時要這個數字
-            Text(verbatim: shown).frame(minWidth: I18n.isEn ? InlineText.widestChar(shown, size: 12, weight: 800) : nil, alignment: .leading)
+            // 英文介面的標籤可以換行，但只在字和字之間（overflow-wrap: break-word），最窄是最長的那個字；表格分欄寬、橫排縮窄時要這個數字
+            Text(verbatim: shown).frame(minWidth: I18n.isEn ? InlineText.least(shown, size: 12, weight: 800) : nil, alignment: .leading)
             if let m = mark { Text(m).font(.px(11, 800)).foregroundStyle(Fomo.red) }
         }
         .css(12, 800, color: tone == .grey ? Fomo.greyText : Fomo.ink)
@@ -411,12 +411,13 @@ func trustTone(_ trust: String?) -> Tag.Tone {
     default: return .cream
     }
 }
-/// .chip：底色淺橘的小標籤（AI 助理卡片上的技能），裡面橫排幾樣東西、間隔 6。裡面的字用 ChipText（13px 粗體）
+/// .chip：底色淺橘的小標籤（AI 助理卡片上的技能），裡面橫排幾樣東西、間隔 6；一列放不下就換到下一列（flex-wrap: wrap），列和列之間也是 6。
+/// 寬度只到內容那麼寬；換了列就佔滿給它的寬度。裡面的字用 ChipText（13px 粗體）
 struct Chip<Content: View>: View {
     var fill: Color = Fomo.cream
     @ViewBuilder let content: () -> Content
     var body: some View {
-        FlexRow(spacing: 6) { content() }.padding(.horizontal, 11).padding(.vertical, 4).background(fill).clipShape(RoundedRectangle(cornerRadius: 20))
+        FlowLayout(spacing: 6, hug: true) { content() }.padding(.horizontal, 11).padding(.vertical, 4).background(fill).clipShape(RoundedRectangle(cornerRadius: 20))
     }
 }
 /// .chip 裡的字：13px、粗體（.lv 是 900 橘色、.muted 只換顏色、.tag-req 是 11px 紅色）
@@ -424,8 +425,8 @@ struct Chip<Content: View>: View {
 func ChipText(_ text: String, _ weight: Int = 700, size: CGFloat = 13, color: Color = Fomo.ink) -> some View {
     FlowLayout(spacing: 0, lineSpacing: 0) { InlineText(I18n.fd(text), size: size, weight: weight, color: color) }
 }
-/// display: flex（不換行）的橫排：放不下的時候，每一項照自己原本的寬度按比例縮（flex-shrink），縮到最窄（中文是一個字的寬度）為止。
-/// 和網頁的 .chip 一樣：字會在自己那一格裡換行。項目對齊中線
+/// display: flex（不換行）的橫排：放不下的時候，每一項照自己原本的寬度按比例縮（flex-shrink），縮到最窄（中文是一個字的寬度）為止；
+/// 不肯縮的那一項（flex: none）加 fixedSize。字會在自己那一格裡換行，項目對齊中線。AI 助理隊友卡片的「姓名＋系所」那一列用這個
 struct FlexRow: Layout {
     var spacing: CGFloat = 6
     private func widths(_ width: CGFloat?, _ subviews: Subviews) -> [CGFloat] {
@@ -882,11 +883,6 @@ struct InlineText: View {
         }
         return widest
     }
-    /// 可以從任何兩個字中間斷開時（overflow-wrap: anywhere）最窄可以多窄：最寬的那個字
-    @MainActor static func widestChar(_ text: String, size: CGFloat, weight: Int) -> CGFloat {
-        let font = WebFont.scaled(size, bold: weight >= 600)
-        return text.reduce(CGFloat(0)) { $1 == " " ? $0 : max($0, width(String($1), font)) }
-    }
     private static let noStart: Set<Character> = ["、", "。", "，", "．", "：", "；", "！", "？", "）", "」", "』", "】", "〉", "》", "〕", "］", "｝", "・", "…", "”", "’", "％", "～", ")", "]", "}", ",", ".", ":", ";", "!", "?", "%"]
     private static let noEnd: Set<Character> = ["（", "「", "『", "【", "〈", "《", "〔", "［", "｛", "“", "‘", "(", "[", "{"]
     private static func wide(_ ch: Character) -> Bool {
@@ -1193,6 +1189,16 @@ struct TextArea: View {
     var mono = false
     var size: CGFloat = 15
     @FocusState private var focused: Bool
+    @Environment(\.reveal) private var reveal
+    /// 這一格在捲動區裡的記號，和現在整格多高
+    @State private var spot = UUID()
+    @State private var boxHeight: CGFloat = 0
+    /// 把整格捲到看得到（已經看得到就不動）。格子已經長得很高時不捲：整格本來就放不進鍵盤上面那一段，交給系統跟著游標
+    private func show() {
+        guard boxHeight < 280, let go = reveal else { return }
+        let id = spot
+        DispatchQueue.main.async { go(id) }
+    }
     var body: some View {
         let font = mono ? WebFont.mono(size) : WebFont.scaled(size, bold: false)
         let extra = 1.6 * font.pointSize - (font.ascender - font.descender)      // 行高 1.6：行和行之間補上差額，上下各補一半（和 css() 相同）
@@ -1224,6 +1230,14 @@ struct TextArea: View {
             .contentShape(Rectangle()).onTapGesture { focused = true }
             .onChange(of: text) { _, new in if let n = limit, new.count > n { text = String(new.prefix(n)) } }
             .padding(.bottom, 6.5)                            // textarea 是行內的方塊，瀏覽器在它下面留了字的下緣那一段（量網頁是 6.5）
+            // 鍵盤開著的時候：點進來，整格（至少兩行）都要看得到；字多了格子長高，新的那一行也要看得到。系統只在點進來的那一刻把游標那一行捲出來
+            .background { GeometryReader { g in Color.clear.onChange(of: g.size.height, initial: true) { _, h in
+                let grew = h > boxHeight + 1
+                boxHeight = h
+                if grew && focused { show() }
+            } } }
+            .onChange(of: focused) { _, on in if on { DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { if focused { show() } } } }
+            .id(spot)
     }
 }
 
@@ -1629,14 +1643,30 @@ struct FlowLayout: Layout {
     }
 }
 
+/// 捲動區（一頁、彈窗）放進環境的動作：把某一個東西整個捲到看得到的地方，已經看得到就不動。
+/// 多行輸入框用：點進去的時候系統只把游標那一行捲出來，鍵盤開著時第二行還在鍵盤或彈窗下緣的下面，打到第二行就看不到自己打的字
+private struct RevealKey: EnvironmentKey { static let defaultValue: ((AnyHashable) -> Void)? = nil }
+extension EnvironmentValues {
+    var reveal: ((AnyHashable) -> Void)? { get { self[RevealKey.self] } set { self[RevealKey.self] = newValue } }
+}
+extension View {
+    /// 接在 ScrollView 後面：裡面的多行輸入框可以要求把自己捲到看得到
+    func revealing(_ proxy: ScrollViewProxy) -> some View {
+        environment(\.reveal) { id in withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(id, anchor: nil) } }
+    }
+}
+
 /// .page：一頁的捲動容器。米白底，padding 20 14；最下面多留一段，內容不會被底部選單遮住。裡面的區塊自己用 mb() 留白
 struct PageScroll<Content: View>: View {
     @ViewBuilder let content: () -> Content
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) { content() }
-                .padding(.horizontal, Fomo.gutter).padding(.top, 20).padding(.bottom, 50)                 // 網頁是 110，其中 60 被固定在底部的選單蓋住
-                .frame(maxWidth: .infinity, alignment: .leading)
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) { content() }
+                    .padding(.horizontal, Fomo.gutter).padding(.top, 20).padding(.bottom, 50)             // 網頁是 110，其中 60 被固定在底部的選單蓋住
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .revealing(proxy)
         }
         .background(Fomo.bg)
         .scrollDismissesKeyboard(.interactively)
@@ -1678,20 +1708,23 @@ struct ModalFrame<Head: View, Content: View, Footer: View>: View {
                 Color(hex: 0x1D160E, alpha: Double(0x88) / 255).ignoresSafeArea().contentShape(Rectangle()).onTapGesture(perform: close)
                     .accessibilityLabel(Text(L("關閉"))).accessibilityAddTraits(.isButton)
                 VStack(spacing: 0) {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 0) {
-                            HStack(alignment: .top, spacing: 15) {
-                                head().block()
-                                Button(action: close) {
-                                    Text("×").font(.px(22)).foregroundStyle(Fomo.ink).frame(width: 44, height: 44).background(Fomo.greyBg).clipShape(Circle())
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 0) {
+                                HStack(alignment: .top, spacing: 15) {
+                                    head().block()
+                                    Button(action: close) {
+                                        Text("×").font(.px(22)).foregroundStyle(Fomo.ink).frame(width: 44, height: 44).background(Fomo.greyBg).clipShape(Circle())
+                                    }
+                                    .buttonStyle(.plain).accessibilityLabel(Text(L("關閉")))
                                 }
-                                .buttonStyle(.plain).accessibilityLabel(Text(L("關閉")))
+                                .mb(14)
+                                content()
                             }
-                            .mb(14)
-                            content()
+                            .padding(.horizontal, 18 + 3).padding(.top, 18 + 3).padding(.bottom, Footer.self != EmptyView.self ? 0 : 18 + 3)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         }
-                        .padding(.horizontal, 18 + 3).padding(.top, 18 + 3).padding(.bottom, Footer.self != EmptyView.self ? 0 : 18 + 3)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .revealing(proxy)
                     }
                     .scrollBounceBehavior(.basedOnSize)
                     .scrollDismissesKeyboard(.interactively)

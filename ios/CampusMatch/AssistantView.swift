@@ -515,7 +515,8 @@ struct AssistantCardView: View {
             ForEach(Array(c.candidates.prefix(4).enumerated()), id: \.element.id) { _, p in
                 itemRow(first: false) {                                                                   // 網頁的「第一筆不畫線」在這張卡片對到的是上面那個 .kv，所以每一筆都有線
                     FlowLayout(spacing: 10, between: true) {
-                        FlexRow(spacing: 8) { LinkText(p.name, to: "/users/\(p.userId)", size: 14, weight: 700).css(14); Para(p.who, 13, 800, color: Fomo.muted) }      // label 是不換行的橫排、裡面的字都是粗的；放不下時兩段照比例縮
+                        // label 是不換行的橫排、裡面的字都是粗的。姓名不跟著縮（flex: none），放不下時只有後面的系所那一段換行
+                        FlexRow(spacing: 8) { LinkText(p.name, to: "/users/\(p.userId)", size: 14, weight: 700).css(14).fixedSize(horizontal: true, vertical: false); Para(p.who, 13, 800, color: Fomo.muted) }
                         if let h = p.hoursText { SubSmall(h) }
                     }
                     BulletList(items: p.why.map { S($0) }, size: 13, color: Fomo.muted).mt(4)
