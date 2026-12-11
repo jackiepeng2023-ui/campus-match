@@ -69,6 +69,20 @@ public struct XCUIGestureVelocity: Sendable {
     var scrollViews: XCUIElementQuery { get }
 }
 
+/// 一個東西某一刻的樣子（XCUIElement.snapshot()）：位置、文字、能不能按一次拿齊
+@MainActor public protocol XCUIElementSnapshot {
+    var identifier: String { get }
+    var frame: CGRect { get }
+    var value: Any? { get }
+    var title: String { get }
+    var label: String { get }
+    var elementType: XCUIElement.ElementType { get }
+    var isEnabled: Bool { get }
+    var placeholderValue: String? { get }
+    var isSelected: Bool { get }
+    var children: [any XCUIElementSnapshot] { get }
+}
+
 @MainActor open class XCUIElement: XCUIElementTypeQueryProvider {
     public enum ElementType { case any, other, button, staticText, textField, secureTextField, textView, searchField, keyboard, window, alert, scrollView }
     init() {}
@@ -84,6 +98,7 @@ public struct XCUIGestureVelocity: Sendable {
     public var elementType: ElementType { .any }
     public var debugDescription: String { "" }
     public func waitForExistence(timeout: TimeInterval) -> Bool { false }
+    public func snapshot() throws -> any XCUIElementSnapshot { throw CocoaError(.featureUnsupported) }
     public func tap() {}
     public func typeText(_ text: String) {}
     public func coordinate(withNormalizedOffset offset: CGVector) -> XCUICoordinate { XCUICoordinate() }

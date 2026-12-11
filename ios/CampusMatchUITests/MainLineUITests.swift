@@ -46,8 +46,18 @@ final class MainLineUITests: XCTestCase {
     private var password = ""
     /// 前面有一步沒過、後面接不下去時，剩下的步驟記成「沒跑」
     private var stopped = false
-    /// 這一步裡畫面跳出過的訊息
+    /// 這一步裡畫面跳出過的訊息、做過的動作（寫進結果，沒過的時候查原因用）
     private var said: [String] = []
+    private var log: [String] = []
+    private var stepStarted = Date()
+    /// 螢幕多大；會捲動的那一塊的上下邊界（頁首下緣、底部選單上緣，登入之後量一次）
+    private var screen = CGRect(x: 0, y: 0, width: 402, height: 874)
+    private var pageTop: CGFloat = 130, pageBottom: CGFloat = 770
+    /// 現在是不是開著彈窗、螢幕鍵盤是不是開著（看得到的範圍跟著變）
+    private var modal = false
+    private var keyboardUp = false
+    /// 跳出來的訊息到什麼時候才會消失（它畫在頁面上面，可能蓋住要按的東西）
+    private var toastUntil = Date.distantPast
 
     override func setUpWithError() throws { continueAfterFailure = true }
 
@@ -80,19 +90,20 @@ final class MainLineUITests: XCTestCase {
         step("01 App 啟動：登入的是隊長（張俊傑）") { try signInIfNeeded() }
 
         step("02 選比賽：在「找比賽」搜尋 FITI，進比賽頁") {
-            try tap(byId(app.buttons, "tab-competitions"), "底部選單的「找比賽」")
+            try tap(byId(app.buttons, "tab-competitions"), "底部選單的「找比賽」", fixed: true)
             let search = try field("competitions-search", 20)
             try type(search, Config.competition + "\n", "找比賽的搜尋框")                 // 列表在手機上直接篩選；換行是把鍵盤收起來
             let title = label(Config.competition)
             try waitFor(title, 15, "搜尋結果裡的 FITI")
-            let see = try nearest(buttons("看這場比賽"), to: title, below: true, "FITI 那一筆的「看這場比賽」")
-            try tap(see, "「看這場比賽」")
+            let enter = try nearest(buttons("看這場比賽"), to: title, below: true, "FITI 那一筆的「看這場比賽」")
+            try tap(enter, "「看這場比賽」")
             try waitFor(button("＋ 我要開隊"), 15, "比賽頁的「＋ 我要開隊」")
             return "比賽頁有「＋ 我要開隊」"
         }
 
         step("03 開隊：填隊名、人數確認、選技能、寫介紹，送出") {
             try tap(button("＋ 我要開隊"), "「＋ 我要開隊」")
+            modal = true
             let name = try field("open-team-title", 20)
             try type(name, Config.teamName + "\n", "隊名")
             try expectValue(name, Config.teamName, "隊名")
@@ -105,6 +116,7 @@ final class MainLineUITests: XCTestCase {
             shot("03a 開隊表單（送出前）")
             hideKeyboard()
             try tap(button("開隊"), "「開隊」")
+            modal = false
             let toast = waitToast(8)
             try waitFor(button("進入隊伍群組"), 20, "開隊後的隊伍頁")
             try waitFor(label(Config.teamName), 5, "隊伍頁上的隊名")
@@ -129,6 +141,7 @@ final class MainLineUITests: XCTestCase {
             try tap(invite, "\(who) 那一列的「邀請」")
             let note = try field("invite-note")
             try type(note, Config.inviteNote, "想跟對方說的話")
+            hideKeyboard()
             try tap(button("送出邀請"), "「送出邀請」")
             let toast = waitToast(8)
             try waitFor(label("邀請中，等對方回覆（1）"), 15, "「邀請中，等對方回覆（1）」")
@@ -157,8 +170,8 @@ final class MainLineUITests: XCTestCase {
             try tap(talk, "申請那一列的「聊聊」")
             let box = try field("chat-input", 20)
             try waitFor(label(Config.applyNote), 15, "對話裡對方申請時附的話")
-            try type(box, Config.reply, "輸入訊息的欄位")
-            try tap(button("傳送"), "「傳送」")
+            try type(box, Config.reply, "輸入訊息的欄位", fixed: true)             // 輸入列固定在鍵盤上面，不在會捲的那一塊裡
+            try tap(button("傳送"), "「傳送」", fixed: true)
             try waitFor(label(Config.reply), 10, "對話裡自己送出的訊息")
             let talks = arr(try applicant.ok("GET", "/conversations", nil, "查江筱涵的對話"))
             guard let found = talks.first(where: { int(obj($0["engagement"])["id"]) == engagementId }), let id = int(found["id"]) else { throw Fail("後端查不到這個洽談對話") }
@@ -177,7 +190,7 @@ final class MainLineUITests: XCTestCase {
         }
 
         step("08 接受申請：在對話上方按「接受」") {
-            try tap(button("接受"), "「接受」")
+            try tap(button("接受"), "「接受」", fixed: true)                             // 對話上方那一列是固定的
             let toast = waitToast(8)
             let joined = try captain.until(10, "/cases/\(teamId)") { team in arr(obj(team)["members"]).contains { str($0["name"]) == Config.applicantName } }
             guard let team = joined else { throw Fail("按了「接受」，後端的成員名單 10 秒內沒有江筱涵" + heard(toast)) }
@@ -187,7 +200,7 @@ final class MainLineUITests: XCTestCase {
 
         step("09 成隊：回隊伍頁，按「人夠了，提前成隊」再確認") {
             hideKeyboard()
-            try tap(button("看隊伍"), "對話上方的「看隊伍」")
+            try tap(button("看隊伍"), "對話上方的「看隊伍」", fixed: true)
             let early = button("人夠了，提前成隊")
             try waitFor(early, 20, "隊伍頁的「人夠了，提前成隊」")
             try tap(early, "「人夠了，提前成隊」")
@@ -233,7 +246,7 @@ final class MainLineUITests: XCTestCase {
             guard let id = int(obj(try applicant.ok("POST", "/cases", draft, "江筱涵開隊"))["id"]) else { throw Fail("江筱涵開隊之後，後端沒有回隊伍的編號") }
             team2Id = id
             hideKeyboard()
-            try tap(byId(app.buttons, "tab-teams"), "底部選單的「找隊友」")
+            try tap(byId(app.buttons, "tab-teams"), "底部選單的「找隊友」", fixed: true)
             let search = try field("teams-search", 20)
             try type(search, Config.team2 + "\n", "找隊友的搜尋框")                         // 換行：送出搜尋
             let card = label(Config.team2)
@@ -241,6 +254,7 @@ final class MainLineUITests: XCTestCase {
             usleep(1_500_000)                                                               // 等搜尋結果換上來（這一隊本來就在列表裡，名字先出現不代表搜尋回來了）
             let look = try nearest(buttons("看看這隊"), to: card, below: true, "這一隊的「看看這隊」")
             try tap(look, "「看看這隊」")
+            modal = true
             try waitFor(button("申請加入"), 15, "彈窗裡的「申請加入」")
             return "隊伍 #\(id)（\(str(comp["shortName"]))），彈窗裡可以直接申請"
         }
@@ -250,6 +264,7 @@ final class MainLineUITests: XCTestCase {
             try type(note, Config.applyNote2, "想跟隊長說的話")
             hideKeyboard()
             try tap(button("申請加入"), "「申請加入」")
+            modal = false
             let toast = waitToast(8)
             _ = try field("chat-input", 20)
             try waitFor(label(Config.applyNote2), 10, "對話裡自己附的話")
@@ -277,23 +292,31 @@ final class MainLineUITests: XCTestCase {
 
     // MARK: 登入
 
-    /// 已經是張俊傑就沿用；是別人就先登出；在登入頁就用示範帳號登入
+    /// 已經是張俊傑就沿用；是別人就先登出；在登入頁就用示範帳號登入。登入之後量一次頁首與底部選單的位置
     @MainActor
     private func signInIfNeeded() throws -> String {
+        screen = app.frame
         let account = app.buttons.matching(having("label", "BEGINSWITH", "個人管理中心")).firstMatch
         let pill = button(Config.captainPill)
-        let deadline = Date().addingTimeInterval(30)
+        let deadline = Date().addingTimeInterval(40)
         while !account.exists && !pill.exists && Date() < deadline { usleep(400_000) }
-        if account.exists {
-            if account.label.contains(Config.captainName) { return "沿用模擬器上已經登入的狀態" }
-            try tap(account, "右上角的頭像")
+        var how = "沿用模擬器上已經登入的狀態"
+        if let who = see(account), !who.label.contains(Config.captainName) {
+            try tap(account, "右上角的頭像", fixed: true)
             try tap(button("登出"), "「登出」")
         }
-        try tap(pill, "示範帳號「\(Config.captainPill)」", wait: 20)
-        let secret = try field("login-password")
-        try type(secret, password + "\n", "密碼欄位")                                        // 換行：送出登入
-        try waitFor(button("個人管理中心（\(Config.captainName)）"), 20, "登入後右上角的頭像")
-        return "用示範帳號登入"
+        if see(account) == nil {
+            try tap(pill, "示範帳號「\(Config.captainPill)」", wait: 20)
+            let secret = try field("login-password")
+            try type(secret, password + "\n", "密碼欄位")                                    // 換行：送出登入
+            try waitFor(button("個人管理中心（\(Config.captainName)）"), 20, "登入後右上角的頭像")
+            how = "用示範帳號登入"
+        }
+        let home = try look(button("Fomo鬆 首頁"), 10, "頁首左邊的松鼠")
+        let tabs = try look(byId(app.buttons, "tab-competitions"), 10, "底部選單")
+        pageTop = home.frame.maxY + 12
+        pageBottom = tabs.frame.minY - 8
+        return how + "；螢幕 \(Int(screen.width))×\(Int(screen.height))，頁面在 \(Int(pageTop))–\(Int(pageBottom)) 之間捲動"
     }
 
     // MARK: 一步一步：記錄、截圖
@@ -301,24 +324,29 @@ final class MainLineUITests: XCTestCase {
     /// 跑一步。過了就截圖、記下來；沒過記原因，另外存一份當時畫面上有哪些東西。critical 的那一步沒過，後面就不跑了
     @MainActor
     private func step(_ name: String, critical: Bool = true, _ body: @MainActor () throws -> String) {
-        if stopped { record.add(name, state: "沒跑", note: "前面有一步沒過", seconds: 0, shot: nil, said: []); return }
-        let started = Date()
-        said = []
+        if stopped { record.add(name, state: "沒跑", note: "前面有一步沒過", seconds: 0, shot: nil, said: [], trace: []); return }
+        stepStarted = Date()
+        said = []; log = []
         do {
             let note = try body()
-            record.add(name, state: "通過", note: note, seconds: Date().timeIntervalSince(started), shot: shot(name), said: said)
+            record.add(name, state: "通過", note: note, seconds: Date().timeIntervalSince(stepStarted), shot: shot(name), said: said, trace: log)
         } catch {
             let why = (error as? Fail)?.description ?? String(describing: error)
+            let seconds = Date().timeIntervalSince(stepStarted)
+            var picture: String?
             if app != nil {
-                let toast = byId(app.descendants(matching: .any), "toast")
-                if toast.exists { hear(toast.label) }
+                picture = shot(name + "（沒過）")
+                if let toast = see(byId(app.descendants(matching: .any), "toast")) { hear(toast.label) }
                 record.dump(app.debugDescription, name)
             }
-            record.add(name, state: "沒過", note: why, seconds: Date().timeIntervalSince(started), shot: shot(name + "（沒過）"), said: said)
+            record.add(name, state: "沒過", note: why, seconds: seconds, shot: picture, said: said, trace: log)
             XCTFail("\(name)：\(why)")
             if critical { stopped = true; record.finish() }
         }
     }
+
+    /// 記一筆動作（前面是這一步開始之後的秒數）
+    private func trace(_ what: String) { log.append("\(tenths(Date().timeIntervalSince(stepStarted))) 秒　\(what)") }
 
     /// 拍一張整個螢幕，存到 ios/Checks/shots/live/，也附在 Xcode 的測試報告裡
     @MainActor @discardableResult
@@ -332,6 +360,8 @@ final class MainLineUITests: XCTestCase {
     }
 
     // MARK: 找東西
+    // 每問一次畫面（exists、frame、label…）XCUITest 都要把整個畫面的無障礙樹重新走一遍，這個 App 一頁有幾千個節點，一次要一秒多。
+    // 所以盡量少問：一個東西的位置、文字、能不能按用 see() 一次拿齊；點的時候直接點量到的座標。
 
     @MainActor private func byId(_ query: XCUIElementQuery, _ id: String) -> XCUIElement { query.matching(having("identifier", "==", id)).firstMatch }
     /// 文字剛好是這幾個字的按鈕（全部）
@@ -340,6 +370,30 @@ final class MainLineUITests: XCTestCase {
     @MainActor private func button(_ title: String) -> XCUIElement { buttons(title).firstMatch }
     /// 畫面上文字裡有這一段的東西（標題、段落、訊息都算）
     @MainActor private func label(_ part: String) -> XCUIElement { app.descendants(matching: .any).matching(having("label", "CONTAINS", part)).firstMatch }
+
+    /// 畫面上的一個東西現在的樣子
+    private struct Seen { let frame: CGRect; let label: String; let value: String; let enabled: Bool }
+
+    /// 現在在不在；在的話一次拿齊位置、文字、能不能按
+    @MainActor private func see(_ e: XCUIElement) -> Seen? {
+        guard e.exists, let s = try? e.snapshot() else { return nil }
+        return Seen(frame: s.frame, label: s.label, value: (s.value as? String) ?? "", enabled: s.isEnabled)
+    }
+
+    /// 等它出現（最多幾秒），回傳它的樣子
+    @MainActor private func look(_ e: XCUIElement, _ seconds: TimeInterval, _ what: String) throws -> Seen {
+        let deadline = Date().addingTimeInterval(seconds)
+        while true {
+            if e.waitForExistence(timeout: max(0.5, deadline.timeIntervalSinceNow)), let s = try? e.snapshot() {
+                return Seen(frame: s.frame, label: s.label, value: (s.value as? String) ?? "", enabled: s.isEnabled)
+            }
+            if Date() >= deadline { throw Fail("等了 \(Int(seconds)) 秒，沒有出現\(what)") }
+        }
+    }
+
+    @MainActor private func waitFor(_ e: XCUIElement, _ seconds: TimeInterval, _ what: String) throws {
+        if !e.waitForExistence(timeout: seconds) { throw Fail("等了 \(Int(seconds)) 秒，沒有出現\(what)") }
+    }
 
     /// 輸入欄位：用識別名稱找（單行是 textField，多行是 textView，密碼是 secureTextField）
     @MainActor private func field(_ id: String, _ seconds: TimeInterval = 10) throws -> XCUIElement {
@@ -354,17 +408,17 @@ final class MainLineUITests: XCTestCase {
         throw Fail("等了 \(Int(seconds)) 秒，沒有出現輸入欄位「\(id)」")
     }
 
-    @MainActor private func waitFor(_ e: XCUIElement, _ seconds: TimeInterval, _ what: String) throws {
-        if !e.waitForExistence(timeout: seconds) { throw Fail("等了 \(Int(seconds)) 秒，沒有出現\(what)") }
-    }
-
     /// 一組同名的按鈕裡，上下位置離 anchor 最近的那一顆（below：只看 anchor 下面的）
     @MainActor private func nearest(_ query: XCUIElementQuery, to anchor: XCUIElement, below: Bool, _ what: String) throws -> XCUIElement {
-        guard anchor.exists else { throw Fail("找不到\(what)：旁邊的那一行字不見了") }
-        let at = anchor.frame
-        let all = query.allElementsBoundByIndex.filter { !below || $0.frame.midY >= at.minY }
-        guard let hit = all.min(by: { abs($0.frame.midY - at.midY) < abs($1.frame.midY - at.midY) }) else { throw Fail("找不到\(what)") }
-        return hit
+        let at = try look(anchor, 5, "\(what)旁邊的那一行字").frame
+        var best: (element: XCUIElement, away: CGFloat)?
+        for e in query.allElementsBoundByIndex {
+            guard let s = see(e), !below || s.frame.midY >= at.minY else { continue }
+            let away = abs(s.frame.midY - at.midY)
+            if best == nil || away < best!.away { best = (e, away) }
+        }
+        guard let hit = best else { throw Fail("找不到\(what)") }
+        return hit.element
     }
 
     // MARK: 跳出來的訊息
@@ -375,19 +429,11 @@ final class MainLineUITests: XCTestCase {
     /// 等畫面跳出一行訊息（最多幾秒），回傳上面的字；沒有跳就是空字串。看不看得到不影響流程，只記下來
     @MainActor private func waitToast(_ seconds: TimeInterval) -> String {
         let toast = byId(app.descendants(matching: .any), "toast")
-        guard toast.waitForExistence(timeout: seconds) else { return "" }
-        let text = toast.exists ? toast.label : ""
-        hear(text)
-        return text
-    }
-
-    /// 跳出來的訊息畫在頁面上面、可能蓋住要按的東西：等它消失（三秒半）再繼續
-    @MainActor private func clearToast() {
-        let toast = byId(app.descendants(matching: .any), "toast")
-        guard toast.exists else { return }
-        hear(toast.exists ? toast.label : "")
-        let deadline = Date().addingTimeInterval(5)
-        while toast.exists && Date() < deadline { usleep(200_000) }
+        guard toast.waitForExistence(timeout: seconds), let seen = see(toast) else { trace("沒有跳出訊息"); return "" }
+        toastUntil = Date().addingTimeInterval(3.8)                                            // 三秒半之後自己消失；這段時間它可能蓋住要按的東西
+        hear(seen.label)
+        trace("跳出「\(seen.label)」")
+        return seen.label
     }
 
     /// 頁首下面有沒有「即時連線中斷」那一行（有的話，畫面是靠每 10 秒問一次更新的）
@@ -395,92 +441,94 @@ final class MainLineUITests: XCTestCase {
 
     // MARK: 點、打字、捲
 
-    /// 點一下：先等它出現、等跳出來的訊息消失、捲到看得到的地方
-    @MainActor private func tap(_ e: XCUIElement, _ what: String, wait seconds: TimeInterval = 10) throws {
-        if !e.waitForExistence(timeout: seconds) { throw Fail("等了 \(Int(seconds)) 秒，沒有出現\(what)") }
-        clearToast()
-        reveal(e)
-        let deadline = Date().addingTimeInterval(4)                                            // 送出中的按鈕會暫時不能按
-        while e.exists && !e.isEnabled && Date() < deadline { usleep(250_000) }
-        guard e.exists else { throw Fail("\(what)不見了") }
-        guard e.isEnabled else { throw Fail("\(what)現在不能按（灰色的）") }
-        if e.isHittable { e.tap() } else { e.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
+    /// 內容會捲動、可以放心點的範圍（上下）。彈窗開著時是彈窗裡面；鍵盤開著時下緣到鍵盤上面
+    private var band: (top: CGFloat, bottom: CGFloat) {
+        let keyboard = screen.minY + screen.height * 0.58                                      // 鍵盤（連上面那一列選字）大約佔螢幕下面四成
+        if modal { return (screen.minY + screen.height * 0.20, keyboardUp ? keyboard - 24 : screen.maxY - 70) }
+        return (pageTop, keyboardUp ? keyboard - 8 : pageBottom)
+    }
+    /// 拖曳用的那一條直線：靠右（避開從螢幕左緣往右滑回上一頁）
+    private var dragX: CGFloat { screen.maxX - 30 }
+
+    @MainActor private func point(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0)).withOffset(CGVector(dx: x - screen.minX, dy: y - screen.minY))
     }
 
-    /// 在一個欄位打字：點進去、確定游標在裡面，再打
-    @MainActor private func type(_ e: XCUIElement, _ text: String, _ what: String) throws {
-        try tap(e, what)
-        if !focused(e, 3) { e.tap(); _ = focused(e, 2) }
+    /// 點一下：等它出現、等跳出來的訊息消失、捲到看得到的範圍裡，再點它正中間。
+    /// fixed：它不在會捲的那一塊裡（頁首、底部選單、對話上方那一列、輸入列），不用捲，直接點
+    @MainActor private func tap(_ e: XCUIElement, _ what: String, wait seconds: TimeInterval = 10, fixed: Bool = false) throws {
+        let rest = toastUntil.timeIntervalSinceNow
+        if rest > 0 { usleep(UInt32(rest * 1_000_000)) }                                       // 先等跳出來的訊息消失，再量位置
+        var s = try look(e, seconds, what)
+        if !fixed {
+            for _ in 0..<12 {
+                let b = band, y = s.frame.midY
+                if y >= b.top && y <= b.bottom { break }
+                let most = b.bottom - b.top - 60
+                drag(y > b.bottom ? -min(most, y - b.bottom + 120) : min(most, b.top - y + 120))
+                let after = try look(e, 3, what)
+                let moved = abs(after.frame.midY - y) >= 1
+                s = after
+                if !moved { break }                                                             // 捲不動了
+            }
+            let b = band, y = s.frame.midY
+            guard y >= b.top - 2 && y <= b.bottom + 2 else {
+                throw Fail("\(what)捲不到看得到的地方（它在 y=\(Int(y))，看得到的範圍是 \(Int(b.top))–\(Int(b.bottom))\(keyboardUp ? "，鍵盤開著" : "")\(modal ? "，彈窗裡" : "")）")
+            }
+        }
+        let deadline = Date().addingTimeInterval(5)                                            // 送出中的按鈕會暫時不能按
+        while !s.enabled && Date() < deadline { usleep(400_000); s = try look(e, 3, what) }
+        guard s.enabled else { throw Fail("\(what)現在不能按（灰色的）") }
+        trace("點\(what)（\(Int(s.frame.midX)), \(Int(s.frame.midY))）")
+        point(s.frame.midX, s.frame.midY).tap()
+    }
+
+    /// 在一個欄位打字：點進去、等螢幕鍵盤出來，再打。最後是換行的話（單行欄位）鍵盤會收起來
+    @MainActor private func type(_ e: XCUIElement, _ text: String, _ what: String, fixed: Bool = false) throws {
+        try tap(e, what, fixed: fixed)
+        if !keyboardShown(3), let s = see(e) { point(s.frame.midX, s.frame.midY).tap(); _ = keyboardShown(2) }      // 沒點進去就再點一次
         e.typeText(text)
+        if text.hasSuffix("\n") { usleep(700_000); keyboardUp = app.keyboards.firstMatch.exists }
+        trace("在\(what)打字" + (keyboardUp ? "（鍵盤開著）" : "（鍵盤收起來了）"))
     }
 
-    /// 游標是不是在這個欄位裡（螢幕鍵盤出來了也算）
-    @MainActor private func focused(_ e: XCUIElement, _ seconds: TimeInterval) -> Bool {
-        let deadline = Date().addingTimeInterval(seconds)
-        repeat {
-            if app.keyboards.firstMatch.exists { return true }
-            #if canImport(ObjectiveC)
-            if e.responds(to: NSSelectorFromString("hasKeyboardFocus")), (e.value(forKey: "hasKeyboardFocus") as? Bool) == true { return true }
-            #endif
-            usleep(250_000)
-        } while Date() < deadline
-        return false
+    /// 等螢幕鍵盤出來（最多幾秒）。模擬器設成「接實體鍵盤」時螢幕鍵盤不會出來，照樣可以打字
+    @MainActor private func keyboardShown(_ seconds: TimeInterval) -> Bool {
+        keyboardUp = app.keyboards.firstMatch.waitForExistence(timeout: seconds)
+        return keyboardUp
     }
 
     /// 打完字之後欄位裡的內容對不對（輸入法或自動修正有時會改掉打的字）
     @MainActor private func expectValue(_ e: XCUIElement, _ want: String, _ what: String) throws {
-        let got = (e.value as? String) ?? ""
+        let got = see(e)?.value ?? ""
         if got != want { throw Fail("\(what)打進去的字不對：想打「\(want)」，欄位裡是「\(got)」") }
-    }
-
-    /// 看得到的範圍：上面扣掉頁首，下面扣掉底部選單；鍵盤開著就到鍵盤上緣。x 是拖曳用的那一條直線（靠右，避開從左緣滑回上一頁）
-    @MainActor private var visible: (top: CGFloat, bottom: CGFloat, x: CGFloat) {
-        let screen = app.frame
-        let keyboard = app.keyboards.firstMatch
-        let bottom = keyboard.exists ? keyboard.frame.minY - 8 : screen.maxY - 100
-        return (screen.minY + 150, bottom, screen.maxX - 30)
-    }
-
-    /// 把一個東西捲到看得到、點得到的地方
-    @MainActor private func reveal(_ e: XCUIElement) {
-        for _ in 0..<14 {
-            guard e.exists else { return }
-            let area = visible, y = e.frame.midY
-            if e.isHittable && y <= area.bottom { return }
-            if y > area.bottom { drag(-min(320, y - area.bottom + 110)) }
-            else if y < area.top { drag(min(320, area.top - y + 110)) }
-            else { return }                                                                     // 在範圍裡卻點不到：被別的東西蓋住，捲動沒有用
-            if e.exists, abs(e.frame.midY - y) < 1 { return }                                   // 捲不動了（到底了，或它不在會捲的那一塊裡）
-        }
     }
 
     /// 手指上下拖 distance（負的：往上推，內容往下捲）。拖完停一下再放開，放開之後畫面不會繼續滑
     @MainActor private func drag(_ distance: CGFloat) {
-        let area = visible, screen = app.frame
-        let from = distance < 0 ? area.bottom - 20 : area.top + 20
-        let to = min(max(from + distance, screen.minY + 70), screen.maxY - 40)
-        let origin = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))
-        origin.withOffset(CGVector(dx: area.x, dy: from))
-            .press(forDuration: 0.05, thenDragTo: origin.withOffset(CGVector(dx: area.x, dy: to)), withVelocity: .default, thenHoldForDuration: 0.3)
+        let b = band
+        let from = distance < 0 ? b.bottom - 16 : b.top + 16
+        trace("拖 \(Int(distance))（從 y=\(Int(from))）")
+        point(dragX, from).press(forDuration: 0.05, thenDragTo: point(dragX, from + distance), withVelocity: .default, thenHoldForDuration: 0.3)
         usleep(300_000)
     }
 
-    /// 鍵盤開著就收起來：從鍵盤上面往下拖進鍵盤的範圍（每一頁都設了「跟著手指收鍵盤」）。鍵盤開著時底部選單是收起來的
+    /// 鍵盤開著就收起來：從畫面中間往下拖進鍵盤裡（每一頁都設了「跟著手指收鍵盤」）。鍵盤開著時底部選單是收起來的
     @MainActor private func hideKeyboard() {
+        guard keyboardUp || app.keyboards.firstMatch.exists else { return }
+        point(dragX, screen.minY + screen.height * 0.42)
+            .press(forDuration: 0.05, thenDragTo: point(dragX, screen.minY + screen.height * 0.94), withVelocity: .default, thenHoldForDuration: 0.2)
         let keyboard = app.keyboards.firstMatch
-        guard keyboard.exists else { return }
-        let top = keyboard.frame.minY, screen = app.frame
-        let origin = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))
-        origin.withOffset(CGVector(dx: screen.maxX - 30, dy: top - 150))
-            .press(forDuration: 0.05, thenDragTo: origin.withOffset(CGVector(dx: screen.maxX - 30, dy: min(top + 170, screen.maxY - 30))), withVelocity: .default, thenHoldForDuration: 0.2)
-        let deadline = Date().addingTimeInterval(2)
-        while keyboard.exists && Date() < deadline { usleep(200_000) }
+        let deadline = Date().addingTimeInterval(2.5)
+        while keyboard.exists && Date() < deadline { usleep(250_000) }
+        keyboardUp = keyboard.exists
+        trace(keyboardUp ? "鍵盤沒有收起來" : "收鍵盤")
     }
 
     /// 在頁面最上面往下拉：下拉重新整理（先拉回最上面）
     @MainActor private func pullToRefresh() {
-        let area = visible
-        for _ in 0..<4 { drag(area.bottom - area.top - 60) }
+        let b = band
+        for _ in 0..<4 { drag(b.bottom - b.top - 60) }
         usleep(1_500_000)
     }
 }
@@ -514,8 +562,8 @@ private final class Recorder {
         write(done: false)
     }
 
-    func add(_ name: String, state: String, note: String, seconds: Double, shot: String?, said: [String]) {
-        var row: [String: Any] = ["name": name, "state": state, "note": note, "seconds": (seconds * 10).rounded() / 10, "said": said]
+    func add(_ name: String, state: String, note: String, seconds: Double, shot: String?, said: [String], trace: [String]) {
+        var row: [String: Any] = ["name": name, "state": state, "note": note, "seconds": (seconds * 10).rounded() / 10, "said": said, "trace": trace]
         if let shot { row["shot"] = shot }
         steps.append(row)
         print("［主線］\(state)　\(name)　\(note)")
