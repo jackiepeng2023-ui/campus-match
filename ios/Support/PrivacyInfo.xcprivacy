@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- App 的隱私清單（上傳 App Store Connect／TestFlight 需要）。
+     App 自己的程式只用到一個「需要說明理由的 API」：UserDefaults（語言、列表或卡片檢視、伺服器網址、推播裝置代碼），
+     理由 CA92.1：只讀寫 App 自己能存取的資料。不追蹤使用者，沒有追蹤網域。
+     收集哪些資料要在 App Store Connect 的「App 隱私權」另外填，見 docs/3.1/上線前清單.md。 -->
+<plist version="1.0">
+<dict>
+	<key>NSPrivacyTracking</key>
+	<false/>
+	<key>NSPrivacyTrackingDomains</key>
+	<array/>
+	<key>NSPrivacyAccessedAPITypes</key>
+	<array>
+		<dict>
+			<key>NSPrivacyAccessedAPIType</key>
+			<string>NSPrivacyAccessedAPICategoryUserDefaults</string>
+			<key>NSPrivacyAccessedAPITypeReasons</key>
+			<array>
+				<string>CA92.1</string>
+			</array>
+		</dict>
+	</array>
+</dict>
+</plist>

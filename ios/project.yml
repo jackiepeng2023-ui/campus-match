@@ -15,7 +15,10 @@ targets:
   CampusMatch:
     type: application
     platform: iOS
-    sources: [CampusMatch]
+    sources:
+      - CampusMatch
+      - path: Support/PrivacyInfo.xcprivacy      # 隱私清單：明寫放進 Copy Bundle Resources（XcodeGen 2.40.0 預設不放）
+        buildPhase: resources
     entitlements:
       path: CampusMatch/CampusMatch.entitlements
       properties:
@@ -29,7 +32,7 @@ targets:
         UILaunchScreen: {}
         UIBackgroundModes: [remote-notification]
         NSAppTransportSecurity:
-          NSAllowsArbitraryLoads: true     # Demo 允許 http://localhost；正式環境改用 https 並移除
+          NSAllowsLocalNetworking: true    # 只有本機與區網位址（localhost、*.local、IP）可以用 http，給 Demo 與模擬器；其他伺服器一律要 https
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
     settings:
       base:
