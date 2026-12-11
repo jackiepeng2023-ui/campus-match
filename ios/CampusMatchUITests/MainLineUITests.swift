@@ -49,6 +49,7 @@ final class MainLineUITests: XCTestCase {
     /// 這一步裡畫面跳出過的訊息、做過的動作（寫進結果，沒過的時候查原因用）
     private var said: [String] = []
     private var log: [String] = []
+    private var stepName = ""
     private var stepStarted = Date()
     /// 螢幕多大；會捲動的那一塊的上下邊界（頁首下緣、底部選單上緣，登入之後量一次）
     private var screen = CGRect(x: 0, y: 0, width: 402, height: 874)
@@ -57,6 +58,7 @@ final class MainLineUITests: XCTestCase {
     private var modal = false
     private var keyboardTop: CGFloat?
     private var keyboardUp: Bool { keyboardTop != nil }
+    private var lastKeyboards = ""
     /// 跳出來的訊息到什麼時候才會消失（它畫在頁面上面，可能蓋住要按的東西）
     private var toastUntil = Date.distantPast
 
@@ -327,7 +329,9 @@ final class MainLineUITests: XCTestCase {
     private func step(_ name: String, critical: Bool = true, _ body: @MainActor () throws -> String) {
         if stopped { record.add(name, state: "沒跑", note: "前面有一步沒過", seconds: 0, shot: nil, said: [], trace: []); return }
         stepStarted = Date()
+        stepName = name
         said = []; log = []
+        record.running(name, [])
         do {
             let note = try body()
             record.add(name, state: "通過", note: note, seconds: Date().timeIntervalSince(stepStarted), shot: shot(name), said: said, trace: log)
@@ -347,7 +351,10 @@ final class MainLineUITests: XCTestCase {
     }
 
     /// 記一筆動作（前面是這一步開始之後的秒數）
-    private func trace(_ what: String) { log.append("\(tenths(Date().timeIntervalSince(stepStarted))) 秒　\(what)") }
+    private func trace(_ what: String) {
+        log.append("\(tenths(Date().timeIntervalSince(stepStarted))) 秒　\(what)")
+        record.running(stepName, log)                                                           // 馬上寫進檔案：測試中途被 XCTest 中斷時，做到哪裡還查得到
+    }
 
     /// 拍一張整個螢幕，存到 ios/Checks/shots/live/，也附在 Xcode 的測試報告裡
     @MainActor @discardableResult
@@ -483,26 +490,49 @@ final class MainLineUITests: XCTestCase {
         point(s.frame.midX, s.frame.midY).tap()
     }
 
-    /// 在一個欄位打字：點進去、等螢幕鍵盤出來，再打。最後是換行的話（單行欄位）鍵盤會收起來
+    /// 在一個欄位打字：點進去、確定游標在裡面，再打。最後是換行的話（單行欄位）鍵盤會收起來。
+    /// 游標不在裡面就硬打的話，XCTest 會直接中斷整個測試，所以先確認
     @MainActor private func type(_ e: XCUIElement, _ text: String, _ what: String, fixed: Bool = false) throws {
         try tap(e, what, fixed: fixed)
-        if !keyboardShown(3), let s = see(e) { point(s.frame.midX, s.frame.midY).tap(); _ = keyboardShown(2) }      // 沒點進去就再點一次
+        var inside = focused(e, 4)
+        if !inside, let s = see(e) {
+            trace("游標沒有進去，再點一次\(what)")
+            point(s.frame.midX, s.frame.midY).tap()
+            inside = focused(e, 4)
+        }
+        guard inside else { throw Fail("\(what)點了兩次，游標都沒有進去") }
+        syncKeyboard()
         e.typeText(text)
         usleep(700_000)
         syncKeyboard()
         trace("在\(what)打字" + (keyboardTop.map { "（鍵盤開著，上緣 y=\(Int($0))）" } ?? "（鍵盤收起來了）"))
     }
 
-    /// 螢幕鍵盤現在開著沒有、上緣在哪裡。鍵盤收起來之後，它在畫面的樹裡還在（位置跑到螢幕下面），所以要看位置，不能只看在不在
-    @MainActor private func syncKeyboard() {
-        if let k = see(app.keyboards.firstMatch), k.frame.height > 100, k.frame.minY < screen.maxY - 60 { keyboardTop = k.frame.minY } else { keyboardTop = nil }
+    /// 游標是不是在這個欄位裡（最多等幾秒）
+    @MainActor private func focused(_ e: XCUIElement, _ seconds: TimeInterval) -> Bool {
+        #if canImport(ObjectiveC)
+        guard e.responds(to: NSSelectorFromString("hasKeyboardFocus")) else { usleep(1_500_000); return true }      // 這一版的 XCTest 問不到：等一下，當作有
+        let deadline = Date().addingTimeInterval(seconds)
+        repeat {
+            if e.exists, (e.value(forKey: "hasKeyboardFocus") as? Bool) == true { return true }
+            usleep(300_000)
+        } while Date() < deadline
+        return false
+        #else
+        return true
+        #endif
     }
 
-    /// 等螢幕鍵盤出來（最多幾秒）。模擬器設成「接實體鍵盤」時螢幕鍵盤不會出來，照樣可以打字
-    @MainActor private func keyboardShown(_ seconds: TimeInterval) -> Bool {
-        let deadline = Date().addingTimeInterval(seconds)
-        repeat { syncKeyboard(); if keyboardUp { return true }; usleep(300_000) } while Date() < deadline
-        return false
+    /// 螢幕鍵盤現在開著沒有、上緣在哪裡。鍵盤收起來之後，它在畫面的樹裡還在（位置跑到螢幕下面），所以要看位置，不能只看在不在
+    @MainActor private func syncKeyboard() {
+        keyboardTop = nil
+        var found: [String] = []
+        for k in app.keyboards.allElementsBoundByIndex {
+            guard let s = see(k) else { continue }
+            found.append("y=\(Int(s.frame.minY)) 高 \(Int(s.frame.height))")
+            if keyboardTop == nil, s.frame.height > 100, s.frame.minY < screen.maxY - 60 { keyboardTop = s.frame.minY }
+        }
+        if found.joined() != lastKeyboards { lastKeyboards = found.joined(); trace("鍵盤：" + (found.isEmpty ? "沒有" : found.joined(separator: "、"))) }
     }
 
     /// 打完字之後欄位裡的內容對不對（輸入法或自動修正有時會改掉打的字）
@@ -555,6 +585,7 @@ private final class Recorder {
     private let folder: URL
     private let api: String
     private var steps: [[String: Any]] = []
+    private var current: [String: Any]?
     private var files = 0
     private let started = Date()
     var failed: [String] { steps.filter { $0["state"] as? String == "沒過" }.compactMap { $0["name"] as? String } }
@@ -567,7 +598,14 @@ private final class Recorder {
         write(done: false)
     }
 
+    /// 正在跑的那一步做到哪裡了
+    func running(_ name: String, _ trace: [String]) {
+        current = ["name": name, "trace": trace]
+        write(done: false)
+    }
+
     func add(_ name: String, state: String, note: String, seconds: Double, shot: String?, said: [String], trace: [String]) {
+        current = nil
         var row: [String: Any] = ["name": name, "state": state, "note": note, "seconds": (seconds * 10).rounded() / 10, "said": said, "trace": trace]
         if let shot { row["shot"] = shot }
         steps.append(row)
@@ -595,7 +633,7 @@ private final class Recorder {
 
     private func write(done: Bool) {
         let env = ProcessInfo.processInfo.environment
-        let out: [String: Any] = [
+        var out: [String: Any] = [
             "done": done, "steps": steps, "api": api,
             "passed": steps.filter { $0["state"] as? String == "通過" }.count, "failed": failed.count,
             "skipped": steps.filter { $0["state"] as? String == "沒跑" }.count,
@@ -603,6 +641,7 @@ private final class Recorder {
             "device": env["SIMULATOR_DEVICE_NAME"] ?? "", "system": ProcessInfo.processInfo.operatingSystemVersionString,
             "startedAt": ISO8601DateFormatter().string(from: started),
         ]
+        if let current { out["running"] = current }
         guard let data = try? JSONSerialization.data(withJSONObject: out, options: [.prettyPrinted, .sortedKeys]) else { return }
         try? data.write(to: folder.appendingPathComponent("RESULT.json"))
     }
