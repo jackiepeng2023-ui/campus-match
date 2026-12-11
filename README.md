@@ -579,7 +579,7 @@ Claude Sonnet 5.5 在 API 上的思考強度預設是 high；AI 助理做的是�
 | `APP_DEMO_PASSWORD` | `demo1234` | 示範帳號密碼；提供評審測試帳號時請改掉 |
 | `SPRING_DATASOURCE_URL`／`USERNAME`／`PASSWORD` | `jdbc:postgresql://localhost:5432/campus`／`campus`／`campus` | 資料庫連線 |
 | `PORT` | `8080` | HTTP 埠 |
-| `APNS_KEY_PATH`／`APNS_KEY_ID`／`APNS_TEAM_ID`／`APNS_BUNDLE_ID`／`APNS_SANDBOX` | 空／`tw.edu.fcu.campusmatch`／`true` | 推播；未設定時只送站內通知 |
+| `APNS_KEY_PATH`／`APNS_KEY_ID`／`APNS_TEAM_ID`／`APNS_BUNDLE_ID`／`APNS_SANDBOX` | 空／`io.github.jackiepeng2023-ui.fomo`／`true` | 推播；未設定時只送站內通知 |
 | `APP_MAIL_HOST`／`APP_MAIL_PORT` | 空／`587` | Email 通知的寄信主機（SMTP）；主機留空就不寄信，通知只出現在站內 |
 | `APP_MAIL_USERNAME`／`APP_MAIL_PASSWORD` | 空 | 寄信帳號；留空表示寄信主機不需要登入。**密碼不要寫進版本庫** |
 | `APP_MAIL_FROM` | 空 | 寄件人，可寫成 `Fomo鬆 <no-reply@example.edu>`；留空用登入帳號，再沒有就用 `no-reply@寄信主機`。格式錯誤會拒絕啟動 |
@@ -705,7 +705,7 @@ Demo 模式載入 50 位**虛構**示範學生（學士 35、碩士 10、博士 
 | Claude API 金鑰 | App Service 應用程式設定或 Key Vault 參考 | `APP_ANTHROPIC_API_KEY`；不放進映像或程式庫 |
 | 資料庫 | Azure Database for PostgreSQL 彈性伺服器（PostgreSQL 16） | 連線字串加 `?sslmode=require`；第一次啟動由程式自動建表 |
 | 推播 | Key Vault 存 APNs .p8 | `APNS_*` |
-| iOS | TestFlight | `project.yml` 填 `DEVELOPMENT_TEAM`；移除 `NSAllowsArbitraryLoads`，API 改 https |
+| iOS | TestFlight | Bundle ID `io.github.jackiepeng2023-ui.fomo`、`DEVELOPMENT_TEAM` 已填；只允許本機 http（`NSAllowsLocalNetworking`），正式網址用 https；步驟見 [`docs/3.1/上線前清單.md`](docs/3.1/上線前清單.md) |
 
 **評審測試環境**（決賽資料要求）建議：`APP_SEED_MODE=demo`、`APP_RESET_ON_START=true`（每次重啟回到初始狀態）、`APP_DEMO_PASSWORD` 改成只給評審的密碼、`APP_JWT_SECRET` 改成亂數、設定金鑰並在 Anthropic Console 設用量上限。示範資料全部是虛構的。
 

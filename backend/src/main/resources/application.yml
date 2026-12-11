@@ -59,7 +59,7 @@ apns:
   key-path: ${APNS_KEY_PATH:}
   key-id: ${APNS_KEY_ID:}
   team-id: ${APNS_TEAM_ID:}
-  bundle-id: ${APNS_BUNDLE_ID:tw.edu.fcu.campusmatch}
+  bundle-id: ${APNS_BUNDLE_ID:io.github.jackiepeng2023-ui.fomo}
   sandbox: ${APNS_SANDBOX:true}
 springdoc:
   swagger-ui:

@@ -96,7 +96,7 @@ extension Error {
 
 /// 登入憑證的存放處：iOS 用鑰匙圈（裝置第一次解鎖之後才讀得到，不會跟著備份到別的裝置）
 enum TokenStore {
-    private static let service = "tw.edu.fcu.campusmatch", account = "token"
+    private static let service = "io.github.jackiepeng2023-ui.fomo", account = "token"
 
     static func read() -> String? {
         #if canImport(Security)

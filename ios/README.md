@@ -38,7 +38,7 @@ open CampusMatch.xcodeproj
 ## APNs 推播（D44）
 
 - 需要 Apple Developer 帳號；在 Apple Developer → Keys 建立 APNs Auth Key（.p8），記下 Key ID、Team ID，並把 Team ID 填進 `project.yml` 的 `DEVELOPMENT_TEAM`。
-- 後端以環境變數啟動：`APNS_KEY_PATH=/path/AuthKey_XXXX.p8 APNS_KEY_ID=XXXX APNS_TEAM_ID=YYYY APNS_BUNDLE_ID=tw.edu.fcu.campusmatch APNS_SANDBOX=true`。
+- 後端以環境變數啟動：`APNS_KEY_PATH=/path/AuthKey_XXXX.p8 APNS_KEY_ID=XXXX APNS_TEAM_ID=YYYY APNS_BUNDLE_ID=io.github.jackiepeng2023-ui.fomo APNS_SANDBOX=true`。
 - 推播只能在實機測試；模擬器仍會收到站內通知（右上角的鈴鐺）。未設定金鑰時後端只記錄 log，其餘功能不受影響。
 - 新訊息的推播只寫「你有新訊息」，不放訊息內容（D93）。
 - 點推播會開到那一則通知對應的頁面（推播帶的 `link` 和站內通知是同一個路徑）；App 還沒啟動完就先記著，主畫面出來再開。**實機還沒有測過。**
