@@ -329,10 +329,10 @@ final class MainLineUITests: XCTestCase {
         }
 
         // 每一份都用只有那一份才有的字確認開的是對的（「1. 營運者」三份都有）。文件很長，一次查畫面要二十幾秒，
-        // 所以只有開源授權那一份捲到最後（「授權全文」），另外兩份拍開頭
+        // 所以只有開源授權那一份捲到最後（MIT／ISC 全文裡的 THE SOFTWARE IS PROVIDED），另外兩份拍開頭
         for (name, mark, last) in [("隱私權政策", "9. 存在你裝置上的資料", nil as String?),
                                    ("服務條款", "「已驗證」是什麼意思", nil),
-                                   ("開源授權與素材來源", "Lucide", "授權全文")] {
+                                   ("開源授權與素材來源", "Lucide", "THE SOFTWARE IS PROVIDED")] {   // 授權全文裡的字（「授權全文」開頭那句話就有，不能用來確認捲到最後）
             step("L3 打開「\(name)」") {
                 try tap(button(name), "「關於」的「\(name)」")
                 modal = true
