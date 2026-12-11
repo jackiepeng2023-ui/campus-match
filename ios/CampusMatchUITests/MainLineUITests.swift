@@ -56,7 +56,8 @@ final class MainLineUITests: XCTestCase {
     private var pageTop: CGFloat = 130, pageBottom: CGFloat = 770
     /// 現在是不是開著彈窗；螢幕鍵盤的上緣在哪裡（沒開是 nil）。看得到的範圍跟著變
     private var modal = false
-    private var keyboardTop: CGFloat?
+    private var keyboardTop: CGFloat?                                                          // 鍵盤（連同它上面那一列選字）蓋到哪裡；沒開是 nil
+    private var barHeight: CGFloat?                                                            // 鍵盤上面那一列選字的高度（看過一次就記著）
     private var keyboardUp: Bool { keyboardTop != nil }
     private var lastKeyboards = ""
     /// 跳出來的訊息到什麼時候才會消失（它畫在頁面上面，可能蓋住要按的東西）
@@ -449,16 +450,17 @@ final class MainLineUITests: XCTestCase {
 
     // MARK: 點、打字、捲
 
-    /// 內容會捲動、可以放心點的範圍（上下）。彈窗開著時是彈窗裡面；鍵盤開著時下緣到鍵盤上面
+    /// 內容會捲動、可以放心點的範圍（上下）。彈窗開著時是彈窗裡面；鍵盤開著時下緣到鍵盤（連同上面那一列選字）上面。
+    /// 彈窗的框在鍵盤上面留 10，所以彈窗裡多退一點
     private var band: (top: CGFloat, bottom: CGFloat) {
         if modal { return (screen.minY + screen.height * 0.20, keyboardTop.map { $0 - 24 } ?? screen.maxY - 70) }
         return (pageTop, keyboardTop.map { $0 - 8 } ?? pageBottom)
     }
-    /// 捲動時手指走的那一條直線：靠右、落在留白裡（頁面兩側留白 14；彈窗的框在 10 到螢幕寬減 10 之間，內容再往裡縮 21）。
-    /// 不能壓在多行輸入框上：從輸入框開始拖，外面那一層不會跟著捲。也不靠左，避開從螢幕左緣往右滑回上一頁
-    private var dragX: CGFloat { modal ? screen.maxX - 18 : screen.maxX - 8 }
-    /// 拖了沒有動的時候換一條線再試一次
-    private var otherDragX: CGFloat { modal ? screen.minX + 22 : screen.maxX - 44 }
+    /// 捲動時手指走的直線，依序試。第一條靠左、落在留白裡（頁面的卡片從 14 開始、裡面的內容從 34 開始；彈窗的框從 10 開始、內容從 31 開始），
+    /// 第二條在內容裡面偏右，第一條拖不動才用。實際跑出來有兩種位置不能當起點：
+    /// (1) 會捲的那一塊最右邊 30 點寬是捲軸的範圍（頁面 369–399、彈窗 359–389）：從那裡開始拖，有時整段不動，有時少捲一百多點，往下拖也收不了鍵盤；
+    /// (2) 多行輸入框：從輸入框開始拖，外面那一層不一定跟著捲
+    private var dragLines: [CGFloat] { modal ? [screen.minX + 22, screen.maxX - 57] : [screen.minX + 24, screen.maxX - 44] }
 
     @MainActor private func point(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
         app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0)).withOffset(CGVector(dx: x - screen.minX, dy: y - screen.minY))
@@ -475,13 +477,17 @@ final class MainLineUITests: XCTestCase {
             for _ in 0..<14 {
                 let b = band, y = s.frame.midY
                 if y >= b.top && y <= b.bottom { break }
-                let most = b.bottom - b.top - 60
-                drag(y > b.bottom ? -min(most, y - b.bottom + 120) : min(most, b.top - y + 120), x: stuck == 0 ? dragX : otherDragX)
+                // 瞄準範圍裡面、離邊 200 的地方（範圍不夠高就瞄正中間）：手指拖多遠和畫面實際動多遠對不上（量到少 10～130 點），
+                // 留這段距離，差這些都還落在範圍裡。至少拖 200：太短的拖曳可能整段不動
+                let inset = min(200, (b.bottom - b.top) / 2), most = b.bottom - b.top - 60, below = y > b.bottom
+                let finger = min(most, max(200, (below ? y - (b.bottom - inset) : (b.top + inset) - y) + 60))
+                drag(below ? -finger : finger, x: dragLines[min(stuck, dragLines.count - 1)])
                 let after = try look(e, 3, what)
-                let moved = abs(after.frame.midY - y) >= 1
+                let moved = after.frame.midY - y
+                trace("　畫面動了 \(Int(moved))，\(what)在 y=\(Int(after.frame.midY))")
                 s = after
-                stuck = moved ? 0 : stuck + 1
-                if stuck >= 2 { break }                                                         // 換了一條線還是不動：捲到底了
+                stuck = abs(moved) >= 1 ? 0 : stuck + 1
+                if stuck >= dragLines.count { break }                                           // 每一條線都拖不動：捲到底了
             }
             let b = band, y = s.frame.midY
             guard y >= b.top - 2 && y <= b.bottom + 2 else {
@@ -510,7 +516,7 @@ final class MainLineUITests: XCTestCase {
         e.typeText(text)
         usleep(700_000)
         syncKeyboard()
-        trace("在\(what)打字" + (keyboardTop.map { "（鍵盤開著，上緣 y=\(Int($0))）" } ?? "（鍵盤收起來了）"))
+        trace("在\(what)打字" + (keyboardTop.map { "（鍵盤開著，蓋到 y=\(Int($0))）" } ?? "（鍵盤收起來了）"))
     }
 
     /// 游標是不是在這個欄位裡（最多等幾秒）
@@ -528,7 +534,8 @@ final class MainLineUITests: XCTestCase {
         #endif
     }
 
-    /// 螢幕鍵盤現在開著沒有、上緣在哪裡。鍵盤收起來之後，它在畫面的樹裡還在（位置跑到螢幕下面），所以要看位置，不能只看在不在
+    /// 螢幕鍵盤現在開著沒有、蓋到哪裡。鍵盤收起來之後，它在畫面的樹裡還在（位置跑到螢幕下面），所以要看位置，不能只看在不在。
+    /// 鍵盤上面還有一列選字（注音鍵盤的候選字、英文的預測字），不算在鍵盤那個元件的範圍裡，但一樣蓋住畫面，要一起算
     @MainActor private func syncKeyboard() {
         keyboardTop = nil
         var found: [String] = []
@@ -536,6 +543,12 @@ final class MainLineUITests: XCTestCase {
             guard let s = see(k) else { continue }
             found.append("y=\(Int(s.frame.minY)) 高 \(Int(s.frame.height))")
             if keyboardTop == nil, s.frame.height > 100, s.frame.minY < screen.maxY - 60 { keyboardTop = s.frame.minY }
+        }
+        if let top = keyboardTop {
+            if barHeight == nil, let bar = see(byId(app.otherElements, "SystemInputAssistantView")), bar.frame.height > 1, bar.frame.height < 120, abs(bar.frame.maxY - top) < 2 {
+                barHeight = bar.frame.height
+            }
+            if let bar = barHeight { keyboardTop = top - bar; found.append("上面一列選字高 \(Int(bar))") }
         }
         if found.joined() != lastKeyboards { lastKeyboards = found.joined(); trace("鍵盤：" + (found.isEmpty ? "沒有" : found.joined(separator: "、"))) }
     }
@@ -548,22 +561,25 @@ final class MainLineUITests: XCTestCase {
 
     /// 手指上下拖 distance（負的：往上推，內容往下捲）。拖完停一下再放開，放開之後畫面不會繼續滑
     @MainActor private func drag(_ distance: CGFloat, x: CGFloat? = nil) {
-        let b = band, x = x ?? dragX
+        let b = band, x = x ?? dragLines[0]
         let from = distance < 0 ? b.bottom - 16 : b.top + 16
         trace("拖 \(Int(distance))（從 \(Int(x)), \(Int(from))）")
         point(x, from).press(forDuration: 0.05, thenDragTo: point(x, from + distance), withVelocity: .default, thenHoldForDuration: 0.3)
         usleep(300_000)
     }
 
-    /// 鍵盤開著就收起來：從鍵盤上面往下拖進鍵盤裡（每一頁都設了「跟著手指收鍵盤」）。鍵盤開著時底部選單是收起來的
+    /// 鍵盤開著就收起來：從鍵盤上面往下拖進鍵盤裡（每一頁都設了「跟著手指收鍵盤」）。鍵盤開著時底部選單是收起來的。
+    /// 幾條線依序試：留白那一條不會壓到輸入框；對話頁的訊息區在卡片裡面，留白那一條在它外面，要用內容裡面的
     @MainActor private func hideKeyboard() {
         syncKeyboard()
         guard let top = keyboardTop else { return }
-        let x = screen.maxX - 30                                                               // 對話的訊息區在卡片裡面，太靠邊會拖在卡片外面
-        point(x, top - 150).press(forDuration: 0.05, thenDragTo: point(x, min(top + 200, screen.maxY - 30)), withVelocity: .default, thenHoldForDuration: 0.2)
-        let deadline = Date().addingTimeInterval(3)
-        repeat { usleep(300_000); syncKeyboard() } while keyboardUp && Date() < deadline
-        trace(keyboardUp ? "鍵盤沒有收起來" : "收鍵盤（原本上緣 y=\(Int(top))）")
+        for x in dragLines + [screen.midX] {
+            point(x, top - 150).press(forDuration: 0.05, thenDragTo: point(x, min(top + 250, screen.maxY - 30)), withVelocity: .default, thenHoldForDuration: 0.2)
+            let deadline = Date().addingTimeInterval(3)
+            repeat { usleep(300_000); syncKeyboard() } while keyboardUp && Date() < deadline
+            if !keyboardUp { trace("收鍵盤（原本蓋到 y=\(Int(top))；從 x=\(Int(x)) 往下拖）"); return }
+            trace("從 x=\(Int(x)) 往下拖，鍵盤沒有收起來")
+        }
     }
 
     /// 在頁面最上面往下拉：下拉重新整理（先拉回最上面）
