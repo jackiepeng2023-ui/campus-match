@@ -1,6 +1,6 @@
 {
  "note": "隊員：已成隊",
- "serverTime": "2026-12-08T10:57:25.313183387Z",
+ "serverTime": "2026-12-08T11:50:50.146484231Z",
  "routes": {
   "GET /cases/28": "../m/cases_28.json",
   "GET /cases/28/conversation": "../o/cases_28_conversation.json",
