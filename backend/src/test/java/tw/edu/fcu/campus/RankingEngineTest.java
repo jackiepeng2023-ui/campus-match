@@ -50,6 +50,30 @@ class RankingEngineTest {
         assertFalse(all.contains("95"), "理由不得揭露技能分數（D16）：" + all);
     }
 
+    /** 互評表單寫明「實際能力和履歷相符嗎」不會公開：隊長拿到的推薦名單裡，不能有由互評算出來的數字與理由（規格書第 12 節） */
+    @Test
+    void whatOtherStudentsGetHasNothingDerivedFromPeerReviews() {
+        // 這位同學有互評、得過獎，而且被隊友評為與檔案不符（可信度係數 0.6）
+        var r = engine.evaluate(role, cand(Map.of(8, 95, 13, 80), 8, 0.67, 0.5, 0.9, 0.6, "資電學院", "資訊工程學系", false, false, false), RankingEngine.Weights.DEFAULT);
+        String full = String.join("｜", r.reasons());
+        assertTrue(full.contains("可信度係數 0.6") && full.contains("合作標籤") && full.contains("得獎加成"), "管理員看的完整理由：" + full);
+        var shown = tw.edu.fcu.campus.ranking.RankingService.publicReasons(r.reasons());
+        String all = String.join("｜", shown);
+        for (String word : List.of("可信度", "相符", "互評", "合作標籤", "得獎", "冷啟動")) assertFalse(all.contains(word), "不該給其他同學看：" + all);
+        assertTrue(all.contains("Vue 進階・修課成績（需求 中階）") && all.contains("回應率 90%") && all.contains("跨學院"), all);
+        // 沒有互評紀錄的人也一樣不寫出來
+        var cold = engine.evaluate(role, cand(Map.of(8, 95), 8, null, 0, 1.0, 1.0, "商學院", "行銷學系", false, false, false), RankingEngine.Weights.DEFAULT);
+        assertFalse(String.join("｜", tw.edu.fcu.campus.ranking.RankingService.publicReasons(cold.reasons())).contains("互評"));
+
+        var st = new tw.edu.fcu.campus.user.StatsService.Stats(0.67, 3.8, 2.0, 4, 0.5, 0.9, 9, 1, 0.6, 3, 1);
+        var pub = st.toPublicMap();
+        assertNull(pub.get("avgRating")); assertNull(pub.get("avgMatch")); assertNull(pub.get("peerScore"));
+        assertEquals(1.0, pub.get("credibility")); assertEquals(0.0, pub.get("awardScore"));
+        assertEquals(0.9, pub.get("responseRate")); assertEquals(3, pub.get("closedCases"));
+        assertEquals(st.toMap().keySet(), pub.keySet(), "欄位都留著，舊的用戶端把它們當成必填");
+        assertEquals(2.0, st.toMap().get("avgMatch"), "本人與管理員的版本不變");
+    }
+
     @Test
     void requiredSkillBelowTierIsBlocked() {
         var r = engine.evaluate(role, cand(Map.of(8, 65), 8, null, 0, 1, 1, "資電學院", "資訊工程學系", false, false, false), RankingEngine.Weights.DEFAULT);

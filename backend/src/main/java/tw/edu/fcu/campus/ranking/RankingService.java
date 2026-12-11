@@ -180,19 +180,33 @@ public class RankingService {
                 "pendingInvites", ctx.pendingInvites(), "invitable", Math.max(0, Commitments.inviteLimit(db, ctx.headcount() - ctx.filled()) - ctx.pendingInvites()),
                 "skills", ctx.role().skills()));
         out.put("weights", w);
-        out.put("recommended", passed.stream().map(r -> view(r, byId.get(r.userId()), st.get(r.userId()))).toList());
-        out.put("blocked", blocked.stream().map(r -> view(r, byId.get(r.userId()), st.get(r.userId()))).toList());
+        out.put("recommended", passed.stream().map(r -> view(r, byId.get(r.userId()), st.get(r.userId()), isAdmin)).toList());
+        out.put("blocked", blocked.stream().map(r -> view(r, byId.get(r.userId()), st.get(r.userId()), isAdmin)).toList());
         return out;
     }
 
-    private Map<String, Object> view(RankingEngine.Result r, UserRow u, StatsService.Stats st) {
+    /**
+     * 推薦名單裡的一位。順序已經排好；full 是管理員才有的完整版。
+     * 隊長（其他同學）拿到的不含：排序分數與分項、評價平均、相符度、互評分數，以及由互評算出來的那幾句理由。
+     * 這些是排序用的，畫面上本來就不顯示；互評表單寫明那一題「不會公開」，所以也不能出現在回給隊長的資料裡（規格書第 12 節）。
+     */
+    private Map<String, Object> view(RankingEngine.Result r, UserRow u, StatsService.Stats st, boolean full) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("userId", u.id()); m.put("name", u.name()); m.put("college", u.college()); m.put("dept", u.dept());
         m.put("degree", u.degree()); m.put("year", u.year()); m.put("hoursPerWeek", u.hours());
         m.put("freeHours", u.freeHours());              // 還能投入的每週時數（扣掉其他隊伍已經佔用的）
-        m.put("score", r.score()); m.put("breakdown", r.breakdown()); m.put("reasons", r.reasons()); m.put("blockedBy", r.blockedBy());
-        m.put("stats", st.toMap());
+        m.put("score", full ? r.score() : null); m.put("breakdown", full ? r.breakdown() : Map.of());
+        m.put("reasons", full ? r.reasons() : publicReasons(r.reasons())); m.put("blockedBy", r.blockedBy());
+        m.put("stats", full ? st.toMap() : st.toPublicMap());
         return m;
+    }
+
+    /** 由互評算出來、或會透露對方沒有公開的資料的理由：只給管理員看 */
+    private static final List<String> PRIVATE_REASONS = List.of("可信度係數", "合作標籤", "尚無互評紀錄", "得獎加成");
+
+    /** 可以給其他同學看的理由：會哪些想找的技能、每週時數、回應率、是不是跨系 */
+    public static List<String> publicReasons(List<String> reasons) {
+        return reasons.stream().filter(x -> PRIVATE_REASONS.stream().noneMatch(x::startsWith)).toList();
     }
 
     /** 學生看：推薦給我的案件（同一組閘門與公式，查詢方向相反） */
@@ -215,10 +229,12 @@ public class RankingService {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("caseId", ctx.caseId()); m.put("caseTitle", ctx.caseTitle()); m.put("caseType", ctx.caseType());
             m.put("roleId", roleId); m.put("roleName", ctx.roleName()); m.put("headcount", ctx.headcount()); m.put("filled", ctx.filled());
-            m.put("skills", ctx.role().skills()); m.put("score", res.score()); m.put("breakdown", res.breakdown()); m.put("reasons", res.reasons());
+            m.put("skills", ctx.role().skills()); m.put("score", res.score()); m.put("reasons", publicReasons(res.reasons()));
             out.add(m);
         }
         out.sort((a, b) -> Double.compare((Double) b.get("score"), (Double) a.get("score")));
+        // 分數只拿來排順序，不回給本人：分項裡有可信度係數（由隊友回答的「相符嗎」算出來，那一題連本人也看不到）
+        for (var m : out) { m.put("score", null); m.put("breakdown", Map.of()); }
         return out.size() > 10 ? out.subList(0, 10) : out;
     }
 }

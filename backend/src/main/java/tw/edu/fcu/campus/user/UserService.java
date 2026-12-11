@@ -165,11 +165,9 @@ public class UserService {
         Map<String, Object> m = new LinkedHashMap<>();
         for (String k : List.of("id", "name", "degree", "year", "department", "college")) m.put(k, b.get(k));
         m.put("skills", profile.publicSkills(uid));
-        Map<String, Object> st = stats.of(uid).toMap();
+        Map<String, Object> st = mine ? stats.of(uid).toMap() : stats.of(uid).toPublicMap();
         List<Map<String, Object>> aw = awards(uid);
         if (!mine) {
-            st.put("avgRating", null); st.put("avgMatch", null); st.put("peerScore", null);
-            st.put("credibility", 1.0); st.put("awardScore", 0.0);
             boolean show = Boolean.TRUE.equals(db.scalar(Boolean.class, "SELECT show_records FROM users WHERE id = :u AND deidentified_at IS NULL", "u", uid));
             if (!show) aw = List.of();
             else for (var a : aw) { a.put("score", 0); a.put("proofUrl", null); }

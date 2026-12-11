@@ -28,6 +28,18 @@ public class StatsService {
             m.put("peerScore", peerScore);
             return m;
         }
+
+        /**
+         * 給其他同學看的版本（規格書第 12 節）：評價平均、相符度、互評分數不給；可信度係數是由相符度算出來的，固定回中性值 1.0；
+         * 得獎分數回 0（得獎要本人打開「公開名稱」才列出）。欄位都留著，因為舊版用戶端的模型把它們當成必填。
+         * 互評表單上寫明「實際能力和履歷相符嗎」那一題不會公開，所以這幾個數字只有本人（部分）與管理員看得到。
+         */
+        public Map<String, Object> toPublicMap() {
+            Map<String, Object> m = toMap();
+            m.put("avgRating", null); m.put("avgMatch", null); m.put("peerScore", null);
+            m.put("credibility", 1.0); m.put("awardScore", 0.0);
+            return m;
+        }
     }
 
     public Stats of(int userId) { return all(List.of(userId)).getOrDefault(userId, empty()); }
