@@ -1253,7 +1253,7 @@ struct DateField: View {
                 if let d = date { Text(DateField.show.string(from: d)).foregroundStyle(Fomo.ink) } else { Text(L("年/月/日")).foregroundStyle(Fomo.hint) }
             }
             .font(.px(15)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-            Image(systemName: "calendar").font(.system(size: 15)).foregroundStyle(Fomo.ink)
+            Image(systemName: "calendar").font(.system(size: 15)).foregroundStyle(Fomo.ink).accessibilityHidden(true)      // 裝飾：欄位本身已經有名稱
         }
         .padding(.horizontal, 13 + Fomo.thin).frame(height: 46 + 2 * Fomo.thin)
         .background(Fomo.card).clipShape(RoundedRectangle(cornerRadius: 12))

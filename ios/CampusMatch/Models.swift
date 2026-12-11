@@ -330,3 +330,30 @@ extension Award {
 }
 extension CatalogCertificate { var optionLabel: String { joined([S(name), So(skills)], P("｜")) } }
 extension MetaSkill { var optionLabel: String { S(category) + P("｜") + S(name) } }
+
+// ---------- 隱私權政策、服務條款、開源授權（GET /meta/legal；網頁的 /privacy、/terms、/licenses 讀同一份）----------
+struct LegalText: Decodable {
+    struct Operator: Decodable { let name: String; let email: String }
+    /// 一段：文字、清單，或一個連結
+    enum Block: Decodable {
+        case text(String), list([String]), link(text: String, url: String)
+        private struct Obj: Decodable { let list: [String]?; let link: Link? }
+        private struct Link: Decodable { let text: String; let url: String }
+        init(from decoder: Decoder) throws {
+            let c = try decoder.singleValueContainer()
+            if let s = try? c.decode(String.self) { self = .text(s); return }
+            let o = try c.decode(Obj.self)
+            if let l = o.list { self = .list(l) } else if let k = o.link { self = .link(text: k.text, url: k.url) } else { self = .text("") }
+        }
+    }
+    struct Section: Decodable { let h: String; let body: [Block] }
+    struct Doc: Decodable { let title: String; let intro: [String]; let sections: [Section] }
+    struct Pair: Decodable { let zh: Doc; let en: Doc }
+    struct Component: Decodable { let name: String; let version: String; let license: String; let copyright: String; let url: String; let zh: String; let en: String }
+    let version: String
+    let op: Operator
+    let docs: [String: Pair]
+    let components: [Component]
+    let licenseTexts: [String: String]
+    enum CodingKeys: String, CodingKey { case version, op = "operator", docs, components, licenseTexts }
+}

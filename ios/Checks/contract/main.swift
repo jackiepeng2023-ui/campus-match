@@ -258,6 +258,18 @@ await step("GET /meta → Meta；回應帶 X-Server-Time") {
     return "\(meta.skills.count) 技能、\(meta.departments.count) 系所、條款 \(meta.termsVersion ?? "?")、系統日期 \(meta.demoDate ?? "?")"
 }
 guard meta != nil else { print("\n後端沒有回應，停止。"); exit(1) }
+await step("GET /meta/legal → LegalText（不用登入）：隱私權政策、服務條款、開源授權，中英文的段落一一對得上") {
+    api.token = nil
+    let l = try await api.get("/meta/legal", as: LegalText.self)
+    try expect(l.op.name == "Jack Peng" && l.op.email.contains("@"), "營運者或聯絡 Email 不對")
+    for k in ["privacy", "terms", "licenses"] {
+        guard let p = l.docs[k] else { throw Expect("少了 \(k)") }
+        try expect(!p.zh.title.isEmpty && p.zh.sections.count == p.en.sections.count && p.zh.intro.count == p.en.intro.count, "\(k) 的中英文對不上")
+    }
+    try expect(l.components.allSatisfy { l.licenseTexts[$0.license] != nil }, "有元件沒有授權全文")
+    let n = l.docs.values.reduce(0) { $0 + $1.zh.sections.count }
+    return "版本 \(l.version)，三份共 \(n) 節、元件 \(l.components.count) 個"
+}
 let skillId: [String: Int] = Dictionary(uniqueKeysWithValues: meta.skills.map { ($0.name, $0.id) })
 
 // ---------- 1. 每一位示範學生登入後會載入的資料 ----------

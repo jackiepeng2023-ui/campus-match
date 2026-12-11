@@ -33,6 +33,7 @@
  "資料格式解析失敗：{0}": "Could not read the server's response: {0}",
  "這門課對應的技能": "Skill for this course",
  "邀請 {0}（{1}）加入「{2}」。送出後會開一個你們兩個人的對話，對方 72 小時內沒回覆會自動失效。": "Invite {0} ({1}) to join “{2}”. A chat between the two of you is opened once sent. The invitation expires if there is no reply within 72 hours.",
+ "關於": "About",
  "隊伍「{0}」{1}": "Team “{0}”{1}",
  "隊長 {0}（{1}）· 目前 {2}／{3} 人": "Team leader {0} ({1}) · now {2}/{3}",
  "雙方都送出（或期限到了）才會公開。": "Shown only after both sides have submitted (or the deadline has passed).",

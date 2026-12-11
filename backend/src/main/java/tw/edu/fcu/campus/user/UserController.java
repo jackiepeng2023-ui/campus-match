@@ -50,6 +50,20 @@ public class UserController {
         return ResponseEntity.ok().cacheControl(CacheControl.maxAge(Duration.ofMinutes(5))).body(messages.json());
     }
 
+    /**
+     * 隱私權政策、服務條款、開源授權與素材來源（繁體中文與英文）。網頁的 /privacy、/terms、/licenses 與 App 的「關於」都讀這一份，兩邊的文字因此相同。
+     * 不用登入就能拿：註冊前就要看得到。檔案是 resources/legal/legal.json，要改文字改那裡。
+     */
+    @GetMapping(value = "/meta/legal", produces = "application/json;charset=UTF-8")
+    public ResponseEntity<String> legal() { return ResponseEntity.ok().cacheControl(CacheControl.maxAge(Duration.ofMinutes(5))).body(LEGAL); }
+    private static final String LEGAL = readLegal();
+    private static String readLegal() {
+        try (var in = UserController.class.getResourceAsStream("/legal/legal.json")) {
+            if (in == null) throw new IllegalStateException("找不到 legal/legal.json");
+            return new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        } catch (java.io.IOException e) { throw new IllegalStateException("讀不到 legal/legal.json", e); }
+    }
+
     /** 表單用參考資料 */
     @GetMapping("/meta")
     public Map<String, Object> meta() {

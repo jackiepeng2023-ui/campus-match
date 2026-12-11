@@ -53,6 +53,7 @@
         <!-- 英文介面：上面兩段是參考用的翻譯，以中文版為準；按一下在原地換成中文原文（D116） -->
         <p v-if="isEn" id="terms-note" class="hint" style="margin:-4px 0 14px">這兩段同意內容的英文是參考用的翻譯，以繁體中文版為準。
           <button id="terms-zh" type="button" class="linkbtn" :lang="zhTerms ? 'en' : 'zh-Hant'" @click="zhTerms = !zhTerms">{{ asIs(zhTerms ? 'Show the English translation' : keep('查看中文原文')) }}</button></p>
+        <p class="hint" style="margin:0 0 14px">註冊前請先看：<router-link to="/terms">服務條款</router-link>、<router-link to="/privacy">隱私權政策</router-link></p>
         <button class="btn block" :disabled="busy">建立帳號</button>
       </form>
       <p v-if="error" class="small urgent" style="margin:12px 0 0" role="alert">{{ error }}</p>

@@ -177,6 +177,8 @@ struct RegisterFields: View {
     let submit: () -> Void
     /// 英文介面時，同意內容改看中文原文
     @State private var zhTerms = false
+    /// 註冊前看的條款
+    @State private var legalDoc: LegalKind?
 
     private var colleges: [College] { College.group(meta?.departments ?? []) }
 
@@ -224,8 +226,16 @@ struct RegisterFields: View {
                 }
                 .mt(-4).mb(14)
             }
+            FlowLayout(spacing: 0, lineSpacing: 0) {                                                 // 註冊前請先看：服務條款、隱私權政策
+                Hint(L("註冊前請先看："))
+                Button(L("服務條款")) { legalDoc = LegalKind(id: "terms") }.buttonStyle(LinkButtonStyle(size: 12))
+                Hint(P("、"))
+                Button(L("隱私權政策")) { legalDoc = LegalKind(id: "privacy") }.buttonStyle(LinkButtonStyle(size: 12))
+            }
+            .mb(14)
             Button(action: submit) { T("建立帳號") }.buttonStyle(.fomo(.primary, block: true)).disabled(busy)
         }
+        .fomoModal(item: $legalDoc, head: { k in H2(k.title) }) { k in LegalView(kind: k.id) }
         .onAppear { if form.departmentId == 0 { form.departmentId = meta?.departments.first?.id ?? 1 }; syncEntryYear() }
         .onChange(of: form.year) { _, _ in syncEntryYear() }
         .onChange(of: meta?.currentAcademicYear) { _, _ in if form.departmentId == 0 { form.departmentId = meta?.departments.first?.id ?? 1 }; syncEntryYear() }

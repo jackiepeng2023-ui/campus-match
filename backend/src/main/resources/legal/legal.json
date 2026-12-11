@@ -1,0 +1,637 @@
+{
+ "version": "2026-12-11",
+ "operator": {
+  "name": "Jack Peng",
+  "email": "jackiepeng2023@outlook.com"
+ },
+ "docs": {
+  "privacy": {
+   "zh": {
+    "title": "隱私權政策",
+    "intro": [
+     "「Fomo鬆」（以下稱「本平台」）由 Jack Peng 以個人名義營運。這一頁依《個人資料保護法》第 8 條，說明本平台蒐集你哪些個人資料、為什麼蒐集、怎麼用、給誰看、存多久，以及你可以怎麼行使你的權利。",
+     "本平台目前在測試階段。本平台由營運者個人營運，不代表逢甲大學，也不代表任何比賽的主辦單位。"
+    ],
+    "sections": [
+     {
+      "h": "1. 營運者與聯絡方式",
+      "body": [
+       {
+        "list": [
+         "營運者：Jack Peng（個人）",
+         "聯絡 Email：jackiepeng2023@outlook.com（查詢、更正、刪除你的資料，或對這份政策有疑問，都寫到這裡）"
+        ]
+       }
+      ]
+     },
+     {
+      "h": "2. 為什麼蒐集",
+      "body": [
+       "為了：幫你找比賽、找隊友與指導老師；開隊、申請、邀請與溝通（站內訊息、通知）；整理你的技能檔並推薦合適的比賽與隊友；管理帳號與維護安全；統計用量來改善服務（統計不含對話內容）。",
+       "依據：你註冊時的必要同意，以及你和本平台之間的服務關係（個人資料保護法第 19 條第 1 項第 2、5 款）。AI 助理另外需要你的選填同意。"
+      ]
+     },
+     {
+      "h": "3. 蒐集哪些資料",
+      "body": [
+       {
+        "list": [
+         "帳號：姓名、學號、Email、密碼（只存無法還原的雜湊值）、學制、年級、系所、入學學年度、預計畢業日、介面語言。",
+         "履歷與技能：修課成績、證照、作品集、得獎、技能自評與一句佐證、技能階級與可信狀態、關於我、頭像（從內建的松鼠圖裡選）、合作偏好、希望擔任的角色、可合作時段與每週時數、想參加的比賽。",
+         "組隊與溝通：你開的隊伍、申請與邀請、站內訊息與隊伍群組的訊息、合作互評（標籤與留言）、通知。",
+         "AI 助理：你和 AI 助理的對話、你對回覆按的讚或倒讚與寫的意見；每一次呼叫外部語言模型的用量（字數、耗時、成功與否，不含內容）。",
+         "同意紀錄：你同意了哪一版條款、在什麼時間。",
+         "操作紀錄：開隊、申請、接受、標記報名這類動作與時間，用來處理爭議與排查問題。",
+         "App 推播：你允許 App 推播時，存這台裝置的推播代碼。"
+        ]
+       },
+       "本平台不蒐集身分證字號、生日、電話、住址、照片與所在位置。本平台的程式不記錄你的 IP 位址（架設時用的主機或網路設備可能另有紀錄）。"
+      ]
+     },
+     {
+      "h": "4. 誰看得到你的資料",
+      "body": [
+       {
+        "list": [
+         "你本人：全部。原始成績、技能分數與佐證的明細只有你看得到。",
+         "其他登入的同學：姓名、系所、學制年級、技能階級與可信狀態、技能自評的一句佐證、關於我、頭像、合作偏好、希望擔任的角色、可合作時段與每週時數、合作互評的標籤、參加過的隊伍，以及你公開的證照、作品、得獎的名稱與日期（可以在「編輯履歷」關掉）。你開放被邀請時，隊長才找得到你、可以邀請你。他們看不到你的學號、Email、成績、分數與 AI 助理的對話。",
+         "同一個對話或隊伍的成員：你在那裡傳的訊息，以及你申請時附的一句話。",
+         "營運者（管理員）：為了核對「已驗證」，看得到你送出的證照、作品、得獎的名稱、證明連結與自評分數；也看得到操作紀錄、AI 助理的用量統計與你寫給我們的回覆意見。管理介面看不到你的原始成績與 AI 助理的對話內容。但請注意：資料庫的管理者在技術上讀得到資料庫裡的所有資料，包括 AI 助理的對話與站內訊息；營運者只在處理你的請求、排查問題或法律要求時才會查看。"
+        ]
+       },
+       "外部服務只在下列情況收到資料：",
+       {
+        "list": [
+         "Anthropic（Claude API，美國公司，資料在境外處理）：只有你同意使用 AI 助理之後才傳送。傳的是你輸入的訊息與你的技能檔（學制、系所、各技能的階級與可信狀態），不含你的姓名、學號、Email 與原始成績；其他同學以代號表示；查到的老師公開資料（第 8 節）也會一起傳送。成長建議的「請 AI 回答」每一次送出前，都會列出要送的內容讓你確認。不同意就不會傳送任何資料。",
+         "寄信服務：平台有設定寄信時，通知信經由營運者設定的寄信服務寄到你的 Email。信裡不放站內訊息的內容。",
+         "Apple 推播服務：App 推播經由 Apple 的服務送到你的裝置。推播的內容是通知的標題與摘要；新訊息只寫「你有新訊息」，不放訊息內容。"
+        ]
+       },
+       "本平台不會把你的資料賣給或提供給別人做行銷。"
+      ]
+     },
+     {
+      "h": "5. 存多久、存在哪裡",
+      "body": [
+       {
+        "list": [
+         "存到你刪除帳號為止。你在「帳號設定」刪除帳號時，個人資料立即去識別化並刪除。",
+         "畢業後（依你的預計畢業日）3 個月去識別化、6 個月刪除（個人資料保護法第 11 條第 3 項）。",
+         "刪除後還留著的：你在對話裡傳出的訊息仍留在對方的對話紀錄裡，名字顯示成「已離開的成員」；隊伍與合作互評的標籤留著，但不連到你的名字，互評的留言會刪掉；操作紀錄與同意紀錄留著（只連到已去識別化的帳號編號），用來處理爭議；AI 用量紀錄不再連到你。",
+         "存放地區：營運者管理的伺服器。目前是測試環境，正式上線前會在這裡寫明伺服器所在地區。使用 AI 助理時，另外在境外（Anthropic）處理。"
+        ]
+       }
+      ]
+     },
+     {
+      "h": "6. 你的權利與怎麼行使",
+      "body": [
+       "依個人資料保護法第 3 條，你可以：",
+       {
+        "list": [
+         "查詢、請求閱覽、請求複本：登入後在個人頁看得到你的資料；要完整的複本，寫信到聯絡 Email。",
+         "請求補充或更正：在「編輯履歷」「帳號設定」自己改；自己改不了的，寫信給我們。",
+         "請求停止蒐集、處理或利用：撤回 AI 助理的同意、關掉「開放被邀請」、關掉公開證照作品與得獎、關掉通知；其他的寫信給我們。",
+         "請求刪除：在「帳號設定」刪除帳號，立即生效；或寫信給我們。"
+        ]
+       },
+       "寫信時請用你註冊的 Email，方便確認是你本人。查詢、閱覽與複本的請求，我們在 15 天內回覆；補充、更正、停止與刪除的請求，在 30 天內回覆；必要時各延長一次（最多 15 天、30 天），並告訴你原因（個人資料保護法第 13 條）。"
+      ]
+     },
+     {
+      "h": "7. 不提供資料會怎樣",
+      "body": [
+       {
+        "list": [
+         "姓名、學號、Email、學制、年級、系所是註冊必填；不提供就不能使用本平台。",
+         "成績、證照、作品、得獎都是選填：只做技能自評也能申請與被推薦，只是推薦的依據比較少。",
+         "AI 助理的同意是選填：不同意仍可使用全部功能，AI 助理改用固定流程回覆，不傳送任何資料到外部。"
+        ]
+       }
+      ]
+     },
+     {
+      "h": "8. 老師的資料",
+      "body": [
+       "「找老師」與 AI 助理用到的老師資料，取自各系所網站公開的資訊：姓名、職稱、系所、專長與系所網頁連結。老師不是本平台的使用者，本平台不會替同學聯絡老師。同學同意使用 AI 助理時，這些公開資料可能會傳送到 Anthropic。老師如果要更正或移除自己的資料，請寫信到聯絡 Email。"
+      ]
+     },
+     {
+      "h": "9. 存在你裝置上的資料（本機儲存）",
+      "body": [
+       "網頁（存在瀏覽器裡）：",
+       {
+        "list": [
+         "token：登入憑證（登出時清掉）",
+         "fomo.lang：介面語言",
+         "fomo.lang.chosen：這次的語言是不是你自己選的（關掉分頁就清掉）",
+         "fomo.view.＜頁面＞：清單用框框式還是表列式"
+        ]
+       },
+       "App：登入憑證存在 iOS 的鑰匙圈，只在這台裝置，不會轉到別的裝置；介面語言、框框式或表列式、伺服器位址與推播代碼存在 App 自己的設定裡。",
+       "本平台不使用 Cookie，沒有廣告，也沒有第三方的追蹤或分析程式。不再使用時，可以清除瀏覽器的網站資料，或刪除 App。"
+      ]
+     },
+     {
+      "h": "10. 怎麼保護你的資料",
+      "body": [
+       {
+        "list": [
+         "密碼只存無法還原的雜湊值。",
+         "依身分區分看得到的資料：本人、其他同學、管理員看到的不一樣（第 4 節）。",
+         "傳給外部 AI 的資料不含姓名、學號、Email 與原始成績。",
+         "如果發生資料被竊取、洩漏或竄改，查明後會通知你（個人資料保護法第 12 條）。"
+        ]
+       }
+      ]
+     },
+     {
+      "h": "11. 這份政策的修改",
+      "body": [
+       "修改時會在這一頁公告並更新日期。要把你的資料用在原本目的以外，會另外請你同意（個人資料保護法第 20 條）。"
+      ]
+     },
+     {
+      "h": "12. 法律依據",
+      "body": [
+       {
+        "link": {
+         "text": "個人資料保護法（全國法規資料庫）",
+         "url": "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=I0050021"
+        }
+       },
+       "這一頁引用的條文：第 3、8、11、12、13、19、20 條。這部法在 2025 年 11 月 11 日修正公布，部分條文的施行日期由行政院另定。"
+      ]
+     }
+    ]
+   },
+   "en": {
+    "title": "Privacy Policy",
+    "intro": [
+     "Fomo鬆 (“the platform”) is run by Jack Peng as an individual. Under Article 8 of Taiwan’s Personal Data Protection Act, this page explains which personal data the platform collects, why, how it is used, who can see it, how long it is kept, and how you can exercise your rights.",
+     "The platform is in a testing phase. It is run by the operator as an individual and does not represent Feng Chia University or any competition organizer."
+    ],
+    "sections": [
+     {
+      "h": "1. Operator and contact",
+      "body": [
+       {
+        "list": [
+         "Operator: Jack Peng (individual)",
+         "Contact email: jackiepeng2023@outlook.com (for access, correction or deletion of your data, or questions about this policy)"
+        ]
+       }
+      ]
+     },
+     {
+      "h": "2. Why we collect data",
+      "body": [
+       "To help you find competitions, teammates and advisors; to start teams, apply, invite and communicate (in-app messages and notifications); to build your skill profile and recommend suitable competitions and teammates; to manage accounts and keep them secure; and to improve the service with usage statistics (which do not include chat content).",
+       "Basis: the required consent you give when registering, and the service relationship between you and the platform (Personal Data Protection Act, Article 19(1)(2) and (5)). The AI assistant needs a separate, optional consent."
+      ]
+     },
+     {
+      "h": "3. What we collect",
+      "body": [
+       {
+        "list": [
+         "Account: name, student number, email, password (only a one-way hash is stored), degree, year, department, entry year, expected graduation date, interface language.",
+         "Resume and skills: course grades, certificates, portfolio, awards, skill self-assessments with a one-line note, skill levels and trust status, about me, avatar (chosen from the built-in squirrel pictures), teamwork preferences, roles you would like, available time slots and weekly hours, competitions you want to join.",
+         "Teams and communication: teams you start, applications and invitations, in-app and team-group messages, peer reviews (tags and comments), notifications.",
+         "AI assistant: your chats with the AI assistant, the thumbs up or down you give and the feedback you write; for each call to the external language model, its usage (token counts, time taken, success or failure — not the content).",
+         "Consent records: which version of the terms you agreed to, and when.",
+         "Activity records: actions such as starting a team, applying, accepting and marking as registered, with their times, used to resolve disputes and investigate problems.",
+         "App push notifications: if you allow them, the push token of this device."
+        ]
+       },
+       "The platform does not collect national ID numbers, birthdays, phone numbers, addresses, photos or location. The platform’s software does not record your IP address (the host or network equipment it runs on may keep its own records)."
+      ]
+     },
+     {
+      "h": "4. Who can see your data",
+      "body": [
+       {
+        "list": [
+         "You: everything. Your raw grades, skill scores and evidence details are visible only to you.",
+         "Other signed-in students: your name, department, degree and year, skill levels and trust status, the one-line note on a skill self-assessment, about me, avatar, teamwork preferences, roles you would like, available time slots and weekly hours, peer-review tags, teams you have been in, and the names and dates of the certificates, works and awards you make public (you can turn this off in “Edit resume”). Team leaders can find and invite you only when you are open to invitations. They cannot see your student number, email, grades, scores or AI assistant chats.",
+         "Members of the same conversation or team: the messages you send there, and the line you attach when applying.",
+         "The operator (admins): to check “Verified”, the names, proof links and self-assessed scores of the certificates, works and awards you submit; also activity records, AI assistant usage statistics and the feedback you write to us. The admin console cannot show your raw grades or AI assistant chats. Please note, however, that whoever administers the database can technically read everything in it, including AI assistant chats and in-app messages; the operator looks only when handling your request, investigating a problem or when required by law."
+        ]
+       },
+       "External services receive data only in these cases:",
+       {
+        "list": [
+         "Anthropic (Claude API, a US company; data is processed outside Taiwan): only after you agree to use the AI assistant. What is sent is the message you type and your skill profile (degree, department, each skill’s level and trust status) — not your name, student number, email or raw grades; other students appear as codes; public data about teachers that is looked up (section 8) is sent as well. For “Ask the AI” in the growth plan, you are shown exactly what will be sent and asked to confirm every time. If you do not agree, nothing is sent.",
+         "Email service: when the platform is set up to send email, notifications reach your email through the email service the operator has configured. Emails never include the text of in-app messages.",
+         "Apple Push Notification service: app push notifications reach your device through Apple’s service. A push contains the notification’s title and summary; for a new message it only says “You have a new message”, never the message text."
+        ]
+       },
+       "The platform does not sell your data or give it to anyone for marketing."
+      ]
+     },
+     {
+      "h": "5. How long and where we keep data",
+      "body": [
+       {
+        "list": [
+         "Until you delete your account. When you delete your account in “Account settings”, your personal data is de-identified and deleted immediately.",
+         "After graduation (based on your expected graduation date): de-identified after 3 months and deleted after 6 months (Personal Data Protection Act, Article 11(3)).",
+         "What remains after deletion: messages you sent stay in the other members’ chat history, shown under the name “已離開的成員” (“former member”); teams and peer-review tags remain but are no longer linked to your name, and review comments are deleted; activity and consent records remain (linked only to the de-identified account number) to resolve disputes; AI usage records are no longer linked to you.",
+         "Where: servers managed by the operator. This is currently a test environment; the server’s location will be stated here before the official launch. When you use the AI assistant, data is also processed outside Taiwan (Anthropic)."
+        ]
+       }
+      ]
+     },
+     {
+      "h": "6. Your rights and how to exercise them",
+      "body": [
+       "Under Article 3 of the Personal Data Protection Act you may:",
+       {
+        "list": [
+         "Ask about, view or get a copy of your data: you can see it on your profile after signing in; for a complete copy, email us.",
+         "Ask for additions or corrections: edit it yourself in “Edit resume” and “Account settings”; for anything you cannot change, email us.",
+         "Ask us to stop collecting, processing or using it: withdraw your AI assistant consent, turn off “Open to invitations”, turn off public certificates, works and awards, turn off notifications; for anything else, email us.",
+         "Ask for deletion: delete your account in “Account settings” (takes effect immediately), or email us."
+        ]
+       },
+       "Please write from your registered email so we can confirm it is you. We answer requests to view or copy your data within 15 days, and requests to add, correct, stop or delete within 30 days; if necessary we may extend each once (by up to 15 or 30 days) and tell you why (Personal Data Protection Act, Article 13)."
+      ]
+     },
+     {
+      "h": "7. If you do not provide data",
+      "body": [
+       {
+        "list": [
+         "Name, student number, email, degree, year and department are required to register; without them you cannot use the platform.",
+         "Grades, certificates, works and awards are optional: a skill self-assessment alone is enough to apply and be recommended, with less to base recommendations on.",
+         "Consent to the AI assistant is optional: without it you can still use every feature; the AI assistant answers with a fixed flow and nothing is sent outside."
+        ]
+       }
+      ]
+     },
+     {
+      "h": "8. Data about teachers",
+      "body": [
+       "The teacher data used in “Teachers” and by the AI assistant comes from information that departments publish on their websites: name, title, department, expertise and the department page link. Teachers are not users of the platform, and the platform does not contact teachers for students. When a student agrees to use the AI assistant, this public data may be sent to Anthropic. Teachers who want their data corrected or removed can email us."
+      ]
+     },
+     {
+      "h": "9. Data stored on your device",
+      "body": [
+       "Website (stored in your browser):",
+       {
+        "list": [
+         "token: your sign-in credential (cleared when you sign out)",
+         "fomo.lang: interface language",
+         "fomo.lang.chosen: whether you chose the language yourself this time (cleared when you close the tab)",
+         "fomo.view.<page>: whether a list is shown as cards or as a table"
+        ]
+       },
+       "App: your sign-in credential is kept in the iOS keychain, on this device only, and is not transferred to other devices; interface language, card or table view, server address and push token are kept in the app’s own settings.",
+       "The platform uses no cookies, no advertising and no third-party tracking or analytics. When you stop using it, you can clear the site data in your browser or delete the app."
+      ]
+     },
+     {
+      "h": "10. How we protect your data",
+      "body": [
+       {
+        "list": [
+         "Passwords are stored only as one-way hashes.",
+         "What can be seen depends on who is looking: you, other students and admins see different things (section 4).",
+         "Data sent to the external AI never includes names, student numbers, emails or raw grades.",
+         "If data is stolen, leaked or altered, we will notify you after looking into it (Personal Data Protection Act, Article 12)."
+        ]
+       }
+      ]
+     },
+     {
+      "h": "11. Changes to this policy",
+      "body": [
+       "Changes are posted on this page with a new date. We will ask for your separate consent before using your data for any purpose other than the original one (Personal Data Protection Act, Article 20)."
+      ]
+     },
+     {
+      "h": "12. Legal basis",
+      "body": [
+       {
+        "link": {
+         "text": "Personal Data Protection Act (Laws & Regulations Database of the Republic of China (Taiwan))",
+         "url": "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=I0050021"
+        }
+       },
+       "Articles cited on this page: 3, 8, 11, 12, 13, 19 and 20. The Act was amended and promulgated on 11 November 2025; the Executive Yuan sets the effective date of some of the amended articles."
+      ]
+     }
+    ]
+   }
+  },
+  "terms": {
+   "zh": {
+    "title": "服務條款",
+    "intro": [
+     "這份條款是你使用「Fomo鬆」（以下稱「本平台」）的規則。註冊或使用本平台，表示你同意這份條款與《隱私權政策》。"
+    ],
+    "sections": [
+     {
+      "h": "1. 營運者",
+      "body": [
+       "本平台由 Jack Peng 以個人名義營運，聯絡 Email：jackiepeng2023@outlook.com。本平台不代表逢甲大學，也不代表任何比賽的主辦單位。"
+      ]
+     },
+     {
+      "h": "2. 服務內容",
+      "body": [
+       "找比賽、開隊與找隊友、找指導老師、站內訊息與隊伍群組、AI 助理、履歷與成長方向。本平台目前在測試階段，免費使用；功能與資料可能調整。"
+      ]
+     },
+     {
+      "h": "3. 帳號",
+      "body": [
+       {
+        "list": [
+         "請用你本人的資料註冊，一個人一個帳號。",
+         "請保管好你的密碼，不要把帳號轉讓或借給別人。發現帳號被別人使用，請馬上告訴我們。"
+        ]
+       }
+      ]
+     },
+     {
+      "h": "4. 你放上來的內容",
+      "body": [
+       {
+        "list": [
+         "成績、證照、作品與得獎要是真的；不要用別人的作品或證照。",
+         "你寫的內容權利屬於你。你同意本平台在提供服務的範圍內儲存與顯示這些內容，例如把你公開的部分顯示在你的履歷上給其他同學看。"
+        ]
+       }
+      ]
+     },
+     {
+      "h": "5. 「已驗證」是什麼意思",
+      "body": [
+       "「已驗證」表示：管理員看過你附的證明（例如證書或得獎公告的連結）之後標記；或是你參加的隊伍完成了，隊友互評認為和你的檔案相符。本平台沒有向學校或發證單位查核。「成績自填」與「自述」表示沒有經過核對。"
+      ]
+     },
+     {
+      "h": "6. 不可以做的事",
+      "body": [
+       {
+        "list": [
+         "冒用別人的身分或資料。",
+         "張貼不實、騷擾、歧視、色情或其他違法的內容。",
+         "傳送垃圾訊息或廣告。",
+         "用程式大量抓取資料，或干擾本平台的運作。",
+         "試著讀取別人的資料，或繞過權限的限制。",
+         "把在本平台看到的別人的個人資料外流。"
+        ]
+       },
+       "違反時，營運者可以刪除相關內容，或暫停、終止你的帳號。"
+      ]
+     },
+     {
+      "h": "7. 比賽資訊",
+      "body": [
+       "比賽資訊來自主辦單位的公告與同學投稿，可能有錯或變動。日期、資格與規則以主辦單位的官方公告為準。報名要在主辦單位的網站完成，本平台不代為報名。"
+      ]
+     },
+     {
+      "h": "8. 組隊與指導老師",
+      "body": [
+       "隊友之間的約定由你們自己負責。老師不是本平台的使用者，本平台不會替你聯絡老師，也不保證老師會指導。"
+      ]
+     },
+     {
+      "h": "9. AI 助理",
+      "body": [
+       "AI 助理的回覆由語言模型或固定流程產生，可能不正確，請自己核對。開隊、送出邀請這類動作，一定要你按確認才會執行。"
+      ]
+     },
+     {
+      "h": "10. 服務的變更與結束",
+      "body": [
+       "營運者可能調整、暫停或結束本平台。結束前會在本平台公告，讓你有時間處理你的資料。"
+      ]
+     },
+     {
+      "h": "11. 責任",
+      "body": [
+       "營運者會盡力維持服務正常，但測試階段可能中斷或出錯。因營運者的故意或重大過失造成你的損害，依法負責。"
+      ]
+     },
+     {
+      "h": "12. 智慧財產",
+      "body": [
+       "本平台的程式、設計與圖像屬各權利人所有；松鼠角色、貼圖與橫幅圖由專題團隊提供，著作權屬原作者。使用的開源元件依各自的授權，見《開源授權與素材來源》。"
+      ]
+     },
+     {
+      "h": "13. 條款的修改",
+      "body": [
+       "修改時會在這一頁公告並更新日期。"
+      ]
+     },
+     {
+      "h": "14. 準據法",
+      "body": [
+       "這份條款以中華民國法律為準據法。"
+      ]
+     }
+    ]
+   },
+   "en": {
+    "title": "Terms of Service",
+    "intro": [
+     "These terms are the rules for using Fomo鬆 (“the platform”). By registering or using the platform, you agree to these terms and the Privacy Policy."
+    ],
+    "sections": [
+     {
+      "h": "1. Operator",
+      "body": [
+       "The platform is run by Jack Peng as an individual. Contact email: jackiepeng2023@outlook.com. The platform does not represent Feng Chia University or any competition organizer."
+      ]
+     },
+     {
+      "h": "2. The service",
+      "body": [
+       "Finding competitions, starting teams and finding teammates, finding advisors, in-app messages and team groups, the AI assistant, resumes and growth plans. The platform is in a testing phase and free to use; features and data may change."
+      ]
+     },
+     {
+      "h": "3. Your account",
+      "body": [
+       {
+        "list": [
+         "Register with your own details; one account per person.",
+         "Keep your password safe, and do not transfer or lend your account to anyone. If you find someone else using your account, tell us right away."
+        ]
+       }
+      ]
+     },
+     {
+      "h": "4. Content you add",
+      "body": [
+       {
+        "list": [
+         "Grades, certificates, works and awards must be genuine; do not use other people’s works or certificates.",
+         "The rights to what you write remain yours. You allow the platform to store and display it as needed to provide the service — for example, showing the parts you make public on your resume to other students."
+        ]
+       }
+      ]
+     },
+     {
+      "h": "5. What “Verified” means",
+      "body": [
+       "“Verified” means an admin marked it after looking at the proof you attached (such as a link to a certificate or an award announcement), or a team you were in was completed and your teammates’ reviews found it consistent with your profile. The platform does not check with schools or issuers. “Self-entered grade” and “Self-reported” mean it has not been checked."
+      ]
+     },
+     {
+      "h": "6. What you must not do",
+      "body": [
+       {
+        "list": [
+         "Impersonate someone or use their data.",
+         "Post false, harassing, discriminatory, pornographic or otherwise unlawful content.",
+         "Send spam or advertising.",
+         "Scrape data with programs or disrupt how the platform works.",
+         "Try to read other people’s data or get around access limits.",
+         "Leak other people’s personal data that you see on the platform."
+        ]
+       },
+       "If you break these rules, the operator may remove the content concerned, or suspend or close your account."
+      ]
+     },
+     {
+      "h": "7. Competition information",
+      "body": [
+       "Competition information comes from organizers’ announcements and student submissions, and may be wrong or change. Dates, eligibility and rules are as stated in the organizer’s official announcement. Registration is done on the organizer’s website; the platform does not register on your behalf."
+      ]
+     },
+     {
+      "h": "8. Teams and advisors",
+      "body": [
+       "Arrangements between teammates are your own responsibility. Teachers are not users of the platform; the platform does not contact teachers for you and does not guarantee that a teacher will advise you."
+      ]
+     },
+     {
+      "h": "9. AI assistant",
+      "body": [
+       "AI assistant replies come from a language model or a fixed flow and may be wrong; please check them yourself. Actions such as starting a team or sending invitations happen only after you confirm them."
+      ]
+     },
+     {
+      "h": "10. Changes to and ending the service",
+      "body": [
+       "The operator may change, pause or end the platform. Before ending it, we will announce it on the platform and give you time to deal with your data."
+      ]
+     },
+     {
+      "h": "11. Liability",
+      "body": [
+       "The operator does its best to keep the service working, but during testing it may be interrupted or make mistakes. The operator is liable as provided by law for damage caused by its intent or gross negligence."
+      ]
+     },
+     {
+      "h": "12. Intellectual property",
+      "body": [
+       "The platform’s software, design and images belong to their respective rights holders; the squirrel character, stickers and banner were provided by the project team and their copyright belongs to their original authors. Open-source components are used under their own licenses; see “Open-source licenses and asset sources”."
+      ]
+     },
+     {
+      "h": "13. Changes to these terms",
+      "body": [
+       "Changes are posted on this page with a new date."
+      ]
+     },
+     {
+      "h": "14. Governing law",
+      "body": [
+       "These terms are governed by the laws of the Republic of China (Taiwan)."
+      ]
+     }
+    ]
+   }
+  },
+  "licenses": {
+   "zh": {
+    "title": "開源授權與素材來源",
+    "intro": [
+     "網頁與 App 用到的開源元件、圖示與圖像來源列在下面，授權全文在最後。",
+     "字體：網頁與 App 都用裝置內建的字體（例如 Arial、蘋方），沒有另外附字體檔。",
+     "松鼠角色、貼圖與橫幅圖：由專題團隊提供，著作權屬原作者，沒有授權本平台以外的使用。",
+     "伺服器端使用的開源元件（Spring Boot、PostgreSQL JDBC 等）不隨網頁或 App 散布，列在原始碼的 backend/pom.xml。"
+    ],
+    "sections": []
+   },
+   "en": {
+    "title": "Open-source licenses and asset sources",
+    "intro": [
+     "The open-source components, icons and images used in the website and app are listed below, followed by the full license texts.",
+     "Fonts: the website and app use the fonts built into your device (such as Arial and PingFang); no font files are bundled.",
+     "Squirrel character, stickers and banner: provided by the project team; copyright belongs to their original authors, and no use outside the platform is licensed.",
+     "Open-source components used on the server (Spring Boot, PostgreSQL JDBC and others) are not distributed with the website or app; they are listed in backend/pom.xml in the source code."
+    ],
+    "sections": []
+   }
+  }
+ },
+ "components": [
+  {
+   "name": "Vue",
+   "version": "3.5",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2018-present, Yuxi (Evan) You",
+   "url": "https://vuejs.org/",
+   "zh": "網頁",
+   "en": "Website"
+  },
+  {
+   "name": "Vue Router",
+   "version": "4.6",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2019-present Eduardo San Martin Morote",
+   "url": "https://router.vuejs.org/",
+   "zh": "網頁",
+   "en": "Website"
+  },
+  {
+   "name": "Chart.js",
+   "version": "4.6",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2014-2024 Chart.js Contributors",
+   "url": "https://www.chartjs.org/",
+   "zh": "網頁（管理頁的圖表）",
+   "en": "Website (admin charts)"
+  },
+  {
+   "name": "@kurkle/color",
+   "version": "0.3",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2018-2024 Jukka Kurkela",
+   "url": "https://github.com/kurkle/color",
+   "zh": "網頁（Chart.js 內含）",
+   "en": "Website (included with Chart.js)"
+  },
+  {
+   "name": "Lucide",
+   "version": "",
+   "license": "ISC",
+   "copyright": "Copyright (c) 2026 Lucide Icons and Contributors",
+   "url": "https://lucide.dev/license",
+   "zh": "網頁與 App 的線條圖示：部分取自 Lucide，其餘參考 Lucide 的畫法",
+   "en": "Line icons in the website and app: some taken from Lucide, the rest drawn in Lucide’s style"
+  },
+  {
+   "name": "Feather",
+   "version": "",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2013-present Cole Bemis",
+   "url": "https://github.com/feathericons/feather",
+   "zh": "Lucide 裡衍生自 Feather 的圖示（例如左箭頭、下箭頭、搜尋）",
+   "en": "Lucide icons derived from Feather (such as chevron-left, chevron-down and search)"
+  }
+ ],
+ "licenseTexts": {
+  "MIT": "Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.",
+  "ISC": "Permission to use, copy, modify, and/or distribute this software for any purpose with or without fee is hereby granted, provided that the above copyright notice and this permission notice appear in all copies.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE."
+ }
+}

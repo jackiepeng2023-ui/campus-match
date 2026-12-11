@@ -173,6 +173,10 @@ struct AccountView: View {
 
             heading(L("登出"))
             Button(L("登出這台裝置")) { app.logout() }.buttonStyle(.fomo(.white))
+
+            // 關於：營運者、聯絡方式、隱私權政策、服務條款、開源授權（網頁放在每一頁最下面）
+            heading(L("關於"))
+            AboutSection()
         }
     }
 
@@ -225,5 +229,105 @@ struct AccountView: View {
     private func deleteMe() async {
         busy = true; defer { busy = false }
         if await app.run({ try await app.api.delete("/me") }) { app.logout() }
+    }
+}
+
+// MARK: - 隱私權政策、服務條款、開源授權（Legal.vue）
+
+/// 要看哪一份：privacy、terms、licenses（和網頁的路徑相同）
+struct LegalKind: Identifiable {
+    let id: String
+    var title: String { L(id == "privacy" ? "隱私權政策" : id == "terms" ? "服務條款" : "開源授權與素材來源") }
+}
+/// 個人管理中心「關於」：營運者與聯絡方式（和 /privacy 同一個來源，從伺服器拿），三顆按鈕打開各一份
+struct AboutSection: View {
+    @EnvironmentObject var app: AppState
+    @State private var legal: LegalText?
+    @State private var doc: LegalKind?
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let op = legal?.op {
+                SubSmall(F("Fomo鬆 由 {0} 個人營運", op.name)).mb(4)
+                HStack(spacing: 6) { SubSmall(L("聯絡")); Para(verbatim: op.email, 13, 700).textSelection(.enabled) }.mb(10)
+            }
+            FlowLayout(spacing: 10) {
+                ForEach(["privacy", "terms", "licenses"], id: \.self) { k in Button(LegalKind(id: k).title) { doc = LegalKind(id: k) }.buttonStyle(.fomo(.white, small: true)) }
+            }
+        }
+        .task { legal = try? await app.api.get("/meta/legal", as: LegalText.self) }
+        .fomoModal(item: $doc, head: { k in H2(k.title) }) { k in LegalView(kind: k.id) }
+    }
+}
+/// 一份條款的內容。文字從伺服器拿（GET /meta/legal），和網頁同一份；不經過字典（中文與英文兩份都寫好了）。
+/// 英文介面：英文是參考用的翻譯，以繁體中文版為準，可以換成中文原文來看
+struct LegalView: View {
+    @EnvironmentObject var app: AppState
+    let kind: String
+    @State private var legal: LegalText?
+    @State private var failed = false
+    @State private var showZh = false
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let l = legal, let pair = l.docs[kind] {
+                let zh = !I18n.isEn || showZh
+                let d = zh ? pair.zh : pair.en
+                SubSmall(F("最後更新：{0}", l.version)).mb(8)
+                if I18n.isEn {
+                    FlowLayout(spacing: 4, lineSpacing: 0) {
+                        Hint(L("英文版是參考用的翻譯，以繁體中文版為準。"))
+                        Button(showZh ? "Show the English translation" : "查看中文原文") { showZh.toggle() }.buttonStyle(LinkButtonStyle(size: 12))      // 兩種寫法都固定，不經過字典
+                    }
+                    .mb(10)
+                }
+                ForEach(Array(d.intro.enumerated()), id: \.offset) { _, p in Para(verbatim: p, 15, lh: 1.8).mb(10) }
+                ForEach(Array(d.sections.enumerated()), id: \.offset) { _, s in
+                    Para(verbatim: s.h, 18, 900).mt(14).mb(6)
+                    ForEach(Array(s.body.enumerated()), id: \.offset) { _, b in block(b) }
+                }
+                if kind == "licenses" { licenses(l, zh: zh) }
+                SubSmall(l.op.name + " · " + l.op.email).textSelection(.enabled).mt(18)
+            } else if failed {
+                Para(L("讀不到這一頁的內容，請稍後再試。"), 15, color: Fomo.muted)
+            } else {
+                LoadingRow()
+            }
+        }
+        .task {
+            do { legal = try await app.api.get("/meta/legal", as: LegalText.self) } catch { failed = true }
+        }
+    }
+    @ViewBuilder private func block(_ b: LegalText.Block) -> some View {
+        switch b {
+        case .text(let t): Para(verbatim: t, 15, lh: 1.8).mb(8)
+        case .list(let items):
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(Array(items.enumerated()), id: \.offset) { _, x in
+                    HStack(alignment: .top, spacing: 8) { Text("•").css(15); Para(verbatim: x, 15, lh: 1.8).block() }
+                }
+            }
+            .padding(.leading, 4).mb(8)
+        case .link(let text, let url):
+            if let u = URL(string: url) { Link(destination: u) { Para(verbatim: text, 15, 700).underline() }.mb(8) }
+        }
+    }
+    @ViewBuilder private func licenses(_ l: LegalText, zh: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(l.components, id: \.name) { c in
+                VStack(alignment: .leading, spacing: 2) {
+                    Para(verbatim: c.name + (c.version.isEmpty ? "" : " " + c.version) + " · " + c.license, 15, 800)
+                    Para(verbatim: c.copyright, 13, color: Fomo.muted)
+                    Para(verbatim: zh ? c.zh : c.en, 13)
+                    if let u = URL(string: c.url) { Link(destination: u) { Para(verbatim: c.url, 13).underline() } }
+                }
+                .padding(.vertical, 10).ruleTop(Fomo.line, 1)
+            }
+            Para(L("授權全文"), 18, 900).mt(14).mb(6)
+            ForEach(l.licenseTexts.keys.sorted(), id: \.self) { name in
+                Para(verbatim: name, 15, 800).mt(8).mb(4)
+                Text(verbatim: l.licenseTexts[name] ?? "").font(.system(size: 12, design: .monospaced)).foregroundStyle(Fomo.ink)
+                    .padding(12).block().background(Fomo.bg).clipShape(RoundedRectangle(cornerRadius: 12)).textSelection(.enabled)
+            }
+        }
+        .mt(8)
     }
 }

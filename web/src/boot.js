@@ -9,6 +9,9 @@ import { store } from './store'
 const routes = [
   { path: '/', redirect: '/competitions' },                                        // 首頁是「找比賽」
   { path: '/login', component: () => import('./views/Login.vue'), meta: { public: true } },
+  { path: '/privacy', component: () => import('./views/Legal.vue'), meta: { public: true, legal: true } },      // 隱私權政策、服務條款、開源授權：不用登入就能看
+  { path: '/terms', component: () => import('./views/Legal.vue'), meta: { public: true, legal: true } },
+  { path: '/licenses', component: () => import('./views/Legal.vue'), meta: { public: true, legal: true } },
   { path: '/competitions', component: () => import('./views/Competitions.vue') },
   { path: '/competitions/:id', component: () => import('./views/CompetitionDetail.vue') },
   { path: '/teams', component: () => import('./views/Teams.vue') },               // ?tab=people 是「找同學」
@@ -30,7 +33,7 @@ const routes = [
 ]
 const router = createRouter({ history: createWebHashHistory(), routes, scrollBehavior: (to, from) => to.path === from.path ? undefined : { top: 0 } })
 router.beforeEach(async (to) => {
-  if (to.meta.public) return true
+  if (to.meta.public) { if (to.meta.legal && token() && !store.user) await store.loadMe(); return true }     // 登入中的人看條款時，頁首與底部選單照常
   if (!token()) return '/login'
   if (!store.user) await store.loadMe()
   if (!store.user) return '/login'
