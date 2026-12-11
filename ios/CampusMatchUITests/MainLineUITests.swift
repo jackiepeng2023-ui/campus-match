@@ -294,6 +294,94 @@ final class MainLineUITests: XCTestCase {
         XCTAssertTrue(record.failed.isEmpty, "沒過的步驟：\(record.failed.joined(separator: "、"))")
     }
 
+    // MARK: 隱私權政策、服務條款、開源授權
+
+    /// 不重置資料，只看畫面：登入隊長 → 個人管理中心 → 帳號設定的「關於」→ 三份文件各開一次；登出後在註冊頁點「服務條款」。
+    /// 文件內容是 App 向後端拿的（GET /meta/legal），後端是舊版就在第一步停下來。截圖同樣存在 ios/Checks/shots/live/<開始的時間>/
+    @MainActor
+    func testLegalPages() throws {
+        record = Recorder(api: Config.api)
+
+        step("L0 後端：連得上、有條款的 API（GET /meta/legal）") {
+            if FileManager.default.fileExists(atPath: Config.repo.appendingPathComponent("ios/Checks/shots/RUN").path) {
+                throw Fail("畫面快照模式開著（ios/Checks/shots/RUN 還在）：App 會用存好的資料、不連後端。先把那個檔案拿掉")
+            }
+            let legal = try admin.call("GET", "/meta/legal")
+            guard legal.status == 200 else { throw Fail("GET /meta/legal 回 HTTP \(legal.status)：後端還是舊版，先重建（docker compose --profile app up -d --build）") }
+            password = try Config.demoPassword()
+            let l = obj(legal.json)
+            return "版本 \(str(l["version"]))，文件：\(obj(l["docs"]).keys.sorted().joined(separator: "、"))"
+        }
+
+        app = XCUIApplication()
+        app.launchArguments += ["-fomo.lang", "zh-TW", "-apiBase", Config.api]
+        if !stopped { app.launch() }
+
+        step("L1 App 啟動：登入的是隊長（張俊傑）") { try signInIfNeeded() }
+
+        step("L2 個人管理中心 → 帳號設定，捲到「關於」") {
+            try tap(button("個人管理中心（\(Config.captainName)）"), "右上角的頭像", fixed: true)
+            try tap(button("帳號設定"), "「帳號設定」")
+            try reveal(button("開源授權與素材來源"), "「關於」的三顆按鈕")
+            try waitFor(label("Fomo鬆 由 Jack Peng 個人營運"), 10, "「關於」的營運者")
+            try waitFor(label("jackiepeng2023@outlook.com"), 5, "「關於」的聯絡 Email")
+            return "看得到營運者、聯絡 Email 與三顆按鈕"
+        }
+
+        for (name, first, last) in [("隱私權政策", "1. 營運者與聯絡方式", "12. 法律依據"),
+                                    ("服務條款", "1. 營運者", "14. 準據法"),
+                                    ("開源授權與素材來源", "Lucide", "授權全文")] {
+            step("L3 打開「\(name)」") {
+                try tap(button(name), "「關於」的「\(name)」")
+                modal = true
+                try waitFor(label(first), 15, "\(name)的「\(first)」")
+                shot("L3 \(name)（開頭）")
+                try reveal(label(last), "\(name)的「\(last)」")
+                shot("L3 \(name)（後段）")
+                try closeModal()
+                return "內容從後端讀到：看得到「\(first)」，捲得到「\(last)」"
+            }
+        }
+
+        step("L4 登出，在註冊頁點「服務條款」") {
+            try tap(button("登出這台裝置"), "「登出這台裝置」")
+            try tap(button("註冊"), "登入頁的「註冊」", wait: 20)
+            try tap(button("服務條款"), "註冊表單的「服務條款」")
+            modal = true
+            try waitFor(label("「已驗證」是什麼意思"), 15, "服務條款的「「已驗證」是什麼意思」")
+            shot("L4 註冊頁打開的服務條款")
+            try closeModal()
+            try waitFor(button("建立帳號"), 10, "關掉之後回到註冊表單")
+            return "註冊頁的連結打得開服務條款，關掉之後回到註冊表單"
+        }
+
+        record.finish()
+        XCTAssertTrue(record.failed.isEmpty, "沒過的步驟：\(record.failed.joined(separator: "、"))")
+    }
+
+    /// 捲到看得到它為止，不點（要先拍一張再點的時候用）
+    @MainActor private func reveal(_ e: XCUIElement, _ what: String) throws {
+        var s = try look(e, 10, what)
+        for _ in 0..<14 {
+            let b = band
+            if s.frame.minY >= b.top && s.frame.maxY <= b.bottom { return }
+            let below = s.frame.maxY > b.bottom
+            drag(below ? -min(b.bottom - b.top - 60, max(200, s.frame.maxY - b.bottom + 120)) : min(b.bottom - b.top - 60, max(200, b.top - s.frame.minY + 120)))
+            s = try look(e, 3, what)
+        }
+        throw Fail("\(what)捲不到看得到的地方（它在 y=\(Int(s.frame.midY))）")
+    }
+
+    /// 關掉彈窗：點右上角的「關閉」（背景那一層也叫「關閉」，但它蓋滿整個畫面，點它的正中間會點到彈窗本身，所以挑最小的那一個）
+    @MainActor private func closeModal() throws {
+        let all = buttons("關閉").allElementsBoundByIndex.filter { $0.exists }
+        guard let x = all.min(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }) else { throw Fail("找不到彈窗的「關閉」") }
+        trace("點彈窗的「關閉」（\(Int(x.frame.midX)), \(Int(x.frame.midY))）")
+        point(x.frame.midX, x.frame.midY).tap()
+        modal = false
+        usleep(600_000)
+    }
+
     // MARK: 登入
 
     /// 已經是張俊傑就沿用；是別人就先登出；在登入頁就用示範帳號登入。登入之後量一次頁首與底部選單的位置
