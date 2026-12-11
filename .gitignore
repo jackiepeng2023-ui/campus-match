@@ -20,3 +20,6 @@ __pycache__/
 validation-out/
 docs/archive-v1-shots/*.png
 docs/archive-v1-shots/dbg*.js
+# Azure 部署腳本的資源名稱與編譯出來的程式（deploy/azure/deploy-demo.sh）
+deploy/azure/.state
+deploy/azure/app.jar

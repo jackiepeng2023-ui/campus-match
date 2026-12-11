@@ -699,6 +699,8 @@ Demo 模式載入 50 位**虛構**示範學生（學士 35、碩士 10、博士 
 
 ## 15. 部署（GitHub → Azure）
 
+示範主機（虛構資料，給試用與評審）：照 [`deploy/azure/README.md`](deploy/azure/README.md) 在 Mac 上執行 `bash deploy/azure/deploy-demo.sh`，會建好下表的資料庫與網站並上傳程式。
+
 | 元件 | 服務 | 設定 |
 |---|---|---|
 | 後端＋網頁 | App Service（Linux，Java 17，B1 以上） | 開啟 **Always On**（排程才會跑）；上傳 `campus-match-1.0.0.jar`；環境變數見 §11.2 |
