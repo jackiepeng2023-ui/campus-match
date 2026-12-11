@@ -53,9 +53,10 @@ final class MainLineUITests: XCTestCase {
     /// 螢幕多大；會捲動的那一塊的上下邊界（頁首下緣、底部選單上緣，登入之後量一次）
     private var screen = CGRect(x: 0, y: 0, width: 402, height: 874)
     private var pageTop: CGFloat = 130, pageBottom: CGFloat = 770
-    /// 現在是不是開著彈窗、螢幕鍵盤是不是開著（看得到的範圍跟著變）
+    /// 現在是不是開著彈窗；螢幕鍵盤的上緣在哪裡（沒開是 nil）。看得到的範圍跟著變
     private var modal = false
-    private var keyboardUp = false
+    private var keyboardTop: CGFloat?
+    private var keyboardUp: Bool { keyboardTop != nil }
     /// 跳出來的訊息到什麼時候才會消失（它畫在頁面上面，可能蓋住要按的東西）
     private var toastUntil = Date.distantPast
 
@@ -443,9 +444,8 @@ final class MainLineUITests: XCTestCase {
 
     /// 內容會捲動、可以放心點的範圍（上下）。彈窗開著時是彈窗裡面；鍵盤開著時下緣到鍵盤上面
     private var band: (top: CGFloat, bottom: CGFloat) {
-        let keyboard = screen.minY + screen.height * 0.58                                      // 鍵盤（連上面那一列選字）大約佔螢幕下面四成
-        if modal { return (screen.minY + screen.height * 0.20, keyboardUp ? keyboard - 24 : screen.maxY - 70) }
-        return (pageTop, keyboardUp ? keyboard - 8 : pageBottom)
+        if modal { return (screen.minY + screen.height * 0.20, keyboardTop.map { $0 - 24 } ?? screen.maxY - 70) }
+        return (pageTop, keyboardTop.map { $0 - 8 } ?? pageBottom)
     }
     /// 拖曳用的那一條直線：靠右（避開從螢幕左緣往右滑回上一頁）
     private var dragX: CGFloat { screen.maxX - 30 }
@@ -488,14 +488,21 @@ final class MainLineUITests: XCTestCase {
         try tap(e, what, fixed: fixed)
         if !keyboardShown(3), let s = see(e) { point(s.frame.midX, s.frame.midY).tap(); _ = keyboardShown(2) }      // 沒點進去就再點一次
         e.typeText(text)
-        if text.hasSuffix("\n") { usleep(700_000); keyboardUp = app.keyboards.firstMatch.exists }
-        trace("在\(what)打字" + (keyboardUp ? "（鍵盤開著）" : "（鍵盤收起來了）"))
+        usleep(700_000)
+        syncKeyboard()
+        trace("在\(what)打字" + (keyboardTop.map { "（鍵盤開著，上緣 y=\(Int($0))）" } ?? "（鍵盤收起來了）"))
+    }
+
+    /// 螢幕鍵盤現在開著沒有、上緣在哪裡。鍵盤收起來之後，它在畫面的樹裡還在（位置跑到螢幕下面），所以要看位置，不能只看在不在
+    @MainActor private func syncKeyboard() {
+        if let k = see(app.keyboards.firstMatch), k.frame.height > 100, k.frame.minY < screen.maxY - 60 { keyboardTop = k.frame.minY } else { keyboardTop = nil }
     }
 
     /// 等螢幕鍵盤出來（最多幾秒）。模擬器設成「接實體鍵盤」時螢幕鍵盤不會出來，照樣可以打字
     @MainActor private func keyboardShown(_ seconds: TimeInterval) -> Bool {
-        keyboardUp = app.keyboards.firstMatch.waitForExistence(timeout: seconds)
-        return keyboardUp
+        let deadline = Date().addingTimeInterval(seconds)
+        repeat { syncKeyboard(); if keyboardUp { return true }; usleep(300_000) } while Date() < deadline
+        return false
     }
 
     /// 打完字之後欄位裡的內容對不對（輸入法或自動修正有時會改掉打的字）
@@ -513,16 +520,14 @@ final class MainLineUITests: XCTestCase {
         usleep(300_000)
     }
 
-    /// 鍵盤開著就收起來：從畫面中間往下拖進鍵盤裡（每一頁都設了「跟著手指收鍵盤」）。鍵盤開著時底部選單是收起來的
+    /// 鍵盤開著就收起來：從鍵盤上面往下拖進鍵盤裡（每一頁都設了「跟著手指收鍵盤」）。鍵盤開著時底部選單是收起來的
     @MainActor private func hideKeyboard() {
-        guard keyboardUp || app.keyboards.firstMatch.exists else { return }
-        point(dragX, screen.minY + screen.height * 0.42)
-            .press(forDuration: 0.05, thenDragTo: point(dragX, screen.minY + screen.height * 0.94), withVelocity: .default, thenHoldForDuration: 0.2)
-        let keyboard = app.keyboards.firstMatch
-        let deadline = Date().addingTimeInterval(2.5)
-        while keyboard.exists && Date() < deadline { usleep(250_000) }
-        keyboardUp = keyboard.exists
-        trace(keyboardUp ? "鍵盤沒有收起來" : "收鍵盤")
+        syncKeyboard()
+        guard let top = keyboardTop else { return }
+        point(dragX, top - 150).press(forDuration: 0.05, thenDragTo: point(dragX, min(top + 200, screen.maxY - 30)), withVelocity: .default, thenHoldForDuration: 0.2)
+        let deadline = Date().addingTimeInterval(3)
+        repeat { usleep(300_000); syncKeyboard() } while keyboardUp && Date() < deadline
+        trace(keyboardUp ? "鍵盤沒有收起來" : "收鍵盤（原本上緣 y=\(Int(top))）")
     }
 
     /// 在頁面最上面往下拉：下拉重新整理（先拉回最上面）
