@@ -4,6 +4,7 @@
 //   - 執行時語言是繁體中文：__ft 把參數填回去，畫面上的字和原本逐字相同。
 //   - 語言是英文：用中文原文當鍵去查 src/locales/en.json；查不到就退回中文。
 //   - "目前 " + a + "／" + b + " 人" 這種接起來的句子，整句當成一個鍵「目前 {0}／{1} 人」，英文可以調整語序。
+//   - xs.join('、') 改成 __fj(xs, '、')：每一項各自查字典，再用該語言的標點接起來。
 //   - 範本裡 {{ 變數 }} 顯示的內容多包一層 __fd()：變數的值剛好是固定選項（技能名稱、階級…）或伺服器的系統訊息時，顯示成英文。
 //     只影響「顯示」，程式拿來判斷或送回伺服器的值不變。
 //
@@ -14,14 +15,15 @@ import MagicString from 'magic-string'
 import fs from 'node:fs'
 import path from 'node:path'
 
-const CJK = /[⺀-〿㐀-鿿豈-﫿＀-￯]/
+const CJK = /[⺀-〿・㐀-鿿豈-﫿＀-￯]/                                              // 「・」（U+30FB）不在前後這幾段範圍裡，另外列：'・' + 日期 這種接起來的字，英文要換成「 · 」
 const HAN = /[㐀-鿿]/
 const STRING_METHODS = new Set(['includes', 'startsWith', 'endsWith', 'indexOf', 'lastIndexOf', 'split', 'replace', 'replaceAll', 'match', 'matchAll', 'test', 'search', 'localeCompare', 'has', 'getItem', 'setItem', 'removeItem'])
 const API_CALLS = new Set(['get', 'post', 'put', 'del', 'api', 'download'])
+const JOINERS = /^[、；，\u30fb／]$/                                                   // xs.join('、') 這幾種全形的分隔符號：改成逐項查字典再接（見下面 __fj）
 const KEEP_CALLS = new Set(['keep'])                                               // keep('中文')：刻意保留原文（拿來判斷、當鍵、或送給伺服器）
 const SKIP_PROPS = new Set(['value', 'key', 'id', 'class', 'name', 'type', 'to', 'href', 'src', 'for', 'role', 'ref', 'style', 'modelValue', 'path', 'icon', 'pose', 'kind'])
 const SHOW_PROPS = new Set(['title', 'placeholder', 'aria-label', 'alt', 'label'])          // 動態綁定時也當成顯示用
-const OWN = new Set(['__ft', '__fd', 't', 'td'])                                      // 已經手動包過的
+const OWN = new Set(['__ft', '__fd', '__fj', 't', 'td'])                                      // 已經手動包過的
 
 export default function autoI18n({ report = null, runtime = '/src/i18n.js' } = {}) {
   const catalog = new Map(), skipped = []
@@ -57,7 +59,7 @@ export default function autoI18n({ report = null, runtime = '/src/i18n.js' } = {
         if (exprs.some(p => p.expr.type === 'SequenceExpression' || p.expr.type === 'SpreadElement')) return false      // 放進陣列會變成兩個元素，不處理
         let i = 0
         const key = parts.map(p => p.text !== undefined ? p.text : `{${i++}}`).join('')
-        if (!HAN.test(key) && exprs.length === 0 && key.trim().length <= 1 && !/[：，、。（）／；！？「」]/.test(key)) return false      // 單一個符號（例如 ★）不處理
+        if (!HAN.test(key) && exprs.length === 0 && key.trim().length <= 1 && !/[：，、。（）／；！？「」・]/.test(key)) return false      // 單一個符號（例如 ★）不處理
         note(key, exprs.length, ctx)
         // 插入的順序：語法樹由外往內走，所以同一個位置上，開頭用 appendLeft（後插的在後面＝比較內層），
         // 結尾用 prependRight（後插的在前面＝比較內層）；取代用 update，不會清掉同位置已經插入的字。
@@ -111,6 +113,17 @@ export default function autoI18n({ report = null, runtime = '/src/i18n.js' } = {
           for (const p of flatten(node)) if (p.expr) walk(p.expr, node, 'expr', zone)
           return
         }
+        // xs.join('、')：改成 __fj(xs, '、')——每一項各自查字典，再用該語言的標點接起來。
+        // 原本是先把「、」換成「, 」再接，接好的整串（「課程, 自評」）拿去查字典會查不到，英文介面就留著中文。
+        if (!zone && (node.type === 'CallExpression' || node.type === 'OptionalCallExpression') && node.callee.type === 'MemberExpression' && !node.callee.computed
+            && node.callee.property.type === 'Identifier' && node.callee.property.name === 'join' && node.arguments.length === 1
+            && node.arguments[0].type === 'StringLiteral' && JOINERS.test(node.arguments[0].value)) {
+          s.appendLeft(node.start, '__fj(')
+          s.update(node.callee.object.end, node.end, `, ${JSON.stringify(node.arguments[0].value)})`)
+          touched = true
+          walk(node.callee.object, node.callee, 'object', zone)
+          return
+        }
         // {{ 變數 }}：顯示的值多查一次字典
         if (node.type === 'CallExpression' && node.callee.type === 'Identifier' && /^_?toDisplayString$/.test(node.callee.name) && node.arguments.length === 1 && !zone) {
           const a = node.arguments[0]
@@ -143,7 +156,7 @@ export default function autoI18n({ report = null, runtime = '/src/i18n.js' } = {
       }
       walk(ast.program, null, null, null)
       if (!touched) return null
-      s.prepend(`import { __ft, __fd } from ${JSON.stringify(runtime)};\n`)
+      s.prepend(`import { __ft, __fd, __fj } from ${JSON.stringify(runtime)};\n`)
       return { code: s.toString(), map: s.generateMap({ hires: true }) }
     },
     buildEnd() {

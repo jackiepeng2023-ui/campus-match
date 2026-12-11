@@ -95,14 +95,15 @@
           <button class="btn sm" :disabled="busy || !ns.skillId">加入</button>
         </form>
         <div v-if="!me.skills.length" class="empty">還沒有技能。先做一項技能自評。</div>
-        <div v-else class="tablewrap"><table style="margin-top:8px">
-          <tr><th>技能</th><th style="width:80px">階級</th><th style="width:100px">可信狀態</th><th>佐證（只有你看得到明細）</th><th></th></tr>
+        <!-- 手機上（760px 以下）一項技能排成一塊：名稱一行，階級、可信狀態、佐證、移除自評一行（style.css 的 .skilltable） -->
+        <div v-else class="tablewrap"><table class="skilltable" style="margin-top:8px">
+          <tr class="sk-head"><th>技能</th><th style="width:80px">階級</th><th style="width:100px">可信狀態</th><th>佐證（只有你看得到明細）</th><th></th></tr>
           <template v-for="s in me.skills" :key="s.skillId">
-            <tr><td>{{ s.name }} <span class="sub small">{{ s.category }}</span><div v-if="selfNote[s.name]" class="sub small">{{ selfNote[s.name] }}</div></td>
+            <tr class="sk-row"><td>{{ s.name }} <span class="sub small">{{ s.category }}</span><div v-if="selfNote[s.name]" class="sub small">{{ selfNote[s.name] }}</div></td>
               <td><span class="pill" :class="tierColor(s.tier)">{{ s.tier }}</span></td><td><span class="pill" :class="trustColor(s.trust)">{{ s.trustLabel }}</span></td>
               <td class="small"><button type="button" class="btn ghost sm" :aria-expanded="!!open[s.skillId]" @click="open[s.skillId] = !open[s.skillId]">{{ s.evidenceCount }} 筆：{{ [...new Set(s.evidence.map(e => e.typeLabel))].join('、') }} {{ open[s.skillId] ? '▴' : '▾' }}</button></td>
               <td><button v-if="s.evidence.some(e => e.type === 'SELF')" type="button" class="btn ghost sm" :disabled="busy" :aria-label="'移除 ' + s.name + ' 的自評'" @click="run(() => del('/me/skills/' + s.skillId))">移除自評</button></td></tr>
-            <tr v-if="open[s.skillId]"><td colspan="5" style="background:var(--bg)">
+            <tr v-if="open[s.skillId]" class="sk-detail"><td colspan="5" style="background:var(--bg)">
               <div v-for="e in s.evidence" :key="e.id" class="row small" style="padding:3px 0"><span class="pill">{{ e.typeLabel }}</span><strong>{{ e.title }}</strong><span>{{ e.score }} 分（{{ e.tier }}）</span>
                 <span class="pill" :class="e.verified ? 'green' : e.type === 'COURSE' ? 'blue' : 'orange'">{{ e.verified ? '已驗證' : e.type === 'COURSE' ? '成績自填' : '自述' }}</span>
                 <span class="sub">{{ e.detail }}{{ e.occurredOn ? '・' + e.occurredOn : '' }}</span><a v-if="e.proofUrl" :href="e.proofUrl" target="_blank" rel="noopener">證明連結</a></div>

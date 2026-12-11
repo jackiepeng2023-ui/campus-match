@@ -9,6 +9,8 @@
           <div class="sub small">報名截止 {{ mdw(team.competitionDeadline) }}</div>
         </div>
       </div>
+      <!-- 手機上的隊伍群組：展開之後這一區可能比畫面高、要在區內捲動，所以「收起來」放在最上面，隨時按得到（和收起時的「展開」同一個位置） -->
+      <button v-if="!plain" type="button" class="btn tiny white toggle" style="align-self:flex-start" :aria-expanded="true" @click="open = false">收起來</button>
       <!-- 每一列是系統判斷的狀態，用標籤寫出來（完成／待辦／不需要／未註明）；只有指導老師那一列隊長可以自己勾（待改進事項 題 4） -->
       <ul class="checks">
         <li id="row-size" :class="rowSize.cls"><span class="mark">{{ rowSize.mark }}</span>
@@ -41,8 +43,7 @@
         <button class="btn sm" :disabled="busy">確認</button><button type="button" class="btn sm white" @click="sizing = false">先不要</button>
         <span class="hint" style="margin:0;flex-basis:100%">和比賽資料不一樣也照公告填，系統會通知管理員核對。</span>
       </form>
-      <div class="foot">{{ team.registeredAt ? '名單已鎖定，不能再加人或退出。' : '截止前 7、3、1 天會提醒全隊。報名是在比賽官網做的；只有隊長能標記，標記後名單鎖定。' }}
-        <button v-if="!plain" type="button" class="btn tiny white toggle" style="margin-top:8px" @click="open = false">收起來</button></div>
+      <div class="foot">{{ team.registeredAt ? '名單已鎖定，不能再加人或退出。' : '截止前 7、3、1 天會提醒全隊。報名是在比賽官網做的；只有隊長能標記，標記後名單鎖定。' }}</div>
     </template>
     <template v-else>
       <span class="small strong">報名追蹤</span><span class="small" :class="{ urgent: !team.registeredAt && team.daysLeft <= 7 }">{{ headline }}{{ team.registeredAt ? '' : '，還沒標記報名' }}</span>

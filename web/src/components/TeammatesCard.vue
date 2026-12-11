@@ -13,7 +13,7 @@
     <div v-for="c in data.candidates.slice(0, limit)" :key="c.userId" class="item-row" style="margin-top:8px">
       <div class="row between">
         <label style="display:flex;gap:8px;align-items:center;margin:0;color:var(--text);font-size:14px"><input v-if="selectable" type="checkbox" style="width:auto" :checked="modelValue.includes(c.userId)" @change="toggle(c.userId)" />
-          <router-link :to="'/users/' + c.userId"><strong>{{ c.name }}</strong></router-link><span class="sub small">{{ c.college }} {{ c.department }} · {{ labels.degree[c.degree] }}{{ c.year }}年級</span></label>
+          <router-link :to="'/users/' + c.userId" style="flex:none"><strong>{{ c.name }}</strong></router-link><span class="sub small" style="min-width:0">{{ c.college }} {{ c.department }} · {{ labels.degree[c.degree] }}{{ c.year }}年級</span></label>      <!-- flex:none：旁邊的系所太長時，姓名不跟著縮（縮了會一個字一行） -->
         <span v-if="c.hoursPerWeek" class="sub small">每週還能投入 {{ c.hoursPerWeek }} 小時</span>
       </div>
       <ul class="tight"><li v-for="r in c.why || c.complementReasons || []" :key="r">{{ r }}</li></ul>

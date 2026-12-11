@@ -183,7 +183,7 @@ tr:last-child td { border-bottom: 0; }
 .im-head .who { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1 1 240px; flex-wrap: wrap; }
 .im-head .who b { font-size: 17px; }
 .im-strip { background: var(--cream); border-bottom: 1.5px solid var(--line); padding: 10px 18px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; }
-.im-body { flex: 1; overflow-y: auto; padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.im-body { flex: 1; overflow-y: auto; padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; min-height: 88px; }      /* 至少留一小段訊息；上面的報名追蹤放不下時由它自己捲 */
 .im-sys { align-self: center; background: var(--grey-bg); color: var(--muted); border-radius: 20px; padding: 5px 13px; font-size: 12px; text-align: center; max-width: 92%; }
 .im-sys .t { margin-left: 8px; color: var(--muted); white-space: nowrap; }
 .im-msg { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; max-width: 78%; }
@@ -201,6 +201,7 @@ tr:last-child td { border-bottom: 0; }
 .track .foot { flex: 1 1 100%; font-size: 12px; color: var(--muted); }
 .track.plain { border: 1.5px solid var(--line); border-radius: 16px; }
 .track.folded { padding: 8px 18px; gap: 8px 12px; }
+.im-main > .track { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }      /* 隊伍群組裡：比卡片剩下的高度還高時在這一區裡捲動，不把輸入列擠出卡片 */
 .track .toggle { display: none; }
 
 /* ---------- 2.0 沿用的類別（個人頁、互評、AI 助理、管理頁） ---------- */
@@ -225,10 +226,10 @@ tr:last-child td { border-bottom: 0; }
 .stars button.on { background: var(--yellow); color: var(--ink); border-color: var(--ink); }
 .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--orange); display: inline-block; margin-left: 4px; }
 pre.prompt { white-space: pre-wrap; background: var(--bg); border-radius: 12px; padding: 14px; font-size: 13px; line-height: 1.55; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; max-height: 420px; overflow: auto; }
-.chip { display: inline-flex; gap: 6px; align-items: center; padding: 4px 11px; border-radius: 20px; background: var(--cream); font-size: 13px; font-weight: 700; }
+.chip { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 4px 11px; border-radius: 20px; background: var(--cream); font-size: 13px; font-weight: 700; }      /* 一列放不下就換到下一列，不把裡面的標籤擠成一個字一行 */
 .lv { font-weight: 900; color: var(--orange-dark); }
 .tag-req { font-size: 11px; color: var(--red); font-weight: 800; } .tag-opt { font-size: 11px; color: var(--muted); }
-.chat { display: grid; grid-template-columns: 260px 1fr; gap: 18px; align-items: start; }
+.chat { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 18px; align-items: start; }      /* minmax(0, …)：1fr 最窄只到內容的寬度，內容寬的時候會把整頁撐得比螢幕寬 */
 .chat-side { position: sticky; top: 92px; }
 .sess { display: block; width: 100%; min-height: 44px; border: 0; background: none; text-align: left; padding: 9px 10px; border-radius: 10px; font-size: 13px; color: var(--ink); cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sess:hover { background: var(--bg); } .sess.on { background: var(--peach); font-weight: 800; }
@@ -244,7 +245,7 @@ pre.prompt { white-space: pre-wrap; background: var(--bg); border-radius: 12px; 
 @keyframes spin { to { transform: rotate(360deg); } }
 .acard { border: 1.5px solid var(--line); border-radius: 14px; padding: 14px; background: #fff; } .acard + .acard { margin-top: 10px; }
 .acard h4 { margin: 0 0 8px; font-size: 14px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.kv { display: grid; grid-template-columns: 76px 1fr; gap: 4px 10px; font-size: 13px; } .kv > span:nth-child(odd) { color: var(--muted); }
+.kv { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 4px 10px; font-size: 13px; } .kv > span:nth-child(odd) { color: var(--muted); }
 .item-row { padding: 10px 0; border-top: 1px solid var(--line); } .item-row:first-of-type { border-top: 0; padding-top: 0; }
 .confirm { border: 2px solid var(--orange); background: #fffaf2; }
 .confirm.done { border-color: var(--green); background: #f3fbf5; } .confirm.cancelled, .confirm.failed { border-color: var(--line); background: var(--bg); }
@@ -396,7 +397,7 @@ button.fab { cursor: pointer; font-family: inherit; }
 
 /* ---------- 窄螢幕 ---------- */
 @media (max-width: 980px) { .split { grid-template-columns: 1fr; } }
-@media (max-width: 860px) { .chat { grid-template-columns: 1fr; } .chat-side { position: static; } .chat .bubble { max-width: 92%; } }
+@media (max-width: 860px) { .chat { grid-template-columns: minmax(0, 1fr); } .chat-side { position: static; } .chat .bubble { max-width: 92%; } }
 @media (max-width: 760px) {
   h1 { font-size: 28px; }
   .top-in { min-height: 60px; padding: 0 14px; } .mainnav { display: none; } .logo { font-size: 24px; gap: 8px; }
@@ -418,6 +419,13 @@ button.fab { cursor: pointer; font-family: inherit; }
   .ltable td { padding: 3px 0; border: 0; } .ltable td:empty { display: none; }
   .ltable td[data-label]::before { content: attr(data-label) "　"; color: var(--muted); font-size: 12px; font-weight: 800; }
   .ltable td.acts { text-align: left; padding-top: 8px; white-space: normal; } .ltable tr.sec { padding: 0; } .ltable tr.sec td { padding: 8px 10px; border-radius: 10px; margin: 8px 0 0; }
+  /* 編輯履歷 › 專業技能：五欄在手機上排不下（技能名稱被擠成一個字一行），改成一項技能一塊：第一行名稱，第二行階級、可信狀態、佐證、移除自評 */
+  .skilltable, .skilltable tr.sk-detail, .skilltable tr.sk-detail td { display: block; }
+  .skilltable tr.sk-head { display: flex; flex-wrap: wrap; gap: 2px 12px; padding-bottom: 6px; border-bottom: 1.5px solid var(--line); }
+  .skilltable tr.sk-head th { width: auto !important; padding: 0; border: 0; } .skilltable tr.sk-head th:empty { display: none; }
+  .skilltable tr.sk-row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; padding: 10px 0 4px; border-bottom: 1px solid var(--line); }
+  .skilltable tr.sk-row td { padding: 0; border: 0; } .skilltable tr.sk-row td:first-child { flex: 1 1 100%; } .skilltable tr.sk-row td:empty { display: none; }
+  .skilltable tr.sk-detail td { border-bottom: 1px solid var(--line); } .skilltable tr.sk-row:last-child, .skilltable tr.sk-detail:last-child td { border-bottom: 0; }
   .overlay { padding: 10px; align-items: flex-end; } .modal { padding: 18px; border-radius: 20px; max-height: 88vh; box-shadow: 4px 5px 0 var(--yellow); }
   .cv-header { padding: 24px 20px; gap: 16px; } .cv-header h1 { font-size: 28px; } .cv-body { display: block; padding: 24px 20px; } .cv-section { margin-bottom: 28px; } .cv-section:last-child { margin-bottom: 0; }
   .panel { padding: 18px; } .formgrid { grid-template-columns: 1fr; } .choices { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -442,6 +450,11 @@ button.fab { cursor: pointer; font-family: inherit; }
 }
 
 /* ---- 英文介面（3.1 第 5 批，D112）：同一句話英文比中文長，標籤、按鈕、篩選鈕允許換行，不把版面撐寬。只在英文介面生效，中文版面不變 ---- */
-html[lang="en"] .tag, html[lang="en"] .pill, html[lang="en"] .fpill { white-space: normal; text-align: left; overflow-wrap: anywhere; }
+html[lang="en"] .tag, html[lang="en"] .pill, html[lang="en"] .fpill { white-space: normal; text-align: left; overflow-wrap: break-word; }      /* break-word：只在字和字之間換行；anywhere 會讓表格與橫排把標籤縮到一個字母寬 */
 html[lang="en"] .btn { white-space: normal; text-align: center; }
 html[lang="en"] .segment button { white-space: normal; }
+/* 寬度不到 390 的手機：英文的三個分頁（Resume overview／Edit resume／Growth plan）加起來比一列寬，把間距收小、照字的寬度分配，再放不下就換行，不把整頁撐寬 */
+@media (max-width: 389px) {
+  html[lang="en"] .subtabs { gap: 4px; }
+  html[lang="en"] .subtabs button, html[lang="en"] .subtabs a { flex: 1 1 auto; padding: 10px 4px; white-space: normal; text-align: center; }
+}

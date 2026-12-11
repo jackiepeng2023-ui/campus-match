@@ -187,3 +187,10 @@ export function __fd(v) {
 }
 /** 手動使用：把伺服器回來的系統訊息或固定選項顯示成目前的語言 */
 export const td = __fd
+/** 建置時把 xs.join('、') 換成這個：每一項各自查字典，再用這個語言的標點接起來（中文和原本的 join 完全一樣）。
+ *  先接起來再查的話，英文的分隔符號已經是「, 」，整串（「課程, 自評」）對不到字典裡用「、」列出的寫法。 */
+export function __fj(xs, sep) {
+  if (xs == null) return xs
+  if (!ui || forceZh) return xs.join(sep)
+  return xs.map(x => typeof x === 'string' ? __fd(x) : x).join(punct(sep))
+}
