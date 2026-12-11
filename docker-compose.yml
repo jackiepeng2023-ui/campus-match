@@ -1,4 +1,7 @@
-# 只跑資料庫：docker compose up -d   （後端用 ./mvnw spring-boot:run，網頁用 npm run dev）
+# 只跑資料庫：docker compose up -d            （後端用 ./mvnw spring-boot:run，網頁用 npm run dev）
+# 資料庫＋後端：docker compose --profile app up -d --build
+#   後端在 http://localhost:8080，示範模式（50 位虛構學生、每次啟動重建資料）；iPhone 模擬器的 App 預設就連這個網址
+#   看後端有沒有起來：docker compose logs -f backend   停止：docker compose --profile app down
 services:
   db:
     image: postgres:16
@@ -8,5 +11,22 @@ services:
       POSTGRES_DB: campus
     ports: ["5432:5432"]
     volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U campus -d campus"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  backend:
+    profiles: ["app"]
+    build: ./backend
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/campus
+      SPRING_DATASOURCE_USERNAME: campus
+      SPRING_DATASOURCE_PASSWORD: campus
+      APP_SEED_MODE: demo
+      APP_RESET_ON_START: "true"
+    ports: ["8080:8080"]
 volumes:
   pgdata: {}

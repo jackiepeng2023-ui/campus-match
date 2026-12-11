@@ -609,7 +609,8 @@ java -jar backend/target/campus-match-1.0.0.jar
 
 ```bash
 # 1. 資料庫（擇一）
-docker compose up -d                       # 或本機 PostgreSQL：使用者 campus／密碼 campus、資料庫 campus
+docker compose --profile app up -d --build  # 資料庫＋後端一起跑（後端在 localhost:8080）；只要資料庫就去掉 --profile app --build
+# docker compose up -d                       # 只跑資料庫；或本機 PostgreSQL：使用者 campus／密碼 campus、資料庫 campus
 
 # 2. 後端。Demo 模式自動建表、載入 50 位示範學生與參考資料（約 10 秒），示範密碼 demo1234
 cd backend && ./mvnw -DskipTests clean package && java -jar target/campus-match-1.0.0.jar
