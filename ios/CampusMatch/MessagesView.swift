@@ -124,10 +124,6 @@ struct ChatView: View {
     private let pageSize = 50
     /// 報名追蹤那一區的內容有多高（量出來的）。放得下就這麼高；放不下就只給剩下的高度，在自己那一區捲動
     @State private var trackHeight: CGFloat = 50
-    private struct TrackHeight: PreferenceKey {
-        static let defaultValue: CGFloat = 0
-        static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
-    }
 
     var body: some View {
         ImCard {
@@ -138,12 +134,11 @@ struct ChatView: View {
                     // 這一區先拿高度（layoutPriority），其餘的照最少要的高度留著
                     ScrollView {
                         RegistrationTrackView(team: t) { team = $0 }
-                            .background { GeometryReader { g in Color.clear.preference(key: TrackHeight.self, value: g.size.height) } }
+                            .background { GeometryReader { g in Color.clear.onChange(of: g.size.height, initial: true) { _, h in if h > 0 { trackHeight = h } } } }
                     }
                     .scrollBounceBehavior(.basedOnSize)
                     .frame(maxHeight: trackHeight)
                     .layoutPriority(1)
-                    .onPreferenceChange(TrackHeight.self) { h in if h > 0, abs(h - trackHeight) > 0.25 { trackHeight = h } }
                 }
                 if !c.isTeam, let p = c.peer { strip(c, p) }
                 ScrollViewReader { proxy in

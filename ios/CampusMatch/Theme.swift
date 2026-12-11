@@ -1652,7 +1652,8 @@ extension EnvironmentValues {
 extension View {
     /// 接在 ScrollView 後面：裡面的多行輸入框可以要求把自己捲到看得到
     func revealing(_ proxy: ScrollViewProxy) -> some View {
-        environment(\.reveal) { id in withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(id, anchor: nil) } }
+        let go: ((AnyHashable) -> Void)? = { id in withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(id, anchor: nil) } }
+        return environment(\.reveal, go)
     }
 }
 
