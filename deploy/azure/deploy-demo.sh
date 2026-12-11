@@ -3,10 +3,14 @@
 #
 # 這台放的是「示範資料」：50 位虛構學生，每次重新啟動都回到初始狀態。不要拿來收真實同學的資料。
 #
-# 用法（Mac 的 Terminal，專案根目錄 ~/Projects/campus-match）：
-#   1. az login                          # 你自己登入 Azure；這支腳本不碰帳號密碼
-#   2. bash deploy/azure/deploy-demo.sh  # 第一次大約 15 分鐘（建資料庫最久）
-# 再跑一次：沿用 deploy/azure/.state 記下的資源名稱，只重新上傳程式、更新設定。
+# 兩種用法：
+#   A. Azure Cloud Shell（瀏覽器裡的終端機，已經登入）：把這支腳本和 app.jar 上傳到同一個資料夾，
+#      執行 bash deploy-demo.sh
+#   B. Mac 的 Terminal，專案根目錄 ~/Projects/campus-match：先 az login，
+#      再執行 bash deploy/azure/deploy-demo.sh（用 Docker 從原始碼編譯 app.jar）
+# 第一次大約 15～20 分鐘（建資料庫最久）。
+# 再跑一次：資源名稱由訂閱決定（同一個訂閱每次都一樣），會找到同一組資源，只重新上傳程式、更新設定；
+# 中途斷線（例如 Cloud Shell 閒置太久）也可以直接再跑一次。
 #
 # 會建立（都在資源群組 fomo-demo-rg 裡）：
 #   - PostgreSQL 彈性伺服器：Burstable B1ms、PostgreSQL 16、32 GB；只允許 Azure 內部連線，連線要加密
@@ -14,10 +18,12 @@
 # 不會印出任何密碼：資料庫密碼與 JWT 密鑰由這支腳本產生，直接存進網站的設定。
 # 全部刪掉（不能復原）：az group delete --name fomo-demo-rg
 set -euo pipefail
-cd "$(dirname "$0")/../.."
-
-STATE=deploy/azure/.state
-JAR=deploy/azure/app.jar
+HERE=$(cd "$(dirname "$0")" && pwd)
+if [ -f "$HERE/../../backend/Dockerfile" ]; then        # 在專案裡：從原始碼編譯
+  cd "$HERE/../.."; MODE=repo; STATE=deploy/azure/.state; JAR=deploy/azure/app.jar
+else                                                    # 單獨上傳（Cloud Shell）：用旁邊的 app.jar
+  cd "$HERE"; MODE=standalone; STATE=./fomo-azure.state; JAR=./app.jar
+fi
 RG=fomo-demo-rg
 PLAN=fomo-demo-plan
 REGIONS="taiwannorth japaneast"           # 先試台北；你的訂閱不能用就換東京
@@ -29,16 +35,24 @@ save_state() { printf 'SUFFIX=%s\nAPP=%s\nPG=%s\nREGION=%s\n' "$SUFFIX" "$APP" "
 
 # ---------- 0. 檢查工具與登入 ----------
 command -v az >/dev/null || die "找不到 az（Azure CLI）：先執行 brew install azure-cli"
-command -v docker >/dev/null || die "找不到 docker"
-docker info >/dev/null 2>&1 || die "Docker 沒有在跑：先打開 Docker Desktop"
+if [ "$MODE" = repo ]; then
+  command -v docker >/dev/null || die "找不到 docker"
+  docker info >/dev/null 2>&1 || die "Docker 沒有在跑：先打開 Docker Desktop"
+else
+  [ -f "$JAR" ] || die "找不到 app.jar：把 app.jar 上傳到和這支腳本同一個資料夾（$HERE）"
+fi
 az account show -o none 2>/dev/null || die "還沒登入 Azure：先執行 az login"
-say "Azure 訂閱：$(az account show --query name -o tsv)"
+say "Azure 訂閱：$(az account show --query name -o tsv)（不是 Azure for Students 的話，先按 Ctrl+C，用 az account set --subscription <名稱> 換）"
 
 if [ -f "$STATE" ]; then . "$STATE"; fi
-SUFFIX=${SUFFIX:-$(openssl rand -hex 3)}
+# 名稱裡的 6 碼由訂閱 ID 算出來：同一個訂閱每次都一樣，沒有記錄檔也找得到上次建的資源
+SUFFIX=${SUFFIX:-$(az account show --query id -o tsv | openssl dgst -sha256 | awk '{print $NF}' | cut -c1-6)}
 APP=${APP:-fomo-demo-$SUFFIX}
 PG=${PG:-fomo-demo-db-$SUFFIX}
 REGION=${REGION:-}
+if [ -z "$REGION" ]; then                                # 上次已經建好資料庫：用它所在的區域
+  REGION=$(az postgres flexible-server show -g "$RG" -n "$PG" --query location -o tsv 2>/dev/null | tr -d ' ' | tr '[:upper:]' '[:lower:]' || true)
+fi
 save_state
 
 # 示範帳號的密碼：50 位虛構學生與管理員（admin@example.edu）共用。README 寫的預設密碼是公開的，所以這裡一定要換
@@ -107,11 +121,15 @@ az webapp config appsettings set -g "$RG" -n "$APP" --settings "${SETTINGS[@]}" 
 unset DEMOPW DBPASS SETTINGS
 
 # ---------- 3. 編譯並上傳程式 ----------
-say "編譯後端（Docker，大約 1～2 分鐘；網頁已經包在裡面）"
-docker compose --profile app build backend
-cid=$(docker create campus-match-backend)
-docker cp "$cid:/app/app.jar" "$JAR"
-docker rm "$cid" >/dev/null
+if [ "$MODE" = repo ]; then
+  say "編譯後端（Docker，大約 1～2 分鐘；網頁已經包在裡面）"
+  docker compose --profile app build backend
+  cid=$(docker create campus-match-backend)
+  docker cp "$cid:/app/app.jar" "$JAR"
+  docker rm "$cid" >/dev/null
+else
+  say "用上傳的 app.jar（$(du -h "$JAR" | cut -f1)）"
+fi
 say "上傳程式並重新啟動"
 az webapp deploy -g "$RG" -n "$APP" --src-path "$JAR" --type jar -o none \
   || echo "   （上傳這一步回報錯誤；有時只是等啟動等太久。下面會再檢查網站有沒有起來）"
