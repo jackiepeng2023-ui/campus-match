@@ -18,12 +18,13 @@
       </div>
       <ul class="tight"><li v-for="r in c.why || c.complementReasons || []" :key="r">{{ r }}</li></ul>
     </div>
-    <div v-if="data.blocked && data.blocked.length" class="sub small" style="margin-top:8px">技能符合，但現在不能邀請：{{ data.blocked.map(b => b.name + (b.reason ? '——' + b.reason : '')).join('；') }}</div>
+    <div v-if="data.blocked && data.blocked.length" class="sub small" style="margin-top:8px">技能符合，但現在不能邀請：{{ data.blocked.map(b => b.name + (b.reason ? t('——') + td(b.reason) : '')).join('；') }}</div>
   </div>
 </template>
 <script setup>
 // AI 助理的隊友卡片
 import { labels } from '../store'
+import { t, td } from '../i18n'                 // 不能邀請的原因是伺服器的訊息：一筆一筆翻（整串接起來之後就對不到字典了）
 const props = defineProps({ data: Object, selectable: Boolean, modelValue: { type: Array, default: () => [] }, limit: { type: Number, default: 6 } })
 const emit = defineEmits(['update:modelValue'])
 const toggle = (id) => emit('update:modelValue', props.modelValue.includes(id) ? props.modelValue.filter(x => x !== id) : [...props.modelValue, id])
