@@ -145,7 +145,7 @@ open CampusMatch.xcodeproj
 App 上登入的是示範帳號張俊傑（隊長）；另一位同學江筱涵的動作由測試直接呼叫後端的 API，所以「對方做了事，畫面不用重新整理就更新」也一起驗。
 
 1. 在這台 Mac 啟動示範後端：專案根目錄執行 `docker compose --profile app up -d --build`（`http://localhost:8080`）。
-2. Xcode 選一台模擬器，Product → Test（⌘U）。整趟大約 12 分鐘（2026-12-11 在 iPhone 18 Pro 模擬器上是 686 秒），第一次另外要等 2 到 3 分鐘讓測試程式啟動。慢在 XCUITest 每問一次畫面都要把整頁的無障礙樹走一遍。
+2. Xcode 選一台模擬器，Product → Test（⌘U）。整趟大約 9 到 12 分鐘（2026-12-11 在 iPhone 18 Pro 模擬器上整趟跑完兩次，686 秒與 535 秒），另外每次要等 2 到 3 分鐘讓 Xcode 編譯、啟動測試程式。慢在 XCUITest 每問一次畫面都要把整頁的無障礙樹走一遍。
 3. 結果在 `ios/Checks/shots/live/<開始的時間>/`（不進版本控制；每跑一次一個資料夾，舊的不會刪，`live/latest.txt` 記最新的是哪一個）：`RESULT.json` 是每一步過了沒有、花了幾秒、畫面跳出過哪些訊息、點了哪裡（正在跑的那一步也會寫進去）；每一步一張截圖；沒過的那一步另外存一份當時畫面上有哪些東西（`.txt`）。Xcode 的測試報告裡也有同樣的截圖。
 
 - **一開始會重置示範資料**（`POST /admin/reset`），過程中會寫入資料。後端不是示範模式（`APP_SEED_MODE=demo`）時第一步就停下來，不會動資料。
@@ -153,4 +153,6 @@ App 上登入的是示範帳號張俊傑（隊長）；另一位同學江筱涵�
 - 示範密碼讀環境變數 `APP_DEMO_PASSWORD`；沒有設定就讀 `backend/src/main/resources/application.yml` 裡的預設值。後端的位址可以用 `FOMO_API` 換掉。兩個都設在 Scheme 的 Test › Arguments › Environment Variables。
 - `ios/Checks/shots/RUN` 還在的時候（畫面快照模式）不會跑：那時 App 用的是存下來的資料，不連後端。
 - 重置示範資料有時要等很久（2026-12-11 有兩次等超過 30 秒，其中一次 Mac 的螢幕鎖著），測試對後端的每個請求最多等 2 分鐘。
+- 捲動是用拖的：起點在左邊的留白（頁面 x=24、彈窗 x=22；螢幕右邊那一條是捲軸的範圍，不當起點），瞄準看得到的範圍裡面，拖完重新量位置，不在範圍裡就再拖。手指拖多遠和畫面動多遠對不上是常態（《[實作紀錄：iOS](../docs/3.1/實作紀錄-iOS.md)》第 4.3 節第 5 點），所以不能靠「拖一次就到」。
+- 模擬器有時不會跳出螢幕鍵盤（2026-12-11 第 9 次就是：鍵盤的位置一直在螢幕外面），兩種情況測試都能跑。鍵盤開著的時候，被蓋住的範圍要連鍵盤上面那一列選字一起算。
 - 測試靠畫面上的字和幾個識別名稱（`accessibilityIdentifier`）找東西：底部選單 `tab-<名稱>`、跳出來的訊息 `toast`、搜尋框 `competitions-search`／`teams-search`、開隊表單 `open-team-title`／`open-team-intro`、`invite-note`、`apply-note`、`chat-input`、`login-password`。改了這些畫面的文字，測試要跟著改。
