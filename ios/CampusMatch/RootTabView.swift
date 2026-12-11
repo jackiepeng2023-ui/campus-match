@@ -151,6 +151,7 @@ struct TabBar: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(Text(t.title)).accessibilityValue(Text(t == .messages && app.unreadMessages > 0 ? String(app.unreadMessages) : ""))
+                .accessibilityIdentifier("tab-\(t.rawValue)")
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
         }

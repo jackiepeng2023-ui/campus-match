@@ -16,6 +16,8 @@ open CampusMatch.xcodeproj
 
 `CampusMatch.xcodeproj`、`CampusMatch/Info.plist`、`CampusMatch/CampusMatch.entitlements` 都是 XcodeGen 依 `project.yml` 產生的，不進版本控制。
 
+專案裡有兩個 target：`CampusMatch`（App）和 `CampusMatchUITests`（主線 UI 測試，見最下面的「主線 UI 測試」）。
+
 ## 執行
 
 1. 先啟動後端（見根目錄 README 第 12 節），確認 `http://localhost:8080/api/v1/health` 回 `{"status":"ok","ready":true}`。
@@ -118,18 +120,36 @@ open CampusMatch.xcodeproj
 | `DevShots.swift` | — | 畫面快照工具（只在開發版＋模擬器編進去） |
 | `Assets.xcassets` | `web/src/assets/` | App 圖示、強調色、松鼠圖與橫幅、線條圖示 |
 
+`CampusMatchUITests/`（另一個 target，不屬於 App）：`MainLineUITests.swift` 是主線 UI 測試，`Backend.swift` 是測試用來扮演另一位同學、核對結果的小型 API 客戶端。
+
 ## 檢查
 
-`Checks/` 不屬於 App（`project.yml` 的 sources 只有 `CampusMatch/`）。除了畫面快照，其餘都不需要 Mac：Linux 與 macOS 都能跑，需要 Swift 5.9 以上的工具鏈。
+`Checks/` 不屬於 App（`project.yml` 裡 App 的 sources 只有 `CampusMatch/`）。除了畫面快照與主線 UI 測試，其餘都不需要 Mac：Linux 與 macOS 都能跑，需要 Swift 5.9 以上的工具鏈。
 
 | 檢查 | 指令 | 驗證什麼 | 不能驗證什麼 |
 |---|---|---|---|
 | 契約測試 | `ios/Checks/contract.sh [baseURL] [示範密碼]` | 把 App 原封不動的資料層編成命令列程式，對執行中的後端跑 31 項：登入後載入的資料、找比賽、隊伍牆、隊伍頁、找同學、找老師、主線（開隊 → 申請 → 洽談 → 成隊 → 報名追蹤）、通知、互評、編輯履歷、成長方向、AI 助理、投稿、註冊與刪除帳號、通知連結、即時訊框 | 畫面；WebSocket 連線本身（Linux 沒有） |
-| 型別檢查 | `ios/Checks/typecheck.sh` | 用 `Checks/stubs/` 的 SwiftUI／UIKit 介面樁（只有簽章、沒有實作）檢查 30 個原始檔 | 介面樁是手寫的，不保證和 Apple 的 SwiftUI 完全一致；`CampusMatchApp.swift` 與左緣右滑那一段不在範圍內。**通過不等於 Xcode 編譯通過** |
+| 型別檢查 | `ios/Checks/typecheck.sh` | 用 `Checks/stubs/` 的 SwiftUI／UIKit 介面樁（只有簽章、沒有實作）檢查 30 個原始檔；再用 XCTest 的介面樁檢查主線 UI 測試的 2 個檔案 | 介面樁是手寫的，不保證和 Apple 的 SwiftUI 完全一致；`CampusMatchApp.swift` 與左緣右滑那一段不在範圍內。**通過不等於 Xcode 編譯通過** |
 | 同意內容 | `python3 ios/Checks/terms_sync.py --check` | `Terms.swift` 和網頁 `Login.vue` 的兩段同意內容逐字相同 | — |
 | 英文字典 | `python3 ios/Checks/i18n_sync.py --check` | App 裡每一句中文都有英文、`en.json` 是最新的、參數有對上 | 英文讀起來自不自然 |
 | 英文規則 | `ios/Checks/i18n.sh` | 同一批文字，App 的規則和網頁的規則換出來的英文逐筆相同 | 同上 |
 | 表格與行內文字 | `ios/Checks/table.sh` | `CSSTable` 分出來的欄寬和在網頁上量到的相同（4 張表）；`InlineText` 斷成小段的位置（中文一字一段、標點黏前後、英文一詞一段） | 只測算術，不測畫面 |
 | 畫面快照與網頁對照 | 見 [`Checks/README.md`](Checks/README.md) | App 每一頁在模擬器上的樣子；和網頁同一步的截圖比上下的位置，再並排用眼睛看 | 要 Mac 與 Xcode；示範資料是存下來的回應，送出資料的動作不會成功；即時通道與推播不在範圍內 |
+| 主線 UI 測試 | Xcode：Product → Test（⌘U），見下面 | 在模擬器上實際點、打字、捲動，App 接真的後端把主線走一遍（15 步）；對方的動作有沒有即時出現在畫面上；每一步之後後端的資料對不對 | 要 Mac、Xcode 與在本機執行的示範後端；只走主線的一條路，不看排版；推播、實機不在範圍內 |
 
 契約測試一開始會用管理員帳號重置示範資料，過程中會寫入資料，只能對示範環境（`APP_SEED_MODE=demo`）執行。
+
+### 主線 UI 測試（`CampusMatchUITests/`）
+
+讓 Xcode 自己操作模擬器上的 App：選比賽 → 開隊 → 推薦與邀請 → 申請 → 洽談 → 成隊 → 報名追蹤，最後換成申請人的角色再走一小段（找隊 → 申請 → 對方接受）。
+App 上登入的是示範帳號張俊傑（隊長）；另一位同學江筱涵的動作由測試直接呼叫後端的 API，所以「對方做了事，畫面不用重新整理就更新」也一起驗。
+
+1. 在這台 Mac 啟動示範後端：專案根目錄執行 `docker compose --profile app up -d --build`（`http://localhost:8080`）。
+2. Xcode 選一台模擬器，Product → Test（⌘U）。大約 3 分鐘。
+3. 結果在 `ios/Checks/shots/live/`（不進版本控制）：`RESULT.json` 是每一步過了沒有、花了幾秒、畫面跳出過哪些訊息；每一步一張截圖；沒過的那一步另外存一份當時畫面上有哪些東西（`.txt`）。Xcode 的測試報告裡也有同樣的截圖。
+
+- **一開始會重置示範資料**（`POST /admin/reset`），過程中會寫入資料。後端不是示範模式（`APP_SEED_MODE=demo`）時第一步就停下來，不會動資料。
+- 這一次執行固定用繁體中文、連 `http://localhost:8080`，不改 App 存起來的設定；App 已經登入張俊傑就沿用，否則用示範帳號登入。
+- 示範密碼讀環境變數 `APP_DEMO_PASSWORD`；沒有設定就讀 `backend/src/main/resources/application.yml` 裡的預設值。後端的位址可以用 `FOMO_API` 換掉。兩個都設在 Scheme 的 Test › Arguments › Environment Variables。
+- `ios/Checks/shots/RUN` 還在的時候（畫面快照模式）不會跑：那時 App 用的是存下來的資料，不連後端。
+- 測試靠畫面上的字和幾個識別名稱（`accessibilityIdentifier`）找東西：底部選單 `tab-<名稱>`、跳出來的訊息 `toast`、搜尋框 `competitions-search`／`teams-search`、開隊表單 `open-team-title`／`open-team-intro`、`invite-note`、`apply-note`、`chat-input`、`login-password`。改了這些畫面的文字，測試要跟著改。

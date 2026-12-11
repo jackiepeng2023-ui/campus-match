@@ -1755,7 +1755,7 @@ struct ToastView: View {
                 RoundedRectangle(cornerRadius: 13).fill(toast.kind == .error ? Fomo.red : toast.kind == .success ? Fomo.green : Fomo.ink)
             }
             .padding(.horizontal, 20)
-            .accessibilityAddTraits(.isStaticText)
+            .accessibilityAddTraits(.isStaticText).accessibilityIdentifier("toast")
     }
 }
 

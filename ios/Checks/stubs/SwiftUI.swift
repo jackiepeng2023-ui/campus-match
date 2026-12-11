@@ -499,6 +499,7 @@ public extension View {
     func background<V: View>(alignment: Alignment = .center, @ViewBuilder content: () -> V) -> some View { _Modified() }
     func overlay<V: View>(alignment: Alignment = .center, @ViewBuilder content: () -> V) -> some View { _Modified() }
     func offset(x: CGFloat = 0, y: CGFloat = 0) -> some View { _Modified() }
+    func accessibilityIdentifier(_ id: String) -> some View { _Modified() }
     func alignmentGuide(_ g: HorizontalAlignment, computeValue: @escaping (ViewDimensions) -> CGFloat) -> some View { _Modified() }
     func alignmentGuide(_ g: VerticalAlignment, computeValue: @escaping (ViewDimensions) -> CGFloat) -> some View { _Modified() }
     func contentShape<S: Shape>(_ shape: S) -> some View { _Modified() }

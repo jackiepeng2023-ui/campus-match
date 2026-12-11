@@ -49,7 +49,7 @@ struct CompetitionsView: View {
                 PageHeader(title: L("找比賽"), lead: L("先選一場比賽，再開隊或找隊。報名在主辦單位的網站完成，日期與資格以官方公告為準。")) { Squirrel(pose: .cheer, size: 76) }
                 FilterBar {                                                                           // .filterbar
                     InputField($query, L("搜尋比賽名稱、主辦單位、技能…"), search: true).autocorrectionDisabled().textInputAutocapitalization(.never).submitLabel(.search)
-                        .searchBox().accessibilityLabel(Text(L("搜尋比賽名稱、主辦單位或技能")))
+                        .searchBox().accessibilityLabel(Text(L("搜尋比賽名稱、主辦單位或技能"))).accessibilityIdentifier("competitions-search")
                 } trailing: {
                     SelectBox(options: [(value: "open", label: L("報名中")), (value: "closed", label: L("已截止")), (value: "all", label: L("全部"))], selection: $status, label: L("報名狀態"))
                 }
@@ -393,7 +393,7 @@ struct CompetitionDetailView: View {
                 if applying == t.id {
                     VStack(alignment: .leading, spacing: 0) {
                         Para(L("想跟隊長說的話（選填）"), 13, 800).mb(5)
-                        TextArea(text: $note, placeholder: L("例：我做過兩次提案簡報，週末都有空。"), limit: 300)
+                        TextArea(text: $note, placeholder: L("例：我做過兩次提案簡報，週末都有空。"), limit: 300).accessibilityIdentifier("apply-note")
                         FlowLayout(spacing: 10) {
                             Button(L("送出申請")) { Task { await apply(t) } }.buttonStyle(.fomo(.primary, small: true)).disabled(busy)
                             Button(L("先不要")) { applying = nil }.buttonStyle(.fomo(.white, small: true))

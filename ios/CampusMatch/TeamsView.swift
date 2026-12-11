@@ -84,7 +84,7 @@ struct TeamsView: View {
         FilterBar {                                                                                                   // form.filterbar
             InputField($query, L("搜尋比賽、隊名、技能…"), search: true).autocorrectionDisabled().textInputAutocapitalization(.never).submitLabel(.search)
                 .searchBox().onSubmit { Task { await load() } }
-                .accessibilityLabel(Text(L("搜尋比賽、隊名或技能")))
+                .accessibilityLabel(Text(L("搜尋比賽、隊名或技能"))).accessibilityIdentifier("teams-search")
         } trailing: {
             Button(L("搜尋")) { Task { await load() } }.buttonStyle(.fomo)
         }

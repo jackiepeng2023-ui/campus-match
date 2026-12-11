@@ -1,16 +1,17 @@
 # ios/Checks：資料層、型別、文字與畫面的檢查
 
-這個資料夾不屬於 App（`ios/project.yml` 的 sources 只有 `CampusMatch/`）。每一支驗證什麼、不能驗證什麼，見 [`ios/README.md`](../README.md#檢查)。
+這個資料夾不屬於 App（`ios/project.yml` 裡 App 的 sources 只有 `CampusMatch/`）。每一支驗證什麼、不能驗證什麼，見 [`ios/README.md`](../README.md#檢查)。
 
 | 檔案 | 用途 |
 |---|---|
 | `contract.sh`、`contract/main.swift` | 契約測試：App 的資料層（`Models*.swift`、`Terms.swift`、`I18n.swift`、`APIClient.swift`、`Realtime.swift`）編成命令列程式，對執行中的後端跑 31 項 |
-| `typecheck.sh`、`stubs/SwiftUI.swift`、`stubs/UIKit.swift` | 型別檢查：以介面樁（只有簽章）檢查 `CampusMatchApp.swift` 以外的 30 個原始檔 |
+| `typecheck.sh`、`stubs/SwiftUI.swift`、`stubs/UIKit.swift`、`stubs/XCTest.swift` | 型別檢查：以介面樁（只有簽章）檢查 `CampusMatchApp.swift` 以外的 30 個原始檔，以及主線 UI 測試（`ios/CampusMatchUITests/`）的 2 個檔案 |
 | `terms_sync.py` | 註冊頁的同意內容：從網頁的 `Login.vue` 產生 `Terms.swift`；`--check` 比對兩邊是否逐字相同 |
 | `i18n_sync.py`、`i18n_extra.json`、`i18n_skip.txt` | 英文字典：從 App 的原始碼抓出每一句中文，網頁字典有的直接沿用，只有 App 才有的寫在 `i18n_extra.json`，產生 `CampusMatch/en.json`；`--check` 檢查有沒有漏翻、參數有沒有對上 |
 | `i18n.sh`、`i18n/` | 英文規則的對照測試：同一批文字各用網頁的規則（`web/src/i18n.js`）和 App 的規則（`I18n.swift`）換成英文，逐筆比對結果是否相同 |
 | `table.sh` | 表格分欄寬的算術、行內文字怎麼切段：把 `Theme.swift` 裡那兩個函式抽出來單獨編譯，用網頁在手機寬度量到的欄寬來對（專業技能、修課成績、科目清單、證照與作品集四張表） |
 | `shots/` | 畫面快照與網頁對照：不接後端，把 App 的每個畫面在模擬器上跑一遍存成圖，再和網頁版在手機寬度的截圖逐頁比（見下面） |
+| `shots/live/` | 主線 UI 測試（`ios/CampusMatchUITests/`，在 Xcode 按 Product → Test）每一步的截圖與 `RESULT.json`。不進版本控制；做法見 [`ios/README.md`](../README.md#主線-ui-測試campusmatchuitests) |
 
 `stubs/` 裡的檔案**不是** SwiftUI，也不能用來執行 App；簽章依 iOS 17 SDK 的公開介面手寫（少數幾個是 iOS 26 才有的），只為了讓 Swift 編譯器能檢查 App 自己的程式。通過這幾支檢查不等於 Xcode 編譯通過。
 `RootTabView.swift` 最後那一段（從螢幕左緣右滑回上一頁）靠 Objective-C 的方法覆寫，Linux 上檢查不到，用 `#if !FOMO_TYPECHECK` 跳過，只有 Xcode 會編到。

@@ -161,7 +161,7 @@ struct TeamView: View {
             if let f = fit, f.passed {
                 if !f.tags.isEmpty { FlowLayout(spacing: 8) { ForEach(f.tags, id: \.self) { g in Tag(text: S(g), tone: .green) } }.mb(10) }
                 Para(L("想跟隊長說的話（選填）"), 13, 800).mb(5)
-                TextArea(text: $note, placeholder: L("例：我做過兩次提案簡報，週末都有空。"), limit: 300)
+                TextArea(text: $note, placeholder: L("例：我做過兩次提案簡報，週末都有空。"), limit: 300).accessibilityIdentifier("apply-note")
                 Button(L("申請加入")) { Task { await apply(f) } }.buttonStyle(.fomo(.primary, block: true)).disabled(busy).mt(10)
                 Hint(L("送出後會開一個和隊長的對話，可以先聊再決定。隊長 72 小時內沒回覆會自動失效。")).mt(4).mb(10)
             } else if let f = fit {
@@ -256,7 +256,7 @@ struct TeamView: View {
                         if inviting == p.userId {
                             VStack(alignment: .leading, spacing: 0) {
                                 Para(F("想跟 {0} 說的話（選填）", p.name), 13, 800).mb(5)
-                                TextArea(text: $note, placeholder: L("例：看到你會資料分析，想邀請你一起打這場比賽。"), limit: 300)
+                                TextArea(text: $note, placeholder: L("例：看到你會資料分析，想邀請你一起打這場比賽。"), limit: 300).accessibilityIdentifier("invite-note")
                                 FlowLayout(spacing: 10) {
                                     Button(L("送出邀請")) { Task { await invite(p, team: t) } }.buttonStyle(.fomo(.primary, small: true)).disabled(busy)
                                     Button(L("先不要")) { inviting = nil }.buttonStyle(.fomo(.white, small: true))

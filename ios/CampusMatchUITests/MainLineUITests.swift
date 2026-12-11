@@ -1,0 +1,556 @@
+import XCTest
+
+/// 主線 UI 測試（XCUITest）：在模擬器上實際點、打字、捲動，App 接真的後端（示範模式），把主線走一遍：
+/// 選比賽 → 開隊 → 推薦／邀請 → 申請 → 洽談 → 成隊 → 報名追蹤；最後換成申請人的角色再走一小段（找隊 → 申請 → 對方接受）。
+///
+/// 模擬器上的 App 是隊長（張俊傑）。另一位同學（江筱涵）由這支測試直接呼叫後端的 API（Backend.swift），
+/// 所以「對方做了事，App 不用重新整理就看得到」（即時更新、即時訊息）也在這裡驗。
+///
+/// 前提：後端在這台 Mac 上以示範模式執行（專案根目錄：docker compose --profile app up -d --build），http://localhost:8080。
+/// 注意：一開始會把示範資料重置成剛啟動的樣子（POST /admin/reset），只能對示範用的資料庫跑；不是示範模式會直接停下來。
+/// 結果：每一步的截圖和 RESULT.json 寫在 ios/Checks/shots/live/（不進版本庫）。做法與環境變數見 ios/README.md。
+final class MainLineUITests: XCTestCase {
+
+    // MARK: 設定
+
+    private enum Config {
+        static let env = ProcessInfo.processInfo.environment
+        static let api = env["FOMO_API"] ?? "http://localhost:8080"
+        /// 專案的根目錄（由這個原始檔的位置往回推：模擬器裡的測試程式讀得到、也寫得到這台 Mac 上的檔案）
+        static let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        static let captainAccount = "student038@example.edu", captainName = "張俊傑", captainPill = "外文四・張俊傑（隊長）"
+        static let applicantAccount = "student001@example.edu", applicantName = "江筱涵"
+        static let competition = "FITI", competition2 = "Coding101"
+        static let teamName = "二手書循環隊", intro = "想做校園二手教科書平台，缺會做簡報和企劃的隊友。"
+        static let skills = ["簡報設計", "商業企劃"]
+        static let inviteNote = "想邀請你一起做提案。"
+        static let applyNote = "我可以負責企劃書和財務試算。"
+        static let reply = "可以，你週末有空討論嗎？", answer = "週六下午可以。"
+        static let team2 = "校園小工具隊", intro2 = "想做一個校園用的小工具。", skill2 = "簡報設計", applyNote2 = "我英文簡報可以幫忙。"
+
+        /// 示範帳號的密碼：環境變數 APP_DEMO_PASSWORD；沒給就讀後端設定檔裡的預設值（這裡不另外寫一份）
+        static func demoPassword() throws -> String {
+            if let given = env["APP_DEMO_PASSWORD"], !given.isEmpty { return given }
+            let file = repo.appendingPathComponent("backend/src/main/resources/application.yml")
+            guard let text = try? String(contentsOf: file, encoding: .utf8), let start = text.range(of: "${APP_DEMO_PASSWORD:"),
+                  let end = text.range(of: "}", range: start.upperBound..<text.endIndex) else {
+                throw Fail("不知道示範帳號的密碼：讀不到 \(file.path)。用環境變數 APP_DEMO_PASSWORD 帶進來")
+            }
+            return String(text[start.upperBound..<end.lowerBound])
+        }
+    }
+
+    private var app: XCUIApplication!
+    private var record: Recorder!
+    private let admin = Backend(Config.api), captain = Backend(Config.api), applicant = Backend(Config.api)
+    private var password = ""
+    /// 前面有一步沒過、後面接不下去時，剩下的步驟記成「沒跑」
+    private var stopped = false
+    /// 這一步裡畫面跳出過的訊息
+    private var said: [String] = []
+
+    override func setUpWithError() throws { continueAfterFailure = true }
+
+    // MARK: 主線
+
+    @MainActor
+    func testMainLine() throws {
+        record = Recorder(api: Config.api)
+        var teamId = 0, roleId = 0, engagementId = 0, conversationId = 0, team2Id = 0
+
+        step("00 後端：連得上、是示範模式；重置示範資料") {
+            let meta = try admin.call("GET", "/meta")
+            guard meta.status == 200, flag(obj(meta.json)["demo"]) else { throw Fail("後端 \(Config.api) 不是示範模式，或連不上（HTTP \(meta.status)）。這支測試會重置資料，只能對示範用的資料庫跑") }
+            if FileManager.default.fileExists(atPath: Config.repo.appendingPathComponent("ios/Checks/shots/RUN").path) {
+                throw Fail("畫面快照模式開著（ios/Checks/shots/RUN 還在）：App 會用存好的資料、不連後端。先把那個檔案拿掉")
+            }
+            password = try Config.demoPassword()
+            try admin.login("admin@example.edu", password)
+            _ = try admin.ok("POST", "/admin/reset", nil, "重置示範資料")
+            try captain.login(Config.captainAccount, password)
+            try applicant.login(Config.applicantAccount, password)
+            return "示範資料的基準日 \(str(obj(meta.json)["demoDate"]))，條款 \(str(obj(meta.json)["termsVersion"]))，技能 \(arr(obj(meta.json)["skills"]).count) 項"
+        }
+
+        app = XCUIApplication()
+        // 這一次執行用繁體中文、連這台 Mac 上的後端（只蓋過這一次，不改 App 存起來的設定）
+        app.launchArguments += ["-fomo.lang", "zh-TW", "-apiBase", Config.api]
+        if !stopped { app.launch() }
+
+        step("01 App 啟動：登入的是隊長（張俊傑）") { try signInIfNeeded() }
+
+        step("02 選比賽：在「找比賽」搜尋 FITI，進比賽頁") {
+            try tap(byId(app.buttons, "tab-competitions"), "底部選單的「找比賽」")
+            let search = try field("competitions-search", 20)
+            try type(search, Config.competition + "\n", "找比賽的搜尋框")                 // 列表在手機上直接篩選；換行是把鍵盤收起來
+            let title = label(Config.competition)
+            try waitFor(title, 15, "搜尋結果裡的 FITI")
+            let see = try nearest(buttons("看這場比賽"), to: title, below: true, "FITI 那一筆的「看這場比賽」")
+            try tap(see, "「看這場比賽」")
+            try waitFor(button("＋ 我要開隊"), 15, "比賽頁的「＋ 我要開隊」")
+            return "比賽頁有「＋ 我要開隊」"
+        }
+
+        step("03 開隊：填隊名、人數確認、選技能、寫介紹，送出") {
+            try tap(button("＋ 我要開隊"), "「＋ 我要開隊」")
+            let name = try field("open-team-title", 20)
+            try type(name, Config.teamName + "\n", "隊名")
+            try expectValue(name, Config.teamName, "隊名")
+            try tap(button("人數確認"), "「人數確認」")
+            try waitFor(button("✓ 人數已確認"), 6, "按下去之後的「✓ 人數已確認」")
+            for s in Config.skills { try tap(button(s), "技能「\(s)」") }
+            let intro = try field("open-team-intro")
+            try type(intro, Config.intro, "一句話介紹")
+            try expectValue(intro, Config.intro, "一句話介紹")
+            shot("03a 開隊表單（送出前）")
+            hideKeyboard()
+            try tap(button("開隊"), "「開隊」")
+            let toast = waitToast(8)
+            try waitFor(button("進入隊伍群組"), 20, "開隊後的隊伍頁")
+            try waitFor(label(Config.teamName), 5, "隊伍頁上的隊名")
+            let mine = arr(try captain.ok("GET", "/cases/wall?mine=true", nil, "查我的隊伍"))
+            guard let card = mine.first(where: { str($0["title"]) == Config.teamName }), let id = int(card["id"]) else { throw Fail("後端查不到剛開的隊伍") }
+            teamId = id
+            let team = obj(try captain.ok("GET", "/cases/\(id)", nil, "查隊伍"))
+            roleId = int(arr(team["roles"]).first?["id"]) ?? 0
+            guard roleId > 0, str(team["status"]) == "OPEN" else { throw Fail("後端的隊伍狀態不對：\(str(team["status"]))") }
+            return "隊伍 #\(id)：招募中、還缺 \(int(team["need"]) ?? -1) 人、每週 \(int(team["hoursPerWeek"]) ?? 0) 小時" + heard(toast)
+        }
+
+        step("04 推薦與邀請：隊伍頁列出推薦的隊友，邀請其中一位") {
+            try waitFor(label("推薦的隊友"), 15, "「推薦的隊友」")
+            // 名單和畫面用的是同一支 API。邀請第一位「不是江筱涵」的同學：江筱涵等一下要自己來申請
+            let list = arr(obj(try captain.ok("GET", "/roles/\(roleId)/recommendations", nil, "查推薦名單"))["recommended"])
+            guard let pick = list.prefix(6).first(where: { int($0["userId"]) != applicant.userId }) else { throw Fail("推薦名單是空的") }
+            let who = str(pick["name"])
+            let person = button(who)                                                          // 每一列的名字是一顆按鈕（點了看履歷）
+            try waitFor(person, 20, "推薦名單裡的\(who)")
+            let invite = try nearest(buttons("邀請"), to: person, below: false, "\(who) 那一列的「邀請」")
+            try tap(invite, "\(who) 那一列的「邀請」")
+            let note = try field("invite-note")
+            try type(note, Config.inviteNote, "想跟對方說的話")
+            try tap(button("送出邀請"), "「送出邀請」")
+            let toast = waitToast(8)
+            try waitFor(label("邀請中，等對方回覆（1）"), 15, "「邀請中，等對方回覆（1）」")
+            let engagements = arr(obj(try captain.ok("GET", "/cases/\(teamId)", nil, "查隊伍"))["engagements"])
+            guard engagements.contains(where: { str($0["direction"]) == "INVITE" && str($0["status"]) == "PENDING" && str($0["name"]) == who }) else { throw Fail("後端沒有給\(who)的這筆邀請") }
+            return "推薦 \(list.count) 位，邀請了\(who)（排第 \((list.firstIndex { str($0["name"]) == who } ?? 0) + 1)）" + heard(toast)
+        }
+
+        step("05 申請（即時更新）：江筱涵從後端申請，隊伍頁不用重新整理就出現「等你回覆的申請（1）」", critical: false) {
+            let apply: [String: Any] = ["direction": "APPLY", "message": Config.applyNote]
+            let sent = obj(try applicant.ok("POST", "/roles/\(roleId)/engagements", apply, "江筱涵申請"))
+            guard let id = int(sent["id"]) else { throw Fail("江筱涵申請之後，後端沒有回申請的編號") }
+            engagementId = id
+            let heading = label("等你回覆的申請（1）")
+            let started = Date()
+            if heading.waitForExistence(timeout: 15) { return String(format: "%.1f 秒內出現，沒有碰畫面", Date().timeIntervalSince(started)) + offline() }
+            pullToRefresh()
+            try waitFor(heading, 10, "下拉重新整理之後的「等你回覆的申請（1）」")
+            throw Fail("申請有收到，但 15 秒內沒有自己出現，要下拉重新整理才看得到（即時更新沒有作用）" + offline())
+        }
+
+        step("06 洽談：從申請那一列進對話，看到對方附的話，回一則訊息") {
+            let heading = label("等你回覆的申請（1）")
+            try waitFor(heading, 10, "「等你回覆的申請（1）」")
+            let talk = try nearest(buttons("聊聊"), to: heading, below: true, "申請那一列的「聊聊」")       // 邀請那一列也有一顆「聊聊」，在更下面
+            try tap(talk, "申請那一列的「聊聊」")
+            let box = try field("chat-input", 20)
+            try waitFor(label(Config.applyNote), 15, "對話裡對方申請時附的話")
+            try type(box, Config.reply, "輸入訊息的欄位")
+            try tap(button("傳送"), "「傳送」")
+            try waitFor(label(Config.reply), 10, "對話裡自己送出的訊息")
+            let talks = arr(try applicant.ok("GET", "/conversations", nil, "查江筱涵的對話"))
+            guard let found = talks.first(where: { int(obj($0["engagement"])["id"]) == engagementId }), let id = int(found["id"]) else { throw Fail("後端查不到這個洽談對話") }
+            conversationId = id
+            let got = try applicant.until(10, "/conversations/\(id)/messages?limit=30") { list in arr(list).contains { str($0["body"]) == Config.reply } }
+            guard got != nil else { throw Fail("App 上看得到自己送出的訊息，但後端 10 秒內沒有收到") }
+            return "對話 #\(id)；江筱涵那一邊收得到這則訊息"
+        }
+
+        step("07 即時訊息：江筱涵從後端回話，對話裡不用重新整理就出現", critical: false) {
+            let message: [String: Any] = ["body": Config.answer, "clientId": "ui-test-\(Int(Date().timeIntervalSince1970))"]
+            _ = try applicant.ok("POST", "/conversations/\(conversationId)/messages", message, "江筱涵傳訊息")
+            let started = Date()
+            guard label(Config.answer).waitForExistence(timeout: 15) else { throw Fail("15 秒內沒有出現對方的訊息（即時訊息沒有作用）" + offline()) }
+            return String(format: "%.1f 秒內出現，沒有碰畫面", Date().timeIntervalSince(started)) + offline()
+        }
+
+        step("08 接受申請：在對話上方按「接受」") {
+            try tap(button("接受"), "「接受」")
+            let toast = waitToast(8)
+            let joined = try captain.until(10, "/cases/\(teamId)") { team in arr(obj(team)["members"]).contains { str($0["name"]) == Config.applicantName } }
+            guard let team = joined else { throw Fail("按了「接受」，後端的成員名單 10 秒內沒有江筱涵" + heard(toast)) }
+            let names = arr(obj(team)["members"]).map { str($0["name"]) }
+            return "成員：\(names.joined(separator: "、"))，還缺 \(int(obj(team)["need"]) ?? -1) 人" + heard(toast)
+        }
+
+        step("09 成隊：回隊伍頁，按「人夠了，提前成隊」再確認") {
+            hideKeyboard()
+            try tap(button("看隊伍"), "對話上方的「看隊伍」")
+            let early = button("人夠了，提前成隊")
+            try waitFor(early, 20, "隊伍頁的「人夠了，提前成隊」")
+            try tap(early, "「人夠了，提前成隊」")
+            try tap(button("確認成隊"), "「確認成隊」")
+            let toast = waitToast(8)
+            let formed = try captain.until(10, "/cases/\(teamId)") { team in str(obj(team)["status"]) == "FORMED" }
+            guard formed != nil else { throw Fail("後端的隊伍 10 秒內沒有變成已成隊" + heard(toast)) }
+            return "後端：已成隊" + heard(toast)
+        }
+
+        step("10 報名追蹤：勾「已找到指導老師」，標記已報名") {
+            var notes: [String] = []
+            let advisor = app.buttons.matching(having("label", "CONTAINS", "已找到指導老師")).firstMatch
+            if advisor.waitForExistence(timeout: 8) {
+                try tap(advisor, "「已找到指導老師」")
+                notes.append("勾了指導老師" + heard(waitToast(8)))
+            } else { notes.append("這場比賽沒有「已找到指導老師」可以勾") }
+            try tap(button("標記已報名"), "「標記已報名」")
+            try waitFor(label("已經在官方網站報好了"), 8, "確認用的問句")
+            try tap(button("標記已報名"), "確認的那一顆「標記已報名」")
+            notes.append("標記已報名" + heard(waitToast(8)))
+            try waitFor(button("按錯了，取消標記"), 15, "標記之後的「按錯了，取消標記」")
+            return notes.joined(separator: "；")
+        }
+
+        step("11 後端核對：已報名、名單鎖定；沒回覆的邀請自動結束") {
+            let team = obj(try captain.ok("GET", "/cases/\(teamId)", nil, "查隊伍"))
+            let engagements = arr(team["engagements"]).map { "\(str($0["direction"])) \(str($0["status"]))" }.sorted()
+            guard str(team["status"]) == "IN_PROGRESS", flag(team["rosterLocked"]), !str(team["registeredAt"]).isEmpty else { throw Fail("隊伍狀態不對：\(str(team["status"]))，名單鎖定 \(flag(team["rosterLocked"]))") }
+            guard engagements == ["APPLY ACCEPTED", "INVITE TEAM_CLOSED"] else { throw Fail("申請與邀請的狀態不對：\(engagements)") }
+            return "狀態 IN_PROGRESS、名單鎖定、指導老師\(team["advisorFoundAt"] is String ? "已勾" : "沒勾")；申請 ACCEPTED、邀請 TEAM_CLOSED"
+        }
+
+        // ---- 換成申請人的角色：江筱涵（後端）開一隊，張俊傑在 App 上找到、申請
+
+        step("12 找隊：江筱涵從後端開一隊，張俊傑在「找隊友」搜尋到，打開「看看這隊」") {
+            let meta = obj(try applicant.ok("GET", "/meta", nil, "查技能表"))
+            guard let skillId = int(arr(meta["skills"]).first(where: { str($0["name"]) == Config.skill2 })?["id"]) else { throw Fail("後端的技能表裡沒有「\(Config.skill2)」") }
+            let open = arr(try applicant.ok("GET", "/competitions?status=open", nil, "查報名中的比賽"))
+            guard let comp = open.first(where: { str($0["name"]).contains(Config.competition2) }), let compId = int(comp["id"]) else { throw Fail("報名中的比賽裡沒有 \(Config.competition2)") }
+            let wanted: [[String: Any]] = [["skillId": skillId, "required": false, "minLevel": 1]]
+            let draft: [String: Any] = ["competitionId": compId, "title": Config.team2, "need": 1, "skills": wanted, "intro": Config.intro2, "hoursPerWeek": 4, "sizeConfirmed": true]
+            guard let id = int(obj(try applicant.ok("POST", "/cases", draft, "江筱涵開隊"))["id"]) else { throw Fail("江筱涵開隊之後，後端沒有回隊伍的編號") }
+            team2Id = id
+            hideKeyboard()
+            try tap(byId(app.buttons, "tab-teams"), "底部選單的「找隊友」")
+            let search = try field("teams-search", 20)
+            try type(search, Config.team2 + "\n", "找隊友的搜尋框")                         // 換行：送出搜尋
+            let card = label(Config.team2)
+            try waitFor(card, 15, "搜尋結果裡的「\(Config.team2)」")
+            usleep(1_500_000)                                                               // 等搜尋結果換上來（這一隊本來就在列表裡，名字先出現不代表搜尋回來了）
+            let look = try nearest(buttons("看看這隊"), to: card, below: true, "這一隊的「看看這隊」")
+            try tap(look, "「看看這隊」")
+            try waitFor(button("申請加入"), 15, "彈窗裡的「申請加入」")
+            return "隊伍 #\(id)（\(str(comp["shortName"]))），彈窗裡可以直接申請"
+        }
+
+        step("13 申請加入：寫一句話、送出，自動開一個和隊長的對話") {
+            let note = try field("apply-note")
+            try type(note, Config.applyNote2, "想跟隊長說的話")
+            hideKeyboard()
+            try tap(button("申請加入"), "「申請加入」")
+            let toast = waitToast(8)
+            _ = try field("chat-input", 20)
+            try waitFor(label(Config.applyNote2), 10, "對話裡自己附的話")
+            let pending = arr(obj(try applicant.ok("GET", "/cases/\(team2Id)", nil, "查隊伍"))["engagements"]).first { str($0["direction"]) == "APPLY" && str($0["status"]) == "PENDING" }
+            guard let id = int(pending?["id"]) else { throw Fail("後端沒有這筆申請" + heard(toast)) }
+            engagementId = id
+            return "申請 #\(id)，等隊長回覆" + heard(toast)
+        }
+
+        step("14 對方接受（即時更新）：江筱涵從後端接受，對話不用重新整理就出現結果", critical: false) {
+            let accepted = obj(try applicant.ok("POST", "/engagements/\(engagementId)/accept", [:], "江筱涵接受"))
+            let talks = arr(try applicant.ok("GET", "/conversations", nil, "查江筱涵的對話"))
+            guard let id = int(talks.first(where: { int(obj($0["engagement"])["id"]) == engagementId })?["id"]) else { throw Fail("後端查不到這個洽談對話") }
+            let last = arr(try applicant.ok("GET", "/conversations/\(id)/messages?limit=30", nil, "查訊息")).last
+            let body = str(last?["body"])
+            guard str(last?["kind"]) == "SYSTEM", !body.isEmpty else { throw Fail("接受之後，對話裡最後一則不是系統訊息：\(body)") }
+            let started = Date()
+            guard label(String(body.prefix(12))).waitForExistence(timeout: 15) else { throw Fail("15 秒內沒有出現系統訊息「\(body)」（即時更新沒有作用）" + offline()) }
+            return String(format: "%.1f 秒內出現「%@」；後端：隊伍 %@", Date().timeIntervalSince(started), body, str(accepted["status"])) + offline()
+        }
+
+        record.finish()
+        XCTAssertTrue(record.failed.isEmpty, "沒過的步驟：\(record.failed.joined(separator: "、"))")
+    }
+
+    // MARK: 登入
+
+    /// 已經是張俊傑就沿用；是別人就先登出；在登入頁就用示範帳號登入
+    @MainActor
+    private func signInIfNeeded() throws -> String {
+        let account = app.buttons.matching(having("label", "BEGINSWITH", "個人管理中心")).firstMatch
+        let pill = button(Config.captainPill)
+        let deadline = Date().addingTimeInterval(30)
+        while !account.exists && !pill.exists && Date() < deadline { usleep(400_000) }
+        if account.exists {
+            if account.label.contains(Config.captainName) { return "沿用模擬器上已經登入的狀態" }
+            try tap(account, "右上角的頭像")
+            try tap(button("登出"), "「登出」")
+        }
+        try tap(pill, "示範帳號「\(Config.captainPill)」", wait: 20)
+        let secret = try field("login-password")
+        try type(secret, password + "\n", "密碼欄位")                                        // 換行：送出登入
+        try waitFor(button("個人管理中心（\(Config.captainName)）"), 20, "登入後右上角的頭像")
+        return "用示範帳號登入"
+    }
+
+    // MARK: 一步一步：記錄、截圖
+
+    /// 跑一步。過了就截圖、記下來；沒過記原因，另外存一份當時畫面上有哪些東西。critical 的那一步沒過，後面就不跑了
+    @MainActor
+    private func step(_ name: String, critical: Bool = true, _ body: @MainActor () throws -> String) {
+        if stopped { record.add(name, state: "沒跑", note: "前面有一步沒過", seconds: 0, shot: nil, said: []); return }
+        let started = Date()
+        said = []
+        do {
+            let note = try body()
+            record.add(name, state: "通過", note: note, seconds: Date().timeIntervalSince(started), shot: shot(name), said: said)
+        } catch {
+            let why = (error as? Fail)?.description ?? String(describing: error)
+            if app != nil {
+                let toast = byId(app.descendants(matching: .any), "toast")
+                if toast.exists { hear(toast.label) }
+                record.dump(app.debugDescription, name)
+            }
+            record.add(name, state: "沒過", note: why, seconds: Date().timeIntervalSince(started), shot: shot(name + "（沒過）"), said: said)
+            XCTFail("\(name)：\(why)")
+            if critical { stopped = true; record.finish() }
+        }
+    }
+
+    /// 拍一張整個螢幕，存到 ios/Checks/shots/live/，也附在 Xcode 的測試報告裡
+    @MainActor @discardableResult
+    private func shot(_ name: String) -> String? {
+        guard app != nil else { return nil }
+        let image = XCUIScreen.main.screenshot()
+        let attachment = XCTAttachment(screenshot: image)
+        attachment.name = name; attachment.lifetime = .keepAlways
+        add(attachment)
+        return record.save(image.pngRepresentation, name)
+    }
+
+    // MARK: 找東西
+
+    @MainActor private func byId(_ query: XCUIElementQuery, _ id: String) -> XCUIElement { query.matching(having("identifier", "==", id)).firstMatch }
+    /// 文字剛好是這幾個字的按鈕（全部）
+    @MainActor private func buttons(_ title: String) -> XCUIElementQuery { app.buttons.matching(having("label", "==", title)) }
+    /// 其中的第一顆
+    @MainActor private func button(_ title: String) -> XCUIElement { buttons(title).firstMatch }
+    /// 畫面上文字裡有這一段的東西（標題、段落、訊息都算）
+    @MainActor private func label(_ part: String) -> XCUIElement { app.descendants(matching: .any).matching(having("label", "CONTAINS", part)).firstMatch }
+
+    /// 輸入欄位：用識別名稱找（單行是 textField，多行是 textView，密碼是 secureTextField）
+    @MainActor private func field(_ id: String, _ seconds: TimeInterval = 10) throws -> XCUIElement {
+        let deadline = Date().addingTimeInterval(seconds)
+        repeat {
+            for query in [app.textFields, app.textViews, app.secureTextFields] {
+                let e = byId(query, id)
+                if e.exists { return e }
+            }
+            usleep(300_000)
+        } while Date() < deadline
+        throw Fail("等了 \(Int(seconds)) 秒，沒有出現輸入欄位「\(id)」")
+    }
+
+    @MainActor private func waitFor(_ e: XCUIElement, _ seconds: TimeInterval, _ what: String) throws {
+        if !e.waitForExistence(timeout: seconds) { throw Fail("等了 \(Int(seconds)) 秒，沒有出現\(what)") }
+    }
+
+    /// 一組同名的按鈕裡，上下位置離 anchor 最近的那一顆（below：只看 anchor 下面的）
+    @MainActor private func nearest(_ query: XCUIElementQuery, to anchor: XCUIElement, below: Bool, _ what: String) throws -> XCUIElement {
+        guard anchor.exists else { throw Fail("找不到\(what)：旁邊的那一行字不見了") }
+        let at = anchor.frame
+        let all = query.allElementsBoundByIndex.filter { !below || $0.frame.midY >= at.minY }
+        guard let hit = all.min(by: { abs($0.frame.midY - at.midY) < abs($1.frame.midY - at.midY) }) else { throw Fail("找不到\(what)") }
+        return hit
+    }
+
+    // MARK: 跳出來的訊息
+
+    private func hear(_ text: String) { if !text.isEmpty, said.last != text { said.append(text) } }
+    private func heard(_ toast: String) -> String { toast.isEmpty ? "；沒看到跳出來的訊息" : "；跳出「\(toast)」" }
+
+    /// 等畫面跳出一行訊息（最多幾秒），回傳上面的字；沒有跳就是空字串。看不看得到不影響流程，只記下來
+    @MainActor private func waitToast(_ seconds: TimeInterval) -> String {
+        let toast = byId(app.descendants(matching: .any), "toast")
+        guard toast.waitForExistence(timeout: seconds) else { return "" }
+        let text = toast.exists ? toast.label : ""
+        hear(text)
+        return text
+    }
+
+    /// 跳出來的訊息畫在頁面上面、可能蓋住要按的東西：等它消失（三秒半）再繼續
+    @MainActor private func clearToast() {
+        let toast = byId(app.descendants(matching: .any), "toast")
+        guard toast.exists else { return }
+        hear(toast.exists ? toast.label : "")
+        let deadline = Date().addingTimeInterval(5)
+        while toast.exists && Date() < deadline { usleep(200_000) }
+    }
+
+    /// 頁首下面有沒有「即時連線中斷」那一行（有的話，畫面是靠每 10 秒問一次更新的）
+    @MainActor private func offline() -> String { label("即時連線中斷").exists ? "（頁首顯示「即時連線中斷」：這時是每 10 秒問一次，不是即時）" : "" }
+
+    // MARK: 點、打字、捲
+
+    /// 點一下：先等它出現、等跳出來的訊息消失、捲到看得到的地方
+    @MainActor private func tap(_ e: XCUIElement, _ what: String, wait seconds: TimeInterval = 10) throws {
+        if !e.waitForExistence(timeout: seconds) { throw Fail("等了 \(Int(seconds)) 秒，沒有出現\(what)") }
+        clearToast()
+        reveal(e)
+        let deadline = Date().addingTimeInterval(4)                                            // 送出中的按鈕會暫時不能按
+        while e.exists && !e.isEnabled && Date() < deadline { usleep(250_000) }
+        guard e.exists else { throw Fail("\(what)不見了") }
+        guard e.isEnabled else { throw Fail("\(what)現在不能按（灰色的）") }
+        if e.isHittable { e.tap() } else { e.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
+    }
+
+    /// 在一個欄位打字：點進去、確定游標在裡面，再打
+    @MainActor private func type(_ e: XCUIElement, _ text: String, _ what: String) throws {
+        try tap(e, what)
+        if !focused(e, 3) { e.tap(); _ = focused(e, 2) }
+        e.typeText(text)
+    }
+
+    /// 游標是不是在這個欄位裡（螢幕鍵盤出來了也算）
+    @MainActor private func focused(_ e: XCUIElement, _ seconds: TimeInterval) -> Bool {
+        let deadline = Date().addingTimeInterval(seconds)
+        repeat {
+            if app.keyboards.firstMatch.exists { return true }
+            #if canImport(ObjectiveC)
+            if e.responds(to: NSSelectorFromString("hasKeyboardFocus")), (e.value(forKey: "hasKeyboardFocus") as? Bool) == true { return true }
+            #endif
+            usleep(250_000)
+        } while Date() < deadline
+        return false
+    }
+
+    /// 打完字之後欄位裡的內容對不對（輸入法或自動修正有時會改掉打的字）
+    @MainActor private func expectValue(_ e: XCUIElement, _ want: String, _ what: String) throws {
+        let got = (e.value as? String) ?? ""
+        if got != want { throw Fail("\(what)打進去的字不對：想打「\(want)」，欄位裡是「\(got)」") }
+    }
+
+    /// 看得到的範圍：上面扣掉頁首，下面扣掉底部選單；鍵盤開著就到鍵盤上緣。x 是拖曳用的那一條直線（靠右，避開從左緣滑回上一頁）
+    @MainActor private var visible: (top: CGFloat, bottom: CGFloat, x: CGFloat) {
+        let screen = app.frame
+        let keyboard = app.keyboards.firstMatch
+        let bottom = keyboard.exists ? keyboard.frame.minY - 8 : screen.maxY - 100
+        return (screen.minY + 150, bottom, screen.maxX - 30)
+    }
+
+    /// 把一個東西捲到看得到、點得到的地方
+    @MainActor private func reveal(_ e: XCUIElement) {
+        for _ in 0..<14 {
+            guard e.exists else { return }
+            let area = visible, y = e.frame.midY
+            if e.isHittable && y <= area.bottom { return }
+            if y > area.bottom { drag(-min(320, y - area.bottom + 110)) }
+            else if y < area.top { drag(min(320, area.top - y + 110)) }
+            else { return }                                                                     // 在範圍裡卻點不到：被別的東西蓋住，捲動沒有用
+            if e.exists, abs(e.frame.midY - y) < 1 { return }                                   // 捲不動了（到底了，或它不在會捲的那一塊裡）
+        }
+    }
+
+    /// 手指上下拖 distance（負的：往上推，內容往下捲）。拖完停一下再放開，放開之後畫面不會繼續滑
+    @MainActor private func drag(_ distance: CGFloat) {
+        let area = visible, screen = app.frame
+        let from = distance < 0 ? area.bottom - 20 : area.top + 20
+        let to = min(max(from + distance, screen.minY + 70), screen.maxY - 40)
+        let origin = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))
+        origin.withOffset(CGVector(dx: area.x, dy: from))
+            .press(forDuration: 0.05, thenDragTo: origin.withOffset(CGVector(dx: area.x, dy: to)), withVelocity: .default, thenHoldForDuration: 0.3)
+        usleep(300_000)
+    }
+
+    /// 鍵盤開著就收起來：從鍵盤上面往下拖進鍵盤的範圍（每一頁都設了「跟著手指收鍵盤」）。鍵盤開著時底部選單是收起來的
+    @MainActor private func hideKeyboard() {
+        let keyboard = app.keyboards.firstMatch
+        guard keyboard.exists else { return }
+        let top = keyboard.frame.minY, screen = app.frame
+        let origin = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))
+        origin.withOffset(CGVector(dx: screen.maxX - 30, dy: top - 150))
+            .press(forDuration: 0.05, thenDragTo: origin.withOffset(CGVector(dx: screen.maxX - 30, dy: min(top + 170, screen.maxY - 30))), withVelocity: .default, thenHoldForDuration: 0.2)
+        let deadline = Date().addingTimeInterval(2)
+        while keyboard.exists && Date() < deadline { usleep(200_000) }
+    }
+
+    /// 在頁面最上面往下拉：下拉重新整理（先拉回最上面）
+    @MainActor private func pullToRefresh() {
+        let area = visible
+        for _ in 0..<4 { drag(area.bottom - area.top - 60) }
+        usleep(1_500_000)
+    }
+}
+
+/// 找畫面上東西的條件：having("label", "CONTAINS", "隊友")。
+/// Linux 上的 Foundation 不支援用字串寫的條件式，那邊只做型別檢查（ios/Checks/typecheck.sh），給一個永遠成立的
+private func having(_ key: String, _ how: String, _ value: String) -> NSPredicate {
+    #if canImport(ObjectiveC)
+    return NSPredicate(format: "\(key) \(how) %@", value)
+    #else
+    return NSPredicate(value: true)
+    #endif
+}
+
+// MARK: - 結果
+
+/// 每一步的結果與截圖：寫到 ios/Checks/shots/live/（從這個原始檔的位置往上找；模擬器裡的測試程式可以直接寫這台 Mac 上的資料夾）
+private final class Recorder {
+    private let folder: URL
+    private let api: String
+    private var steps: [[String: Any]] = []
+    private var files = 0
+    private let started = Date()
+    var failed: [String] { steps.filter { $0["state"] as? String == "沒過" }.compactMap { $0["name"] as? String } }
+
+    init(api: String, source: String = #filePath) {
+        self.api = api
+        folder = URL(fileURLWithPath: source).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Checks/shots/live", isDirectory: true)
+        try? FileManager.default.removeItem(at: folder)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        write(done: false)
+    }
+
+    func add(_ name: String, state: String, note: String, seconds: Double, shot: String?, said: [String]) {
+        var row: [String: Any] = ["name": name, "state": state, "note": note, "seconds": (seconds * 10).rounded() / 10, "said": said]
+        if let shot { row["shot"] = shot }
+        steps.append(row)
+        print("［主線］\(state)　\(name)　\(note)")
+        write(done: false)
+    }
+
+    private func file(_ name: String, _ ext: String) -> String {
+        files += 1
+        let safe = String(name.replacingOccurrences(of: "/", with: "／").replacingOccurrences(of: ":", with: "：").prefix(60))
+        return String(format: "%02d ", files) + safe + "." + ext
+    }
+
+    func save(_ png: Data, _ name: String) -> String? {
+        let f = file(name, "png")
+        do { try png.write(to: folder.appendingPathComponent(f)); return f } catch { return nil }
+    }
+
+    /// 沒過的那一步：當時畫面上有哪些東西（XCUITest 看到的整棵樹），查原因用
+    func dump(_ tree: String, _ name: String) {
+        try? Data(tree.utf8).write(to: folder.appendingPathComponent(file(name + "（畫面上的東西）", "txt")))
+    }
+
+    func finish() { write(done: true) }
+
+    private func write(done: Bool) {
+        let env = ProcessInfo.processInfo.environment
+        let out: [String: Any] = [
+            "done": done, "steps": steps, "api": api,
+            "passed": steps.filter { $0["state"] as? String == "通過" }.count, "failed": failed.count,
+            "skipped": steps.filter { $0["state"] as? String == "沒跑" }.count,
+            "seconds": Int(Date().timeIntervalSince(started)),
+            "device": env["SIMULATOR_DEVICE_NAME"] ?? "", "system": ProcessInfo.processInfo.operatingSystemVersionString,
+            "startedAt": ISO8601DateFormatter().string(from: started),
+        ]
+        guard let data = try? JSONSerialization.data(withJSONObject: out, options: [.prettyPrinted, .sortedKeys]) else { return }
+        try? data.write(to: folder.appendingPathComponent("RESULT.json"))
+    }
+}

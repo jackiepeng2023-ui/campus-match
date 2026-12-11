@@ -251,7 +251,7 @@ struct ChatView: View {
                 .background(Fomo.card).clipShape(RoundedRectangle(cornerRadius: 12))
                 .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(typing ? Fomo.ink : Fomo.lineStrong, lineWidth: Fomo.thin) }
                 .background { if typing { RoundedRectangle(cornerRadius: 15).fill(Fomo.yellow).padding(-3) } }
-                .accessibilityLabel(Text(L("輸入訊息")))
+                .accessibilityLabel(Text(L("輸入訊息"))).accessibilityIdentifier("chat-input")
                 .padding(.bottom, 6.5)                                                                             // textarea 下面瀏覽器留的那一段（見 TextArea）；「傳送」對齊的是這一格的下緣
             Button(L("傳送")) { send() }.buttonStyle(.fomo).disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }

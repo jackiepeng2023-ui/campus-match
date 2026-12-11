@@ -36,3 +36,17 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: tw.edu.fcu.campusmatch
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor      # Assets.xcassets 裡的深橘色
+    scheme:
+      testTargets: [CampusMatchUITests]     # Product → Test（⌘U）跑主線 UI 測試
+  # 主線 UI 測試（XCUITest）：在模擬器上實際點、打字，接真的後端走一遍主線。做法與前提見 ios/README.md
+  CampusMatchUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [CampusMatchUITests]
+    dependencies:
+      - target: CampusMatch
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: tw.edu.fcu.campusmatch.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: CampusMatch

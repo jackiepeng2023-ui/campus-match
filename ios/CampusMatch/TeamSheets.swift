@@ -80,7 +80,7 @@ struct TeamPeekForm: View {
         } else if t.status == "OPEN", let f = t.fit, f.passed {
             if !f.tags.isEmpty { FlowLayout(spacing: 8) { ForEach(f.tags, id: \.self) { g in Tag(text: S(g), tone: .green) } }.mb(10) }
             Para(L("想跟隊長說的話（選填）"), 13, 800).mb(5)
-            TextArea(text: $note, placeholder: L("例：我做過兩次提案簡報，週末都有空。"), limit: 300)
+            TextArea(text: $note, placeholder: L("例：我做過兩次提案簡報，週末都有空。"), limit: 300).accessibilityIdentifier("apply-note")
             FlowLayout(spacing: 10) {
                 Button(L("申請加入")) { Task { await apply(f) } }.buttonStyle(.fomo).disabled(busy)
                 Button(L("開啟隊伍頁")) { go("/teams/\(t.id)") }.buttonStyle(.fomo(.white))
@@ -161,7 +161,7 @@ struct OpenTeamForm: View {
     @ViewBuilder private func form(_ c: Competition) -> some View {
         let d = Binding(get: { draft ?? OpenTeamDraft(c) }, set: { draft = $0 })
         field(L("隊名")) {
-            InputField(d.title, L("例：太陽能小隊")).fieldBox()
+            InputField(d.title, L("例：太陽能小隊")).accessibilityIdentifier("open-team-title").fieldBox()
                 .onChange(of: d.wrappedValue.title) { _, new in if new.count > 40 { draft?.title = String(new.prefix(40)) } }
         }
         sizeBox(c, d).mb(14)
@@ -180,7 +180,7 @@ struct OpenTeamForm: View {
             if !short.isEmpty { Para(short, 12, color: Fomo.red).mt(4).mb(10) }
         }
         skills(c, d)
-        field(L("一句話介紹（選填）")) { TextArea(text: d.intro, placeholder: L("例：想認真打進決賽，每週固定討論一次。"), limit: 200) }
+        field(L("一句話介紹（選填）")) { TextArea(text: d.intro, placeholder: L("例：想認真打進決賽，每週固定討論一次。"), limit: 200).accessibilityIdentifier("open-team-intro") }
         Button(L("開隊")) { Task { await submit(c) } }.buttonStyle(.fomo(.primary, block: true)).disabled(busy || !d.wrappedValue.confirmed)
         Hint(F("報名截止日（{0}）會自動帶入。開隊後就會出現在「找隊友」，也會幫你開好隊伍群組。", Fmt.md(c.applyDeadline))).mt(10).mb(10)
     }

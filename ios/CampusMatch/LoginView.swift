@@ -97,7 +97,7 @@ struct LoginView: View {
             }
             .mb(14)
             LabeledField(label: L("密碼")) {
-                SecureField("", text: $password).textContentType(.password).fieldBox().onSubmit { Task { await submit() } }
+                SecureField("", text: $password).textContentType(.password).accessibilityIdentifier("login-password").fieldBox().onSubmit { Task { await submit() } }
             }
             .mb(14)
             Button(action: { Task { await submit() } }) { T("登入") }.buttonStyle(.fomo(.primary, block: true)).disabled(busy)

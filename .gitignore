@@ -9,6 +9,8 @@ ios/CampusMatch/CampusMatch.entitlements
 # 畫面快照工具：啟動用的檔案與拍出來的圖（見 ios/Checks/README.md）
 ios/Checks/shots/RUN
 ios/Checks/shots/out/
+# 主線 UI 測試拍的圖與結果（ios/CampusMatchUITests）
+ios/Checks/shots/live/
 .DS_Store
 *.log
 .m2/
