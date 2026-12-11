@@ -328,18 +328,22 @@ final class MainLineUITests: XCTestCase {
             return "看得到營運者、聯絡 Email 與三顆按鈕"
         }
 
-        for (name, first, last) in [("隱私權政策", "1. 營運者與聯絡方式", "12. 法律依據"),
-                                    ("服務條款", "1. 營運者", "14. 準據法"),
-                                    ("開源授權與素材來源", "Lucide", "授權全文")] {
+        // 每一份都用只有那一份才有的字確認開的是對的（「1. 營運者」三份都有）。文件很長，一次查畫面要二十幾秒，
+        // 所以只有開源授權那一份捲到最後（「授權全文」），另外兩份拍開頭
+        for (name, mark, last) in [("隱私權政策", "9. 存在你裝置上的資料", nil as String?),
+                                   ("服務條款", "「已驗證」是什麼意思", nil),
+                                   ("開源授權與素材來源", "Lucide", "授權全文")] {
             step("L3 打開「\(name)」") {
                 try tap(button(name), "「關於」的「\(name)」")
                 modal = true
-                try waitFor(label(first), 15, "\(name)的「\(first)」")
+                try waitFor(label(mark), 15, "\(name)裡的「\(mark)」")
                 shot("L3 \(name)（開頭）")
-                try reveal(label(last), "\(name)的「\(last)」")
-                shot("L3 \(name)（後段）")
-                try closeModal()
-                return "內容從後端讀到：看得到「\(first)」，捲得到「\(last)」"
+                if let last {
+                    try reveal(label(last), "\(name)的「\(last)」")
+                    shot("L3 \(name)（後段）")
+                }
+                try closeModal(label(mark))
+                return "內容從後端讀到：有「\(mark)」" + (last.map { "，捲得到「\($0)」" } ?? "") + "；關掉之後回到帳號設定"
             }
         }
 
@@ -348,9 +352,9 @@ final class MainLineUITests: XCTestCase {
             try tap(button("註冊"), "登入頁的「註冊」", wait: 20)
             try tap(button("服務條款"), "註冊表單的「服務條款」")
             modal = true
-            try waitFor(label("「已驗證」是什麼意思"), 15, "服務條款的「「已驗證」是什麼意思」")
+            try waitFor(label("「已驗證」是什麼意思"), 15, "服務條款裡的「「已驗證」是什麼意思」")
             shot("L4 註冊頁打開的服務條款")
-            try closeModal()
+            try closeModal(label("「已驗證」是什麼意思"))
             try waitFor(button("建立帳號"), 10, "關掉之後回到註冊表單")
             return "註冊頁的連結打得開服務條款，關掉之後回到註冊表單"
         }
@@ -372,14 +376,16 @@ final class MainLineUITests: XCTestCase {
         throw Fail("\(what)捲不到看得到的地方（它在 y=\(Int(s.frame.midY))）")
     }
 
-    /// 關掉彈窗：點右上角的「關閉」（背景那一層也叫「關閉」，但它蓋滿整個畫面，點它的正中間會點到彈窗本身，所以挑最小的那一個）
-    @MainActor private func closeModal() throws {
-        let all = buttons("關閉").allElementsBoundByIndex.filter { $0.exists }
-        guard let x = all.min(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }) else { throw Fail("找不到彈窗的「關閉」") }
-        trace("點彈窗的「關閉」（\(Int(x.frame.midX)), \(Int(x.frame.midY))）")
-        point(x.frame.midX, x.frame.midY).tap()
+    /// 關掉彈窗：點彈窗上面那一條半透明的背景（彈窗最高佔畫面 88%，貼著底部，所以最上面 12% 一定是背景）。
+    /// 右上角的「×」會跟著內容捲走，捲到後面就點不到；點完確認彈窗裡的字真的不見了
+    @MainActor private func closeModal(_ inside: XCUIElement) throws {
+        let y = screen.minY + screen.height * 0.10
+        trace("點彈窗上方的背景（\(Int(screen.midX)), \(Int(y))）關掉彈窗")
+        point(screen.midX, y).tap()
+        let deadline = Date().addingTimeInterval(6)
+        while inside.exists && Date() < deadline { usleep(500_000) }
+        guard !inside.exists else { throw Fail("點了背景，彈窗沒有關掉") }
         modal = false
-        usleep(600_000)
     }
 
     // MARK: 登入
