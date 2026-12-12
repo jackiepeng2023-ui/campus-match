@@ -34,6 +34,7 @@ targets:
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true    # 只有本機與區網位址（localhost、*.local、IP）可以用 http，給 Demo 與模擬器；其他伺服器一律要 https
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        ITSAppUsesNonExemptEncryption: false   # 出口合規：只用系統的 HTTPS 與鑰匙圈，沒有自己的加密（使用者 12/13 在 App Store Connect 選「未使用上方提及的任一種演算法」，這裡寫同樣的申報）
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.jackiepeng2023-ui.fomo      # 送上 App Store Connect 之後就固定，不要再改
