@@ -14,7 +14,9 @@ cd ios && xcodegen generate    # 加了或刪了 Swift 檔之後要再跑一次
 open CampusMatch.xcodeproj
 ```
 
-`CampusMatch.xcodeproj`、`CampusMatch/Info.plist`、`CampusMatch/CampusMatch.entitlements` 都是 XcodeGen 依 `project.yml` 產生的，不進版本控制。
+`CampusMatch.xcodeproj`、`CampusMatch/Info.plist`、`CampusMatch/CampusMatch.entitlements` 都是 XcodeGen 依 `project.yml` 產生的；Info.plist 與 entitlements 不進版本控制。
+
+Xcode Cloud：`ci_scripts/ci_post_clone.sh` 在雲端 clone 完先跑 `xcodegen generate`；`CampusMatch.xcodeproj` 也放進版本控制（讓 Xcode Cloud 找得到專案），Info.plist 與 entitlements 仍由 XcodeGen 產生、不進版本控制。
 
 隱私清單 `Support/PrivacyInfo.xcprivacy` 進版本控制，`project.yml` 把它放進 Copy Bundle Resources；加了檔案或改了 `project.yml` 之後要重新執行 `xcodegen generate`。
 

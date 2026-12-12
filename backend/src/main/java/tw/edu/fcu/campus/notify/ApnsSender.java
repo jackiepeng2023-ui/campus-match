@@ -2,6 +2,7 @@ package tw.edu.fcu.campus.notify;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -24,24 +25,34 @@ import java.util.Base64;
 /**
  * APNs 推播（D44）：以 .p8 金鑰產生 ES256 JWT，走 HTTP/2 直接呼叫 Apple，不需第三方套件。
  * 未設定金鑰時只記錄 log，站內通知不受影響。
+ * 金鑰兩種給法：APNS_KEY_PATH（.p8 檔案路徑，Docker／本機用）或 APNS_KEY（.p8 的內容，Azure App Service 這種只能設設定值的主機用）；兩個都有時用 APNS_KEY。
  */
 @Component
 public class ApnsSender {
     private static final Logger log = LoggerFactory.getLogger(ApnsSender.class);
-    private final String keyPath, keyId, teamId, bundleId;
+    private final String keyPath, keyContent, keyId, teamId, bundleId;
     private final boolean sandbox;
     private PrivateKey key;
     private String cachedJwt;
     private long jwtIssuedAt;
     private final HttpClient http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_2).connectTimeout(Duration.ofSeconds(10)).build();
 
-    public ApnsSender(@Value("${apns.key-path}") String keyPath, @Value("${apns.key-id}") String keyId,
-                      @Value("${apns.team-id}") String teamId, @Value("${apns.bundle-id}") String bundleId,
-                      @Value("${apns.sandbox}") boolean sandbox) {
-        this.keyPath = keyPath; this.keyId = keyId; this.teamId = teamId; this.bundleId = bundleId; this.sandbox = sandbox;
+    @Autowired
+    public ApnsSender(@Value("${apns.key-path}") String keyPath, @Value("${apns.key:}") String keyContent,
+                      @Value("${apns.key-id}") String keyId, @Value("${apns.team-id}") String teamId,
+                      @Value("${apns.bundle-id}") String bundleId, @Value("${apns.sandbox}") boolean sandbox) {
+        this.keyPath = keyPath == null ? "" : keyPath; this.keyContent = keyContent == null ? "" : keyContent;
+        this.keyId = keyId; this.teamId = teamId; this.bundleId = bundleId; this.sandbox = sandbox;
     }
 
-    public boolean configured() { return keyPath != null && !keyPath.isBlank() && !keyId.isBlank() && !teamId.isBlank(); }
+    /** 只給金鑰檔案路徑（測試與舊的設定方式） */
+    public ApnsSender(String keyPath, String keyId, String teamId, String bundleId, boolean sandbox) {
+        this(keyPath, "", keyId, teamId, bundleId, sandbox);
+    }
+
+    public boolean configured() {
+        return (!keyPath.isBlank() || !keyContent.isBlank()) && keyId != null && !keyId.isBlank() && teamId != null && !teamId.isBlank();
+    }
 
     public void send(String deviceToken, String title, String body, String link) {
         if (!configured()) { log.debug("APNs 未設定，略過推播：{} / {}", title, body); return; }
@@ -62,10 +73,7 @@ public class ApnsSender {
     private synchronized String jwt() throws Exception {
         long now = System.currentTimeMillis() / 1000;
         if (cachedJwt != null && now - jwtIssuedAt < 50 * 60) return cachedJwt;
-        if (key == null) {
-            String pem = Files.readString(Path.of(keyPath)).replaceAll("-----[A-Z ]+-----", "").replaceAll("\\s", "");
-            key = KeyFactory.getInstance("EC").generatePrivate(new PKCS8EncodedKeySpec(Base64.getDecoder().decode(pem)));
-        }
+        if (key == null) key = parseKey(keyContent.isBlank() ? Files.readString(Path.of(keyPath)) : keyContent);
         String header = b64("{\"alg\":\"ES256\",\"kid\":\"" + keyId + "\"}");
         String claims = b64("{\"iss\":\"" + teamId + "\",\"iat\":" + now + "}");
         String signingInput = header + "." + claims;
@@ -76,6 +84,15 @@ public class ApnsSender {
         cachedJwt = signingInput + "." + Base64.getUrlEncoder().withoutPadding().encodeToString(jose);
         jwtIssuedAt = now;
         return cachedJwt;
+    }
+
+    /**
+     * 讀 .p8 的內容。設定值裡的換行常常被換成空白或「\n」兩個字，這裡都容許：
+     * 去掉 BEGIN／END 那兩行、空白與「\n」，剩下的 base64 就是 PKCS#8 金鑰。
+     */
+    static PrivateKey parseKey(String pem) throws Exception {
+        String body = pem.replace("\\n", "").replaceAll("-----[A-Z ]+-----", "").replaceAll("\\s", "");
+        return KeyFactory.getInstance("EC").generatePrivate(new PKCS8EncodedKeySpec(Base64.getDecoder().decode(body)));
     }
 
     /** DER (SEQUENCE of two INTEGER) → JOSE r||s，各 32 bytes */

@@ -59,6 +59,7 @@ app:
   syllabus-fetch: ${APP_SYLLABUS_FETCH:true}      # 是否向逢甲課程檢索系統擷取公開課綱（關閉時只用科目名稱對照技能）
 apns:
   key-path: ${APNS_KEY_PATH:}
+  key: ${APNS_KEY:}            # .p8 的內容（只能設設定值的主機用，例如 Azure App Service）；有它就不讀 key-path
   key-id: ${APNS_KEY_ID:}
   team-id: ${APNS_TEAM_ID:}
   bundle-id: ${APNS_BUNDLE_ID:io.github.jackiepeng2023-ui.fomo}

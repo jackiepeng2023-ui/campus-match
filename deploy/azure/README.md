@@ -38,10 +38,58 @@
 
 資源名稱由訂閱決定（名稱裡的 6 碼是訂閱 ID 算出來的），另外記在 `deploy/azure/.state` 或 Cloud Shell 的 `fomo-azure.state`（不進版本控制）。再跑一次腳本會沿用同一組資源，只重新上傳程式、更新設定；問密碼時直接按 Enter 就沿用上一次的。
 
+## 開啟推播與寄信
+
+照順序做。腳本 `enable-push-mail.sh` 只寫網站的設定，不會建立 Apple 或 Azure 的帳號資源；金鑰與密碼由你在自己的畫面輸入，不要貼給任何人（包括 Claude）。
+
+### 1. 先把網站上的後端更新到 2026-12-13 之後的版本
+
+照上面方法 A 或 B 再部署一次。舊版只會從檔案路徑（`APNS_KEY_PATH`）讀推播金鑰，App Service 上沒地方放這個檔案；新版也可以從設定值 `APNS_KEY` 讀金鑰內容。
+
+### 2. Apple 推播金鑰
+
+1. 打開 https://developer.apple.com/account →「Certificates, Identifiers & Profiles」→「Keys」→「＋」。
+2. 取一個名字，勾「Apple Push Notifications service (APNs)」，依畫面完成（有環境選項時選同時包含 Sandbox 與 Production 的那一個）。
+3. 下載 `AuthKey_XXXXXXXXXX.p8`。**只能下載一次**，自己保存好，不要放進 git。檔名中間的 10 碼就是 Key ID。
+4. Team ID 在開發者帳號的「Membership details」。
+
+App 這邊不用改：Xcode 自動簽章時會幫 App ID 加上推播功能。推播收不到時，到「Identifiers」確認 `io.github.jackiepeng2023-ui.fomo` 的 Push Notifications 有勾。
+
+### 3. 寄信：Azure Communication Services Email
+
+Outlook.com 個人信箱從 2024-09-16 起不能再用帳號密碼（基本驗證）從其他程式連線寄信（Microsoft 支援文章〈Modern Authentication Methods now needed to continue syncing Outlook Email in non-Microsoft email apps〉），所以改用 Azure 自己的寄信服務。在 Azure 入口網站（https://portal.azure.com ），和網站放在同一個資源群組：
+
+1. 建立「Email Communication Services」（電子郵件通訊服務）→ 進去之後「佈建網域」→ 加一個「Azure 受控網域」。會得到 `xxxx.azurecomm.net` 與寄件地址 `DoNotReply@xxxx.azurecomm.net`。
+2. 建立「Communication Services」（通訊服務）→「電子郵件」→「網域」→ 連結上一步的網域。
+3. 「Microsoft Entra ID」→「應用程式註冊」→ 新增一個（例如 `fomo-smtp`）→「憑證及祕密」→ 新增用戶端密碼，複製「值」（只顯示一次，這就是寄信密碼）。
+4. 回到通訊服務 →「存取控制 (IAM)」→ 給上一步的應用程式寄信需要的角色（需要哪些權限見 Microsoft 文件 https://learn.microsoft.com/en-us/azure/communication-services/quickstarts/email/send-email-smtp/smtp-authentication ）。
+5. 通訊服務 →「SMTP 使用者名稱」→ 新增：選上一步的應用程式，取一個使用者名稱；等狀態變成可以使用。
+
+寄信設定就是：主機 `smtp.azurecomm.net`、埠 `587`（STARTTLS）、帳號是 SMTP 使用者名稱、密碼是用戶端密碼、寄件人 `DoNotReply@xxxx.azurecomm.net`。Azure 受控網域能寄的量有限制，示範夠用；量大要改用自己驗證過的網域。
+
+入口網站上的中文名稱可能和這裡寫的不完全一樣，以畫面為準。
+
+### 4. 執行腳本
+
+Cloud Shell：上傳 `enable-push-mail.sh` 與 `AuthKey_XXXXXXXXXX.p8` 到同一個資料夾，然後：
+
+```
+bash enable-push-mail.sh
+```
+
+依序回答推播（.p8 路徑會自動帶入、Key ID 從檔名帶入、Team ID、Bundle ID 直接按 Enter、`APNS_SANDBOX` 直接按 Enter 用 `false`）與寄信的設定。密碼輸入時不顯示。最後兩行應該是「推播：開啟」「寄信：開啟」。做完把 Cloud Shell 裡的 `.p8` 刪掉：`rm AuthKey_*.p8`。
+
+`APNS_SANDBOX=false` 是給 TestFlight 與 App Store 的版本用的；從 Xcode 直接裝到手機的開發版要用 `true`，兩種不能同時用同一台伺服器測。
+
+### 5. 測試
+
+- 推播：手機裝 TestFlight 版，登入、允許通知；用另一個帳號傳訊息給他，應該收到「你有新訊息」（不含訊息內容）。
+- 寄信：示範帳號都是 `@example.edu`，信寄不到；用真的 Email 註冊一個帳號來測。
+
 ## 要注意
 
 - **示範帳號的密碼也是管理員（admin@example.edu）的密碼**：知道密碼的人可以重置資料、快轉時間。只給信任的人。
 - 費用會從 Azure for Students 的額度扣；可以在 Azure 入口網站的「成本管理」看。不用的時候可以暫停網站：`az webapp stop -g fomo-demo-rg -n <網站名稱>`（資料庫另外計費）。
 - 全部刪掉（不能復原）：`az group delete --name fomo-demo-rg`。
-- 沒有設定 Claude API 金鑰：AI 助理走固定流程。要接上見 [`docs/3.1/接入AI-API.md`](../../docs/3.1/接入AI-API.md) 第 2.2 節「Azure 示範主機」（在入口網站的「環境變數」加，不經過這支腳本）。沒有設定寄信與推播。
+- 沒有設定 Claude API 金鑰：AI 助理走固定流程。要接上見 [`docs/3.1/接入AI-API.md`](../../docs/3.1/接入AI-API.md) 第 2.2 節「Azure 示範主機」（在入口網站的「環境變數」加，不經過這支腳本）。寄信與推播見上面「開啟推播與寄信」。
 - 跑完把印出來的「區域」告訴 Claude：隱私權政策要寫伺服器在哪裡。
