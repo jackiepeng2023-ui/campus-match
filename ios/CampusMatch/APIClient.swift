@@ -11,8 +11,19 @@ final class APIClient {
     static let shared = APIClient()
     private let defaults = UserDefaults.standard
 
+    /// 沒設定過伺服器網址時連哪一台：
+    /// 開發版（Xcode 按 Run、模擬器、UI 測試）連這台 Mac 上 Docker 的後端；
+    /// 正式版（Product → Archive，送 TestFlight／App Store）連 Azure 示範主機。登入頁的「API 伺服器設定」都可以改。
+    static let defaultBase: String = {
+        #if DEBUG
+        return "http://localhost:8080"
+        #else
+        return "https://campus-match-9800-4d2c19.azurewebsites.net"
+        #endif
+    }()
+
     var baseURL: String {
-        get { defaults.string(forKey: "apiBase") ?? "http://localhost:8080" }
+        get { defaults.string(forKey: "apiBase") ?? APIClient.defaultBase }
         set { defaults.set(newValue.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "/+$", with: "", options: .regularExpression), forKey: "apiBase") }
     }
     private var cached: String??

@@ -23,7 +23,7 @@ open CampusMatch.xcodeproj
 ## 執行
 
 1. 先啟動後端（見根目錄 README 第 12 節），確認 `http://localhost:8080/api/v1/health` 回 `{"status":"ok","ready":true}`。
-2. 在 Xcode 選一台模擬器按 Run。登入頁最下面的「API 伺服器設定」預設是 `http://localhost:8080`；實機要改成 Mac 的區網 IP（例如 `http://192.168.1.20:8080`）或部署的網址。只有本機與區網位址（localhost、`*.local`、IP）可以用 http，部署的網址要用 https（`NSAllowsLocalNetworking`）。送 TestFlight 前的事見 [`docs/3.1/上線前清單.md`](../docs/3.1/上線前清單.md)。
+2. 在 Xcode 選一台模擬器按 Run。登入頁最下面的「API 伺服器設定」預設：Xcode 按 Run（開發版）是 `http://localhost:8080`，Archive 出來送 TestFlight 的正式版是 Azure 示範主機 `https://campus-match-9800-4d2c19.azurewebsites.net`（`APIClient.defaultBase`）；實機要改成 Mac 的區網 IP（例如 `http://192.168.1.20:8080`）或部署的網址。只有本機與區網位址（localhost、`*.local`、IP）可以用 http，部署的網址要用 https（`NSAllowsLocalNetworking`）。送 TestFlight 前的事見 [`docs/3.1/上線前清單.md`](../docs/3.1/上線前清單.md)。
 3. 示範模式的登入頁會列出示範帳號，點一下帶入帳號；密碼是部署時設定的示範密碼（`APP_DEMO_PASSWORD`，App 不內建）。
 4. 登入憑證存在鑰匙圈（裝置第一次解鎖後才讀得到，不會備份到別的裝置）。
 

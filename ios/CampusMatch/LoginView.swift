@@ -269,7 +269,7 @@ struct ServerSettingsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             LabeledField(label: L("API 伺服器的網址"), hint: L("模擬器用 http://localhost:8080；實機用 Mac 的區網 IP 或部署的網址。")) {
-                InputField($base, "http://localhost:8080").textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL).fieldBox()
+                InputField($base, APIClient.defaultBase).textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL).fieldBox()
             }
             .mb(14)
             HStack(spacing: 10) {
