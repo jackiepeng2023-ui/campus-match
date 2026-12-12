@@ -36,6 +36,8 @@ app:
     timeout-seconds: ${APP_ANTHROPIC_TIMEOUT:90}
     price-in: ${APP_ANTHROPIC_PRICE_IN:2.0}         # 成本估算用單價（美元／百萬 token）；換模型時請一併調整，實際以帳單為準
     price-out: ${APP_ANTHROPIC_PRICE_OUT:10.0}
+    price-cache-write: ${APP_ANTHROPIC_PRICE_CACHE_WRITE:2.5}   # 寫入快取（5 分鐘）；Sonnet 5.5 是輸入的 1.25 倍（官方〈Prompt caching〉）
+    price-cache-read: ${APP_ANTHROPIC_PRICE_CACHE_READ:0.10}    # 讀取快取；Sonnet 5.5 是輸入的 0.05 倍
   base-url: ${APP_BASE_URL:}                      # 網站的網址（例如 https://fomo.example.edu）：通知信裡的連結用；留空時信裡只寫要到哪一頁看
   mail:                                           # Email 通知（D93）。host 留空就不寄信，通知只出現在站內（與已登記裝置的推播）
     host: ${APP_MAIL_HOST:}

@@ -139,6 +139,13 @@ leaks = [k for t in tool_results for k in score_keys(json.loads(t))]
 ok("交給語言模型的工具結果沒有分數與分項（只有排好的順序）", not leaks and all("order" in tr for tr in team_results), "、".join(leaks[:5]))
 ok("交給語言模型的工具說明沒有系統內部用語", not [t["name"] for t in reqs[0]["body"]["tools"] if re.search("契合度|媒合分數|Agent|Skill Profile|閘門|權重", t["description"])])
 ok("標頭與參數符合 API 規定", all(r["headers"].get("anthropic-version") and "temperature" not in r["body"] and "tool_choice" not in r["body"] for r in reqs))
+tool_reqs = [r["body"] for r in reqs if r["body"].get("tools")]
+ok("提示快取：AI 助理的請求在系統提示最後一塊放快取點，最上層開自動快取（官方〈Prompt caching〉）",
+   tool_reqs and all(isinstance(b["system"], list) and b["system"][-1].get("cache_control") == {"type": "ephemeral"} and b.get("cache_control") == {"type": "ephemeral"} for b in tool_reqs),
+   f"{len(tool_reqs)} 個請求")
+ok("草稿把隊伍招募截止和比賽報名截止分開給（不會被當成同一個日期）",
+   [d for t in tool_results if '"PENDING_USER_CONFIRMATION"' in t for d in [json.loads(t)["draft"]] if "recruit_deadline" in d and "apply_deadline" not in d],
+   "recruit_deadline／competition_apply_deadline")
 
 step(4, "人工確認才執行：確認 → 建立並發布案件、送出邀請；受邀者收到通知並接受")
 s, r = call("POST", f"/assistant/actions/{action['actionId']}/confirm", {}, T5); ok("他人不能確認", s == 403)
@@ -233,6 +240,8 @@ t = mt["turns"]
 print("   指標：", {k: t[k] for k in ("turns", "successRate", "fallbackRate", "abortRate", "toolSuccessRate", "outputCheckPassRate", "avgLatencyMs", "maxLatencyMs", "llmRetries", "estimatedCostUsd")},
       "人工介入率", mt["actions"]["humanInterventionRate"])
 ok("指標齊全", t["turns"] >= 12 and t["fallback"] == 1 and t["aborted"] == 2 and t["llmRetries"] == 1 and mt["actions"]["confirmed"] == 1 and mt["actions"]["cancelled"] == 2 and t["feedbackUp"] == 1)
+ok("快取用量有記錄、費用估算有算進去", t["cacheReadTokens"] > 0 and t["cacheWriteTokens"] > 0 and "快取" in t["priceNote"],
+   f'讀取 {t["cacheReadTokens"]}、寫入 {t["cacheWriteTokens"]}、估算 US$ {t["estimatedCostUsd"]}')
 fb = mt["feedback"]
 ok("回饋清單可供場域驗證匯出（不含使用者提問原文）", len(fb) == 1 and fb[0]["value"] == 1 and set(fb[0]) == {"messageId", "sessionId", "value", "note", "mode", "stop", "durationMs", "toolCalls", "createdAt"}, str(fb[0].get("note")))
 act = mt["actions"]
@@ -336,7 +345,7 @@ reqs = mock_requests(); sent = reqs[-1]["body"]
 ok("同意後送出：模型回答，標示 AI 產生，僅供參考", ans["label"] == "AI 產生，僅供參考" and ans["answer"].startswith("1. 落差") and ans["truncated"] is False
    and ans["usedToday"] == 1 and ans["left"] == 4, ans["answer"].split("\n")[0])
 ok("只送一個請求，內容就是確認時看到的那一段；沒有工具", len(reqs) == before + 1 and sent["messages"] == [{"role": "user", "content": pv["text"]}] and sent["system"] == pv["system"]
-   and "tools" not in sent and "temperature" not in sent)
+   and "tools" not in sent and "temperature" not in sent and "cache_control" not in sent)      # 一次性的請求不寫快取（寫了也沒有下一次讀）
 blob = json.dumps(sent, ensure_ascii=False)
 ok("送出的請求裡沒有任何學生的姓名、學號與 Email", not [n for n in people if n in blob] and me1["studentNo"] not in blob and "@example.edu" not in blob)
 logs = [l for l in call("GET", "/admin/event-logs?limit=30", None, admin, 200)[1] if l["action"] == "CONSENT_SEND"]

@@ -41,6 +41,10 @@ def call(method, path, body=None, token=None):
     except urllib.error.HTTPError as e: return e.code, json.loads(e.read() or b"null")
 
 
+def cache_share(t):
+    total = t["input"] + t.get("cache_read", 0) + t.get("cache_write", 0)
+    return f"{t.get('cache_read', 0) / total:.1%}" if total else "—"
+
 def login(account): return call("POST", "/auth/login", {"account": account, "password": "demo1234"})[1]["token"]
 
 
@@ -121,7 +125,8 @@ def main():
         results.append({"id": case["id"], "group": case["group"], "persona": p, "turns": case["turns"], "success": not fails, "correct": not wrong, "failures": fails, "correctness_issues": wrong,
                         "human_check": case.get("human_check"), "action_proposed": bool(actions), "session_id": sid,
                         "messages": [{"mode": m.get("mode"), "stop": m.get("stop"), "durationMs": m.get("durationMs"), "llmCalls": m.get("llmCalls"), "toolCalls": m.get("toolCalls"), "toolErrors": m.get("toolErrors"),
-                                      "inputTokens": m.get("inputTokens"), "outputTokens": m.get("outputTokens"), "checks": m.get("checks"), "notice": m.get("notice"),
+                                      "inputTokens": m.get("inputTokens"), "outputTokens": m.get("outputTokens"),
+                                      "cacheReadTokens": m.get("cacheReadTokens", 0), "cacheWriteTokens": m.get("cacheWriteTokens", 0), "checks": m.get("checks"), "notice": m.get("notice"),
                                       "tools": [s["tool"] + ("" if s["ok"] else "✗") for s in m.get("steps", [])], "cards": [c["type"] for c in m.get("cards", [])], "content": m.get("content")} for m in msgs]})
         print(("✓" if not fails and not wrong else "✗"), case["id"], case["group"], "｜", "；".join(fails + wrong) or "通過", "｜工具", [t for m in results[-1]["messages"] for t in m["tools"]])
         if case["id"] == A.trace and sid:
@@ -146,7 +151,8 @@ def main():
         "task_success_rate": round(sum(r["success"] for r in results) / n, 3), "correctness_rate": round(sum(r["correct"] for r in results) / n, 3),
         "latency_ms": {"avg": round(statistics.mean(lat)), "p50": round(statistics.median(lat)), "max": max(lat)},
         "tool_calls": tool_calls, "tool_success_rate": round((tool_calls - tool_err) / tool_calls, 3) if tool_calls else None,
-        "llm_calls": sum(m.get("llmCalls", 0) for m in turns), "llm_retries": t["llmRetries"], "tokens": {"input": sum(m.get("inputTokens", 0) for m in turns), "output": sum(m.get("outputTokens", 0) for m in turns)},
+        "llm_calls": sum(m.get("llmCalls", 0) for m in turns), "llm_retries": t["llmRetries"], "tokens": {"input": sum(m.get("inputTokens", 0) for m in turns), "output": sum(m.get("outputTokens", 0) for m in turns),
+                   "cache_read": sum(m.get("cacheReadTokens", 0) or 0 for m in turns), "cache_write": sum(m.get("cacheWriteTokens", 0) or 0 for m in turns)},
         "estimated_cost_usd": t["estimatedCostUsd"], "cost_per_turn_usd": t["costPerTurnUsd"], "price_note": t["priceNote"],
         "human_intervention_rate": round(sum(r["action_proposed"] for r in results) / n, 3),
         "abort_rate": round(sum(v for k, v in stops.items() if k in ("MAX_STEPS", "MAX_TOKENS", "REFUSAL", "TIMEOUT")) / nt, 3),
@@ -163,7 +169,8 @@ def main():
          f"| 平均／中位／最大延遲 | {summary['latency_ms']['avg']}／{summary['latency_ms']['p50']}／{summary['latency_ms']['max']} ms | 每回合從送出到完成 |",
          f"| 工具調用成功率 | {summary['tool_success_rate'] if summary['tool_success_rate'] is None else format(summary['tool_success_rate'], '.1%')} | {tool_calls} 次呼叫，失敗 {tool_err} 次 |",
          f"| 模型呼叫／重試 | {summary['llm_calls']}／{summary['llm_retries']} | 429／5xx 自動重試一次 |",
-         f"| Token（輸入／輸出） | {summary['tokens']['input']}／{summary['tokens']['output']} | |",
+         f"| Token（輸入／輸出） | {summary['tokens']['input']}／{summary['tokens']['output']} | 輸入只算沒有走快取的部分 |",
+         f"| 提示快取（讀取／寫入） | {summary['tokens']['cache_read']}／{summary['tokens']['cache_write']} | 全部輸入 = 輸入 + 讀取 + 寫入；讀取占全部輸入 {cache_share(summary['tokens'])} |",
          f"| 估算成本 | US$ {summary['estimated_cost_usd']}（每回合 {summary['cost_per_turn_usd']}） | {summary['price_note']} |",
          f"| 人工介入率 | {summary['human_intervention_rate']:.1%} | 產生待確認動作的案例比例；所有會改資料的動作都需人確認 |",
          f"| 中止率 | {summary['abort_rate']:.1%} | 工具呼叫上限、拒答、截斷 |",

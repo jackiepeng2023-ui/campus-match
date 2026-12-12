@@ -569,6 +569,7 @@ Claude Sonnet 5.5 在 API 上的思考強度預設是 high；AI 助理做的是�
 | `APP_ANTHROPIC_TIMEOUT` | `90` | 每次呼叫逾時秒數 |
 | `APP_ANTHROPIC_EXTRA_BODY` | 空 | 選用：併入請求的 JSON 物件（模型專屬參數）；請求裡已經有的欄位不會被覆蓋。例：`{"output_config":{"effort":"medium"}}`（§11.1） |
 | `APP_ANTHROPIC_PRICE_IN`／`_OUT` | `2.0`／`10.0` | 成本估算單價（美元／百萬 token） |
+| `APP_ANTHROPIC_PRICE_CACHE_WRITE`／`_CACHE_READ` | `2.5`／`0.10` | AI 助理用提示快取；寫入與讀取快取的估算單價（Sonnet 5.5） |
 | `APP_SYLLABUS_FETCH` | `true` | 是否向逢甲課程檢索系統擷取公開課綱 |
 | `APP_SEED_MODE` | `demo` | `demo`：50 位虛構示範學生＋劇本資料；`reference`：正式上線，只載入參考資料 |
 | `APP_RESET_ON_START` | `true` | `true`：每次啟動重建 schema（Demo）；正式環境設 `false` |

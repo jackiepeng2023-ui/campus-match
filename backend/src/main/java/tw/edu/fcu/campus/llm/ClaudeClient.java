@@ -84,7 +84,8 @@ public class ClaudeClient {
     }
 
     /** 一次回覆：content 原樣保留（含 thinking 區塊），多輪工具呼叫時要原封不動送回 */
-    public record Reply(String stopReason, ArrayNode content, int inputTokens, int outputTokens, int attempts) {
+    /** inputTokens 是沒有走快取的輸入；cacheReadTokens、cacheWriteTokens 是從快取讀出、寫進快取的輸入（三者相加＝全部輸入） */
+    public record Reply(String stopReason, ArrayNode content, int inputTokens, int outputTokens, int cacheReadTokens, int cacheWriteTokens, int attempts) {
         public String text() {
             StringBuilder sb = new StringBuilder();
             for (JsonNode b : content) if ("text".equals(b.path("type").asText())) sb.append(b.path("text").asText());
@@ -106,9 +107,23 @@ public class ClaudeClient {
         ObjectNode body = json.createObjectNode();
         body.put("model", useModel);
         body.put("max_tokens", maxTokens);
-        if (system != null && !system.isBlank()) body.put("system", system);
+        boolean cache = tools != null && !tools.isEmpty();
+        if (system != null && !system.isBlank()) {
+            if (cache) {
+                // 提示快取（官方〈Prompt caching〉，2026-12-12 查閱）：工具定義與系統提示對每位學生都一樣，在系統提示的最後放一個快取點，
+                // 不同學生、不同對話都能讀到同一份快取；最少 512 個 token 才會快取（Sonnet 5.5、Haiku 5.5），這兩段加起來遠超過。
+                ObjectNode sb = body.putArray("system").addObject();
+                sb.put("type", "text").put("text", system);
+                sb.putObject("cache_control").put("type", "ephemeral");
+            } else body.put("system", system);
+        }
         body.set("messages", messages);
-        if (tools != null && !tools.isEmpty()) body.set("tools", tools);
+        if (cache) {
+            body.set("tools", tools);
+            // 自動快取：快取點跟著對話往後移，同一則回覆裡多次呼叫工具時，前面送過的對話直接從快取讀。
+            // 只用在 AI 助理（有工具、一則回覆會呼叫好幾次模型）；一次性的擷取、成長建議沒有下一次可以讀，寫快取反而多付 25%。
+            body.putObject("cache_control").put("type", "ephemeral");
+        }
         if (schema != null) body.putObject("output_config").putObject("format").put("type", "json_schema").set("schema", schema);
         if (extraBody != null) extraBody.fields().forEachRemaining(e -> { if (!body.has(e.getKey())) body.set(e.getKey(), e.getValue()); });
 
@@ -123,26 +138,28 @@ public class ClaudeClient {
                 long ms = System.currentTimeMillis() - t0;
                 JsonNode out = parse(res.body());
                 if (res.statusCode() == 200 && out != null && out.has("content")) {
-                    int in = out.path("usage").path("input_tokens").asInt(0), outTok = out.path("usage").path("output_tokens").asInt(0);
-                    record(purpose, useModel, userId, in, outTok, ms, "OK", null);
-                    return new Reply(out.path("stop_reason").asText(""), (ArrayNode) out.get("content"), in, outTok, attempt);
+                    JsonNode u = out.path("usage");
+                    int in = u.path("input_tokens").asInt(0), outTok = u.path("output_tokens").asInt(0);
+                    int cr = u.path("cache_read_input_tokens").asInt(0), cw = u.path("cache_creation_input_tokens").asInt(0);
+                    record(purpose, useModel, userId, in, outTok, cr, cw, ms, "OK", null);
+                    return new Reply(out.path("stop_reason").asText(""), (ArrayNode) out.get("content"), in, outTok, cr, cw, attempt);
                 }
                 String type = out == null ? "invalid_response" : out.path("error").path("type").asText("http_" + res.statusCode());
                 String msg = out == null ? "回應不是 JSON" : out.path("error").path("message").asText("HTTP " + res.statusCode());
-                record(purpose, useModel, userId, 0, 0, ms, "HTTP_" + res.statusCode(), type + "：" + msg);
+                record(purpose, useModel, userId, 0, 0, 0, 0, ms, "HTTP_" + res.statusCode(), type + "：" + msg);
                 last = new LlmException(res.statusCode(), type, msg);
                 boolean retryable = res.statusCode() == 429 || res.statusCode() == 529 || res.statusCode() >= 500;
                 if (!retryable) throw last;
             } catch (LlmException e) {
                 throw e;
             } catch (HttpTimeoutException e) {
-                record(purpose, useModel, userId, 0, 0, System.currentTimeMillis() - t0, "TIMEOUT", null);
+                record(purpose, useModel, userId, 0, 0, 0, 0, System.currentTimeMillis() - t0, "TIMEOUT", null);
                 last = new LlmException(0, "timeout", "Claude API 逾時（" + timeoutSeconds + " 秒）");
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 throw new LlmException(0, "interrupted", "已中斷");
             } catch (Exception e) {
-                record(purpose, useModel, userId, 0, 0, System.currentTimeMillis() - t0, "ERROR", e.getClass().getSimpleName());
+                record(purpose, useModel, userId, 0, 0, 0, 0, System.currentTimeMillis() - t0, "ERROR", e.getClass().getSimpleName());
                 last = new LlmException(0, "network", "無法連線到 Claude API：" + e.getClass().getSimpleName());
             }
             if (attempt == 1) try { Thread.sleep(1500); } catch (InterruptedException e) { Thread.currentThread().interrupt(); break; }
@@ -166,10 +183,10 @@ public class ClaudeClient {
         try { return s == null || s.isBlank() ? null : json.readTree(s); } catch (Exception e) { return null; }
     }
 
-    private void record(String purpose, String m, Integer userId, int in, int out, long ms, String status, String error) {
+    private void record(String purpose, String m, Integer userId, int in, int out, int cacheRead, int cacheWrite, long ms, String status, String error) {
         try {
-            db.exec("INSERT INTO llm_calls (purpose, model, user_id, input_tokens, output_tokens, duration_ms, status, error, created_at) VALUES (:p, :m, :u, :i, :o, :d, :s, :e, :t)",
-                    "p", purpose, "m", m, "u", userId, "i", in, "o", out, "d", (int) ms, "s", status, "e", error == null ? null : error.substring(0, Math.min(300, error.length())),
+            db.exec("INSERT INTO llm_calls (purpose, model, user_id, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, duration_ms, status, error, created_at) VALUES (:p, :m, :u, :i, :o, :cr, :cw, :d, :s, :e, :t)",
+                    "p", purpose, "m", m, "u", userId, "i", in, "o", out, "cr", cacheRead, "cw", cacheWrite, "d", (int) ms, "s", status, "e", error == null ? null : error.substring(0, Math.min(300, error.length())),
                     "t", Db.ts(clock.instant()));
         } catch (Exception e) { log.warn("llm_calls 寫入失敗：{}", e.getMessage()); }
     }

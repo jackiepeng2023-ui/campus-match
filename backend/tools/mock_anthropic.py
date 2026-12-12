@@ -27,7 +27,7 @@ Claude Messages API 的測試替身（test double）— 只供開發與自動化
 import json, re, sys, threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-REQUESTS, LOCK, COUNTS = [], threading.Lock(), {}
+REQUESTS, LOCK, COUNTS, CACHE = [], threading.Lock(), {}, set()
 
 
 def err(status, etype, message):
@@ -65,6 +65,20 @@ def validate(headers, body):
                 got = [b.get("tool_use_id") for b in (nxt or {}).get("content", []) if isinstance(b, dict) and b.get("type") == "tool_result"] if nxt and isinstance(nxt.get("content"), list) else []
                 if not nxt or nxt["role"] != "user" or sorted(got) != sorted(ids):
                     return err(400, "invalid_request_error", f"messages.{i}: tool_use ids were found without tool_result blocks immediately after: {ids}")
+    cc = body.get("cache_control")                       # 自動快取（官方〈Prompt caching〉）：最上層一個 cache_control
+    if cc is not None and (not isinstance(cc, dict) or cc.get("type") != "ephemeral" or cc.get("ttl", "5m") not in ("5m", "1h")):
+        return err(400, "invalid_request_error", "cache_control: expected {\"type\": \"ephemeral\"}")
+    system = body.get("system")
+    if isinstance(system, list):
+        for i, b in enumerate(system):
+            if not isinstance(b, dict) or b.get("type") != "text" or not b.get("text"):
+                return err(400, "invalid_request_error", f"system.{i}: text blocks must be non-empty")
+            if b.get("cache_control") is not None and b["cache_control"].get("type") != "ephemeral":
+                return err(400, "invalid_request_error", f"system.{i}.cache_control: expected ephemeral")
+        if sum(1 for b in system if b.get("cache_control")) + (1 if cc else 0) > 4:
+            return err(400, "invalid_request_error", "A maximum of 4 blocks with cache_control may be provided")
+    elif system is not None and not isinstance(system, str):
+        return err(400, "invalid_request_error", "system: expected string or list of text blocks")
     for t in body.get("tools") or []:
         if not {"name", "description", "input_schema"} <= set(t):
             return err(400, "invalid_request_error", "tools: each tool needs name, description, input_schema")
@@ -158,7 +172,7 @@ def plan(body):
                  "- 建議隊友：" + ("、".join(f"{p['student']}（補 {'、'.join(p['fills'])}）" for p in team["picks"]) or "目前沒有合適的同學")
                  + ("，補上之後還缺 " + "、".join(team["remaining_gaps"]) + "。" if team["remaining_gaps"] else "，這樣需要的技能就都有人會了。"),
                  "- 指導老師：" + (f"{t[0]['name']}，請自己聯絡，並先確認：{t[0]['to_confirm'][0]}" if t else "沒有專長相符的老師"),
-                 f"我擬好了開隊草稿（招募截止 {d['draft']['apply_deadline']}），請檢查下方卡片並按「確認」；確認之前不會開隊，也不會送出邀請。"]
+                 f"我擬好了開隊草稿（招募截止 {d['draft']['recruit_deadline']}），請檢查下方卡片並按「確認」；確認之前不會開隊，也不會送出邀請。"]
         return say("\n".join(lines))
     if re.search("邀請|建立|開隊|開案", user):
         if n == 0:
@@ -246,7 +260,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         raw = self.rfile.read(int(self.headers.get("content-length", 0)) or 0).decode("utf-8")
         if self.path == "/__reset":
-            with LOCK: REQUESTS.clear(); COUNTS.clear()
+            with LOCK: REQUESTS.clear(); COUNTS.clear(); CACHE.clear()
             return self.send(200, {"ok": True})
         if self.path != "/v1/messages": return self.send(404, {"type": "error", "error": {"type": "not_found_error", "message": self.path}})
         try: body = json.loads(raw)
@@ -269,8 +283,16 @@ class Handler(BaseHTTPRequestHandler):
         else:
             content, stop = plan(body)
         size = len(json.dumps(body, ensure_ascii=False))
+        # 模擬提示快取的用量：系統提示最後一塊有 cache_control 時，工具定義＋系統提示這一段第一次算「寫入快取」、之後算「讀取快取」
+        cr = cw = 0
+        if isinstance(body.get("system"), list) and any(b.get("cache_control") for b in body["system"]):
+            prefix = json.dumps([body.get("tools"), body["system"]], ensure_ascii=False, sort_keys=True)
+            with LOCK:
+                if prefix in CACHE: cr = len(prefix) // 3
+                else: CACHE.add(prefix); cw = len(prefix) // 3
         self.send(200, {"id": "msg_mock", "type": "message", "role": "assistant", "model": body["model"], "content": content, "stop_reason": stop, "stop_sequence": None,
-                        "usage": {"input_tokens": size // 3, "output_tokens": len(json.dumps(content, ensure_ascii=False)) // 3}})
+                        "usage": {"input_tokens": max(size // 3 - cr - cw, 1), "output_tokens": len(json.dumps(content, ensure_ascii=False)) // 3,
+                                  "cache_read_input_tokens": cr, "cache_creation_input_tokens": cw}})
 
 
 if __name__ == "__main__":

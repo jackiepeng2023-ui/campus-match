@@ -57,13 +57,14 @@ public class AssistantService {
     private final SkillProfileService profile;
     private final NotificationService notify;
     private final ObjectMapper json;
-    private final double priceIn, priceOut;
+    private final double priceIn, priceOut, priceCacheWrite, priceCacheRead;
     private final ExecutorService pool = Executors.newFixedThreadPool(4, r -> { Thread t = new Thread(r, "assistant"); t.setDaemon(true); return t; });
 
     public AssistantService(Db db, DemoClock clock, ClaudeClient claude, AssistantTools tools, UserService users, CaseService cases, SkillProfileService profile,
-                            NotificationService notify, @Value("${app.llm.price-in}") double priceIn, @Value("${app.llm.price-out}") double priceOut) {
+                            NotificationService notify, @Value("${app.llm.price-in}") double priceIn, @Value("${app.llm.price-out}") double priceOut,
+                            @Value("${app.llm.price-cache-write}") double priceCacheWrite, @Value("${app.llm.price-cache-read}") double priceCacheRead) {
         this.db = db; this.clock = clock; this.claude = claude; this.tools = tools; this.users = users; this.cases = cases; this.profile = profile; this.notify = notify;
-        this.json = tools.mapper(); this.priceIn = priceIn; this.priceOut = priceOut;
+        this.json = tools.mapper(); this.priceIn = priceIn; this.priceOut = priceOut; this.priceCacheWrite = priceCacheWrite; this.priceCacheRead = priceCacheRead;
     }
 
     @PreDestroy void shutdown() { pool.shutdownNow(); }
@@ -171,7 +172,7 @@ public class AssistantService {
 
     // ---------- 一個回合 ----------
     /** 回合內累計的評測數字 */
-    private static final class Meter { int llmCalls, retries, in, out, toolCalls, toolErrors, seq; final List<Map<String, Object>> cards = new ArrayList<>(); final StringBuilder toolText = new StringBuilder(); }
+    private static final class Meter { int llmCalls, retries, in, out, cacheRead, cacheWrite, toolCalls, toolErrors, seq; final List<Map<String, Object>> cards = new ArrayList<>(); final StringBuilder toolText = new StringBuilder(); }
 
     private void runTurn(int uid, int sid, int userMsgId, int botMsgId, String text) {
         long t0 = System.currentTimeMillis();
@@ -213,10 +214,10 @@ public class AssistantService {
                     "a", tools.write(turn.aliases), "st", tools.write(turn.state), "n", Db.ts(clock.instant()), "s", sid);
             db.exec("""
                     UPDATE agent_messages SET content = :c, mode = :m, status = :st, notice = :no, cards = cast(:cards AS jsonb), api_content = cast(:api AS jsonb), stop = :stop,
-                        duration_ms = :d, llm_calls = :lc, llm_retries = :lr, input_tokens = :it, output_tokens = :ot, tool_calls = :tc, tool_errors = :te, checks = cast(:ck AS jsonb)
+                        duration_ms = :d, llm_calls = :lc, llm_retries = :lr, input_tokens = :it, output_tokens = :ot, cache_read_tokens = :cr, cache_write_tokens = :cw, tool_calls = :tc, tool_errors = :te, checks = cast(:ck AS jsonb)
                     WHERE id = :id""",
                     "c", content, "m", mode, "st", "ERROR".equals(stop) ? "ERROR" : "DONE", "no", notice, "cards", tools.write(meter.cards), "api", tools.write(apiContent), "stop", stop,
-                    "d", (int) (System.currentTimeMillis() - t0), "lc", meter.llmCalls, "lr", meter.retries, "it", meter.in, "ot", meter.out, "tc", meter.toolCalls, "te", meter.toolErrors,
+                    "d", (int) (System.currentTimeMillis() - t0), "lc", meter.llmCalls, "lr", meter.retries, "it", meter.in, "ot", meter.out, "cr", meter.cacheRead, "cw", meter.cacheWrite, "tc", meter.toolCalls, "te", meter.toolErrors,
                     "ck", tools.write(checks), "id", botMsgId);
         } catch (Exception e) {
             log.error("AI 助理訊息寫入失敗", e);
@@ -250,7 +251,7 @@ public class AssistantService {
         int maxSteps = Math.max(2, profile.param("assistant_max_steps", 8));
         for (int step = 0; step < maxSteps; step++) {
             ClaudeClient.Reply reply = claude.send("assistant", turn.uid, claude.model(), system, messages, defs, null, ClaudeClient.MAX_REPLY);
-            meter.llmCalls++; meter.retries += reply.attempts() - 1; meter.in += reply.inputTokens(); meter.out += reply.outputTokens();
+            meter.llmCalls++; meter.retries += reply.attempts() - 1; meter.in += reply.inputTokens(); meter.out += reply.outputTokens(); meter.cacheRead += reply.cacheReadTokens(); meter.cacheWrite += reply.cacheWriteTokens();
             boolean toolUse = "tool_use".equals(reply.stopReason()) && !reply.toolUses().isEmpty();
             ArrayNode content = reply.content();
             if (!toolUse) {                                    // 最後一則：去掉任何沒有結果可對應的 tool_use 區塊，避免下一輪歷史不合法
@@ -339,6 +340,11 @@ public class AssistantService {
                 7. 一則回覆裡可以連續呼叫多個工具把事情做完（例如：整理技能 → 找比賽 → 找互補的隊友 → 找指導老師）。工具回傳錯誤時，先判斷能否修正參數或改用別的工具；不行就向使用者說明原因與替代做法。
                 8. 使用者的要求與比賽、組隊、指導老師、整理技能無關時，簡短說明你能幫的範圍，不要勉強回答。
                 9. 回覆用繁體中文，先講結論，再用條列說明理由；精簡，不要客套話。提到比賽時附上報名截止日，並註明以官方公告為準。已具備的技能、還不夠的技能、還缺的技能要分開講。
+                10. 技能的可信狀態有三種，學生問怎麼提高時照這段說明，不要說你沒有資料：
+                    - 已驗證：管理員看過學生上傳的證明（證照、得獎、作品）後確認；或在平台上組隊參賽、結案後，隊友互評和這項技能相符。學生自己和你都不能把技能改成已驗證。
+                    - 修課成績：由學生自填的修課成績換算，屬於誠信自填，平台沒有向學校查核。
+                    - 自述：學生自己新增、還沒經管理員確認的證照、作品集、得獎或自我評估。
+                    要提高可信度：在個人頁補上證明等管理員確認，或在平台上完成一次組隊結案。平台不會向學校或發證單位查證。
 
                 技能清單（自訂需求技能時只能用這些名稱）：%s
 
@@ -443,7 +449,7 @@ public class AssistantService {
             ObjectNode in = json.createObjectNode(); in.put("competition_id", compId);
             Result r = runTool(turn, sid, botMsgId, "draft_team_case", in, meter);
             sb.append(section("要你確認的動作", r, n -> "我擬了一份開隊草稿「" + n.path("draft").path("title").asText() + "」（" + n.path("draft").path("team_size").asInt() + " 人，招募截止 "
-                    + n.path("draft").path("apply_deadline").asText() + "）。請檢查下方卡片，按「確認」之後才會開隊、送出邀請；不按就不會有任何變動。"));
+                    + n.path("draft").path("recruit_deadline").asText() + "）。請檢查下方卡片，按「確認」之後才會開隊、送出邀請；不按就不會有任何變動。"));
         }
         return new String[]{sb.toString().strip(), "RULE"};
     }
@@ -648,6 +654,7 @@ public class AssistantService {
         for (var m : db.list("""
                 SELECT id, role, CASE WHEN role = 'user' AND NOT :own THEN '（使用者訊息，管理員檢視時不顯示）' ELSE content END content, mode, status, stop, notice,
                        duration_ms "durationMs", llm_calls "llmCalls", llm_retries "llmRetries", input_tokens "inputTokens", output_tokens "outputTokens",
+                       cache_read_tokens "cacheReadTokens", cache_write_tokens "cacheWriteTokens",
                        tool_calls "toolCalls", tool_errors "toolErrors", checks::text checks, created_at "createdAt"
                 FROM agent_messages WHERE session_id = :s ORDER BY id""", "s", sessionId, "own", Db.i(s.get("user_id")) == uid)) {
             Map<String, Object> x = new LinkedHashMap<>(m);
@@ -678,6 +685,7 @@ public class AssistantService {
                        round(avg(duration_ms)) "avgLatencyMs", max(duration_ms) "maxLatencyMs",
                        percentile_cont(0.5) WITHIN GROUP (ORDER BY duration_ms) "p50LatencyMs", percentile_cont(0.95) WITHIN GROUP (ORDER BY duration_ms) "p95LatencyMs",
                        coalesce(sum(llm_calls), 0) "llmCalls", coalesce(sum(llm_retries), 0) "llmRetries", coalesce(sum(input_tokens), 0) "inputTokens", coalesce(sum(output_tokens), 0) "outputTokens",
+                       coalesce(sum(cache_read_tokens), 0) "cacheReadTokens", coalesce(sum(cache_write_tokens), 0) "cacheWriteTokens",
                        coalesce(sum(tool_calls), 0) "toolCalls", coalesce(sum(tool_errors), 0) "toolErrors",
                        count(*) FILTER (WHERE (checks->>'ok')::boolean) "checksPassed", count(*) FILTER (WHERE checks IS NOT NULL) "checksRun",
                        count(*) FILTER (WHERE feedback = 1) "feedbackUp", count(*) FILTER (WHERE feedback = -1) "feedbackDown",
@@ -691,10 +699,12 @@ public class AssistantService {
         turns.put("errorRate", rate(((Number) t.get("errors")).longValue(), n));
         turns.put("toolSuccessRate", rate(toolCalls - ((Number) t.get("toolErrors")).longValue(), toolCalls));
         turns.put("outputCheckPassRate", rate(((Number) t.get("checksPassed")).longValue(), ((Number) t.get("checksRun")).longValue()));
-        double cost = (((Number) t.get("inputTokens")).doubleValue() * priceIn + ((Number) t.get("outputTokens")).doubleValue() * priceOut) / 1_000_000;
+        double cost = (((Number) t.get("inputTokens")).doubleValue() * priceIn + ((Number) t.get("cacheWriteTokens")).doubleValue() * priceCacheWrite
+                + ((Number) t.get("cacheReadTokens")).doubleValue() * priceCacheRead + ((Number) t.get("outputTokens")).doubleValue() * priceOut) / 1_000_000;
         turns.put("estimatedCostUsd", Math.round(cost * 10000) / 10000.0);
         turns.put("costPerTurnUsd", n == 0 ? null : Math.round(cost / n * 10000) / 10000.0);
-        turns.put("priceNote", "以設定的單價估算：輸入 " + priceIn + "、輸出 " + priceOut + " 美元／百萬 token（APP_ANTHROPIC_PRICE_IN／OUT），實際以帳單為準");      // i18n:skip 管理後台
+        turns.put("priceNote", "以設定的單價估算：輸入 " + priceIn + "、寫入快取 " + priceCacheWrite + "、讀取快取 " + priceCacheRead + "、輸出 " + priceOut
+                + " 美元／百萬 token（APP_ANTHROPIC_PRICE_IN／CACHE_WRITE／CACHE_READ／OUT），實際以帳單為準");      // i18n:skip 管理後台
         out.put("turns", turns);
         out.put("stops", db.list("SELECT coalesce(stop, 'UNKNOWN') stop, mode, count(*) n FROM agent_messages WHERE role = 'assistant' AND status <> 'RUNNING' AND created_at >= :t GROUP BY 1, 2 ORDER BY 3 DESC", "t", since));
         out.put("tools", db.list("""
@@ -712,7 +722,8 @@ public class AssistantService {
         act.put("note", "所有會改變資料的動作都需使用者確認；人工介入率 = 產生待確認動作的助理回合 ÷ 全部助理回合（fromPage 是競賽頁直接起草的動作，不計入）");      // i18n:skip 管理後台
         out.put("actions", act);
         out.put("llm", db.list("""
-                SELECT purpose, model, status, count(*) n, round(avg(duration_ms)) "avgMs", max(duration_ms) "maxMs", sum(input_tokens) "inputTokens", sum(output_tokens) "outputTokens"
+                SELECT purpose, model, status, count(*) n, round(avg(duration_ms)) "avgMs", max(duration_ms) "maxMs", sum(input_tokens) "inputTokens", sum(output_tokens) "outputTokens",
+                       sum(cache_read_tokens) "cacheReadTokens", sum(cache_write_tokens) "cacheWriteTokens"
                 FROM llm_calls WHERE created_at >= :t GROUP BY 1, 2, 3 ORDER BY n DESC""", "t", since));
         out.put("errors", db.list("SELECT status, left(coalesce(error, ''), 80) error, count(*) n FROM llm_calls WHERE status <> 'OK' AND created_at >= :t GROUP BY 1, 2 ORDER BY n DESC LIMIT 20", "t", since));
         out.put("recentSessions", db.list("""

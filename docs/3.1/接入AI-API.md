@@ -91,6 +91,7 @@ java -jar backend/target/campus-match-1.0.0.jar
 | `APP_ANTHROPIC_TIMEOUT` | `90` | 每次呼叫的逾時秒數 |
 | `APP_ANTHROPIC_EXTRA_BODY` | 空 | 併入請求的 JSON；請求裡已經有的欄位不會被蓋掉 |
 | `APP_ANTHROPIC_PRICE_IN`、`APP_ANTHROPIC_PRICE_OUT` | `2.0`、`10.0` | 管理頁估算費用用的單價（美元／每百萬 token），實際以帳單為準 |
+| `APP_ANTHROPIC_PRICE_CACHE_WRITE`、`APP_ANTHROPIC_PRICE_CACHE_READ` | `2.5`、`0.10` | 寫入、讀取提示快取的估算單價（美元／每百萬 token）；換模型時一併調整 |
 
 模型的事實（官方〈Models overview〉）：【一手：官方文件】
 
@@ -106,6 +107,18 @@ APP_ANTHROPIC_EXTRA_BODY={"output_config":{"effort":"medium"}}
 ```
 
 這個設定會套到 AI 助理與成長建議；AI 擷取的請求本來就帶著 `output_config`，不受影響。【一手：讀程式】調成 medium 之後的回答品質還沒有用真實模型量過。【推論】
+
+### 3.1 提示快取（2026-12-12 起）
+
+AI 助理每次呼叫模型都要送同一份工具說明與系統提示，一則回覆又常常呼叫好幾次。現在的做法：【一手：讀程式】
+
+1. 系統提示的最後一塊放一個快取點：工具說明＋系統提示對每位學生都一樣，不同學生、不同對話都能讀同一份快取。
+2. 請求最上層開「自動快取」：同一則回覆裡第二次以後呼叫模型時，前面送過的對話直接從快取讀。
+3. 只用在 AI 助理。課綱與簡章擷取、成長建議的「請 AI 回答」都是一次性的請求，寫了快取也沒有下一次讀，反而多付寫入的費用，所以不用。
+
+官方〈Prompt caching〉（2026-12-12 查閱）：Sonnet 5.5 寫入快取（5 分鐘）每百萬 token 2.50 美元、讀取 0.10 美元（一般輸入的 0.05 倍）；Sonnet 5.5 與 Haiku 5.5 至少 512 個 token 才會快取；全部輸入 = 讀取 + 寫入 + 沒有走快取的輸入。【一手：官方文件】快取 5 分鐘沒有用到就失效，所以離峰時段第一則回覆仍然要付寫入的費用。【一手：官方文件】
+
+用量分開記：`llm_calls` 與 `agent_messages` 多了 `cache_read_tokens`、`cache_write_tokens`（遷移 `V3_9_0`），管理頁的費用估算與評測報告都算進去。【一手：實跑，接測試替身】
 
 ## 4 管理員的 AI 功能總開關
 

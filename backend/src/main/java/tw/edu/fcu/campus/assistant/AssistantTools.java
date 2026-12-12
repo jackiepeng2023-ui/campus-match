@@ -474,7 +474,9 @@ public class AssistantTools {
         ObjectNode m = json.createObjectNode();
         m.put("action_id", id); m.put("status", "PENDING_USER_CONFIRMATION");
         ObjectNode pv = m.putObject("draft");
-        pv.put("title", (String) payload.get("title")); pv.put("team_size", roles.size() + 1); pv.put("apply_deadline", deadline.toString()); pv.put("period", today + " ~ " + end);
+        pv.put("title", (String) payload.get("title")); pv.put("team_size", roles.size() + 1); pv.put("recruit_deadline", deadline.toString());
+        if (comp.deadline() != null) pv.put("competition_apply_deadline", comp.deadline().toString());
+        pv.put("period", today + " ~ " + end);
         if (advisor != null) pv.put("advisor", advisor);
         ArrayNode ra = pv.putArray("roles");
         for (var r : roles) {
@@ -482,7 +484,8 @@ public class AssistantTools {
             if (r.get("inviteUserId") != null) x.put("invite", t.alias((Integer) r.get("inviteUserId"))); else x.put("invite", "公開招募");
             x.set("skills", json.valueToTree(((List<Map<String, Object>>) r.get("skills")).stream().map(k -> k.get("name")).toList()));
         }
-        m.put("note", "草稿已交給使用者。使用者按下「確認」後，系統才會開隊、送出邀請（對方 72 小時內回覆）。指導老師不會收到通知，需由使用者自行聯絡。");      // i18n:skip 給模型的說明
+        m.put("note", "草稿已交給使用者。使用者按下「確認」後，系統才會開隊、送出邀請（對方 72 小時內回覆）。指導老師不會收到通知，需由使用者自行聯絡。"      // i18n:skip 給模型的說明
+                + "recruit_deadline 是這一隊招募隊友的截止日，系統訂在比賽報名截止前 3 天與 14 天後兩者中較早的一天，好讓隊伍有時間報名；比賽本身的報名截止是 competition_apply_deadline。兩個日期不同是正常的，不是資料錯誤。");
         Map<String, Object> card = new LinkedHashMap<>();
         card.put("type", "action"); card.put("actionId", id); card.put("actionType", "CREATE_TEAM_CASE"); card.put("title", actionTitle); card.put("status", "PENDING"); card.put("payload", payload);
         return new Result("ACTION", "草稿：" + actionTitle + "（要你按確認才會執行）", m, card, false);
