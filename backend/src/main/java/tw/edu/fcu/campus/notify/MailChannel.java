@@ -149,6 +149,35 @@ public class MailChannel {
         } catch (RuntimeException e) { failed(userId, e); }
     }
 
+    /** 信箱驗證（FR-01）要不要開：有寄信主機，也設定了網址（信裡要放驗證連結）。兩個都有才要求新帳號驗證信箱 */
+    public boolean canVerify() { return enabled() && !baseUrl.isEmpty(); }
+
+    /**
+     * 信箱驗證信：不受通知開關影響。回傳有沒有排進寄信佇列（已去識別化、信箱是示範或測試用的而寄信主機不是本機時不寄）。
+     * 可以在交易裡呼叫：真正寄出是在背景執行緒，但呼叫端要確定驗證代碼已經寫進資料庫（見 EmailVerification）。
+     */
+    public boolean verification(int userId, String token, int hours) {
+        if (!canVerify()) return false;
+        try {
+            var to = recipient(userId);
+            if (to == null) return false;
+            enqueue(userId, to[1], composeVerification(to[0], url(baseUrl, "/verify?token=" + token), hours, english(to)));
+            return true;
+        } catch (RuntimeException e) { failed(userId, e); return false; }
+    }
+
+    static Mail composeVerification(String name, String url, int hours, Messages en) {
+        if (en != null) return new Mail("[Fomo鬆] " + en.fmt("請驗證你的信箱"), en.fmt("{0} 你好：", name) + "\n\n"
+                + en.fmt("請點下面的連結完成信箱驗證（{0} 小時內有效）：", hours) + "\n" + url + "\n\n"
+                + en.fmt("驗證之後才能申請加入隊伍、邀請同學與傳訊息。如果你沒有註冊 Fomo鬆，請忽略這封信。") + "\n\n——\n"
+                + en.fmt("這封信是 Fomo鬆 的系統通知，請不要直接回覆。") + "\n");
+        // i18n:off 中文版的信
+        return new Mail("[Fomo鬆] 請驗證你的信箱", name + " 你好：\n\n請點下面的連結完成信箱驗證（" + hours + " 小時內有效）：\n" + url + "\n\n"
+                + "驗證之後才能申請加入隊伍、邀請同學與傳訊息。如果你沒有註冊 Fomo鬆，請忽略這封信。\n\n——\n這封信是 Fomo鬆 的系統通知，請不要直接回覆。\n");
+    }
+
+    // i18n:on
+
     private void failed(int userId, Exception e) {
         failed.incrementAndGet();
         log.warn("通知信寄送失敗（使用者 {}）：{}", userId, ADDRESS.matcher(String.valueOf(e.getMessage())).replaceAll("…").lines().findFirst().orElse(""));

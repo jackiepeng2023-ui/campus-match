@@ -145,4 +145,16 @@ class MailChannelTest {
         assertEquals(0, new MailChannel(null, "", 587, "", "", "", true, false, -5, "").messageGapMinutes());        // 負數當成 0
         c.stop();
     }
+
+    @Test
+    void verificationMailHasTheLinkHowLongItLastsAndNothingElse() {
+        MailChannel.Mail m = MailChannel.composeVerification("林小安", "https://fomo.example.edu/#/verify?token=abc", 24, null);
+        assertEquals("[Fomo鬆] 請驗證你的信箱", m.subject());
+        assertTrue(m.text().startsWith("林小安 你好：\n\n請點下面的連結完成信箱驗證（24 小時內有效）：\nhttps://fomo.example.edu/#/verify?token=abc\n"));
+        assertTrue(m.text().contains("如果你沒有註冊 Fomo鬆，請忽略這封信"));
+        assertFalse(m.text().contains("帳號設定」關掉"), "驗證信不受通知開關影響，不放關掉通知的說明");
+        assertFalse(off(0).canVerify(), "沒有寄信主機：不要求驗證信箱");
+        assertFalse(off(0).verification(1, "abc", 24));
+        assertFalse(new MailChannel(null, "localhost", 25, "", "", "", false, false, 0, "").canVerify(), "沒有網址：信裡放不了連結，也不要求");
+    }
 }

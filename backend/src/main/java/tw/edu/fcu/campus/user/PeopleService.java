@@ -11,6 +11,7 @@ import tw.edu.fcu.campus.ranking.RankingService;
 import tw.edu.fcu.campus.ranking.RankingService.SkillSet;
 import tw.edu.fcu.campus.ranking.RankingService.UserRow;
 import tw.edu.fcu.campus.review.ReviewTags;
+import tw.edu.fcu.campus.safety.Blocks;
 
 import java.util.*;
 import java.util.stream.Collectors;
@@ -28,9 +29,10 @@ public class PeopleService {
     private final RankingService ranking;
     private final StatsService stats;
     private final SkillProfileService profile;
+    private final Blocks blocks;
 
-    public PeopleService(Db db, RankingService ranking, StatsService stats, SkillProfileService profile) {
-        this.db = db; this.ranking = ranking; this.stats = stats; this.profile = profile;
+    public PeopleService(Db db, RankingService ranking, StatsService stats, SkillProfileService profile, Blocks blocks) {
+        this.db = db; this.ranking = ranking; this.stats = stats; this.profile = profile; this.blocks = blocks;
     }
 
     // ---------------------------------------------------------------------------------------------------------------
@@ -135,7 +137,8 @@ public class PeopleService {
             if (team == null) throw ApiException.forbidden("只有這支隊伍的隊長，而且隊伍還在招募時，才能看推薦名單");
         }
 
-        List<UserRow> users = ranking.loadStudents(null).stream().filter(u -> u.open() && u.id() != uid).toList();
+        Set<Integer> hidden = blocks.related(uid);                       // FR-19：有封鎖關係的人互相看不到
+        List<UserRow> users = ranking.loadStudents(null).stream().filter(u -> u.open() && u.id() != uid && !hidden.contains(u.id())).toList();
         Map<Integer, SkillSet> skills = ranking.loadSkills(null);
         Map<Integer, String> skillName = new HashMap<>();
         for (var s : db.list("SELECT id, name FROM skills")) skillName.put(Db.i(s.get("id")), (String) s.get("name"));

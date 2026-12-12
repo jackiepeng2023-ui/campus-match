@@ -65,6 +65,11 @@ final class APIClient {
         if status >= 400 {
             let err = try? decoder.decode(APIError.self, from: data)
             if status == 401 && !path.hasPrefix("/auth/") { token = nil; NotificationCenter.default.post(name: .sessionExpired, object: nil) }
+            // FR-24：帳號被停權。清掉登入憑證、回登入頁，把原因帶過去
+            if status == 403 && err?.code == "ACCOUNT_SUSPENDED" && !path.hasPrefix("/auth/") {
+                token = nil
+                NotificationCenter.default.post(name: .accountSuspended, object: APIClient.suspendedText(err?.message, err?.reasons ?? []))
+            }
             throw RequestError(status: status, code: err?.code ?? "HTTP_\(status)", message: err?.message ?? "HTTP \(status)", reasons: err?.reasons ?? [])
         }
         return data
@@ -98,7 +103,18 @@ struct AnyEncodable: Encodable {
     func encode(to encoder: Encoder) throws { try encodeFn(encoder) }
 }
 
-extension Notification.Name { static let sessionExpired = Notification.Name("sessionExpired") }
+extension Notification.Name {
+    static let sessionExpired = Notification.Name("sessionExpired")
+    /// 帳號被停權（API 的 403 或即時連線的 error）；object 是給登入頁顯示的那句話
+    static let accountSuspended = Notification.Name("accountSuspended")
+}
+
+extension APIClient {
+    /// 停權的說明：伺服器的那句話加上原因與聯絡信箱（中文的部分照字典換成英文）
+    static func suspendedText(_ message: String?, _ reasons: [String]) -> String {
+        ([S(message ?? "這個帳號已經停權，暫時不能使用")] + reasons.map { S($0) }).joined(separator: " ")
+    }
+}
 
 extension Error {
     /// 畫面離開（或重新出現）時，還沒回來的請求會被取消；那不是錯誤，不要跳訊息、也不要把人帶離這一頁

@@ -913,6 +913,56 @@ await step("即時連線：伺服器推送的訊框 → RealtimeEvent；重連�
     return "\(frames.count) 種訊框；重連等待 \(waits.map { String($0) }.joined(separator: "、")) 秒；\(api.socketURL?.absoluteString ?? "")"
 }
 
+// ---------- 10b. 信箱驗證、封鎖與檢舉（FR-01、FR-19、FR-24） ----------
+await step("信箱驗證、封鎖、檢舉：/me 的 emailVerified、封鎖名單、對話的 blockedByMe／canMessage、被移除的訊息、停權的訊框") {
+    try await login(1)
+    let me = try await api.get("/me", as: Me.self)
+    try expect(me.emailVerified == true && !me.needsVerification, "示範帳號應該是已驗證")
+    let again = try await api.post("/me/verify-email", as: ResendResult.self)
+    try expect(again.verified && !again.sent, "已驗證的帳號不應該再寄驗證信")
+    let convs = try await api.get("/conversations", as: [Conversation].self)
+    guard let talk = convs.first(where: { !$0.isTeam && $0.peer != nil && !$0.readOnly }), let peer = talk.peer else { throw Expect("student001 沒有進行中的洽談對話") }
+    try expect(talk.canMessage != nil && talk.blockedByMe == false, "洽談對話缺少 canMessage／blockedByMe")
+    // 對方先傳一則（用管理員的搜尋找到他的帳號），再由 student001 檢舉
+    try await login("admin@example.edu")
+    struct Found: Decodable { let id: Int; let email: String }
+    guard let acct = try await api.get("/admin/users?q=" + (peer.name.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""), as: [Found].self).first(where: { $0.id == peer.id }) else { throw Expect("管理員找不到對方的帳號") }
+    try await login(acct.email)
+    let sent = try await api.post("/conversations/\(talk.id)/messages", SendBody(body: "契約測試：要被檢舉的訊息", clientId: UUID().uuidString), as: ChatMessage.self)
+    try await login(1)
+    let ms = try await api.get("/conversations/\(talk.id)/messages", as: [ChatMessage].self)
+    var reported = "沒有對方的訊息可以檢舉"
+    if let m = ms.first(where: { $0.id == sent.id && $0.kind == "TEXT" && $0.senderId == peer.id }) {
+        let r = try await api.post("/messages/\(m.id)/report", ReportBody(reason: ReportReason.spam.rawValue, note: "契約測試", block: false), as: ReportResult.self)
+        try expect(r.status == "OPEN" && !r.blocked, "檢舉的回應不對")
+        do { _ = try await api.post("/messages/\(m.id)/report", ReportBody(reason: "SPAM", note: "", block: false), as: ReportResult.self); throw Expect("同一則檢舉兩次應該被擋") }
+        catch let e as APIClient.RequestError { try expect(e.code == "ALREADY_REPORTED", "重複檢舉的錯誤碼不對：\(e.code)") }
+        try await login("admin@example.edu")
+        struct Report: Decodable { let id: Int; let messageId: Int? }
+        guard let rep = try await api.get("/admin/reports", as: [Report].self).first(where: { $0.messageId == m.id }) else { throw Expect("管理員看不到這筆檢舉") }
+        _ = try await api.raw("POST", "/admin/reports/\(rep.id)/resolve", body: ["action": "REMOVE", "note": "契約測試"])
+        try await login(1)
+        let after = try await api.get("/conversations/\(talk.id)/messages", as: [ChatMessage].self).first { $0.id == m.id }
+        try expect(after?.removed == true && after?.body == "", "被管理員移除的訊息應該是 removed、內容是空的")
+        let last = try await api.get("/conversations", as: [Conversation].self).first { $0.id == talk.id }?.lastMessage
+        if last?.id == m.id { try expect(last?.removed == true, "對話列表的最後一則也要標 removed") }
+        reported = "檢舉、重複檢舉被擋、移除後 removed"
+    }
+    let b = try await api.post("/users/\(peer.id)/block", as: BlockResult.self)
+    try expect(b.blocked, "封鎖沒有成功")
+    let d = try await api.get("/conversations/\(talk.id)", as: Conversation.self)
+    try expect(d.blockedByMe == true && d.canMessage == false && !d.noteText.isEmpty, "封鎖之後對話的狀態不對")
+    let blocked = try await api.get("/me/blocks", as: [BlockedUser].self)
+    try expect(blocked.contains { $0.userId == peer.id }, "封鎖名單沒有他")
+    try await api.delete("/users/\(peer.id)/block")
+    let none = try await api.get("/me/blocks", as: [BlockedUser].self)
+    try expect(none.isEmpty, "解除之後封鎖名單應該是空的")
+    let frame = #"{"type":"error","code":"ACCOUNT_SUSPENDED","message":"這個帳號已經停權，暫時不能使用","reasons":["原因：契約測試","如有疑問，請寫信到 ops@example.org"]}"#
+    guard let ev = Realtime.decode(frame) else { throw Expect("停權的訊框解不開") }
+    try expect(ev.code == "ACCOUNT_SUSPENDED" && ev.reasons?.count == 2 && APIClient.suspendedText(ev.errorText, ev.reasons ?? []).contains("契約測試"), "停權訊框的欄位不對")
+    return reported + "；封鎖（\(b.closedEngagements ?? 0) 筆等回覆的一起取消）、封鎖名單、解除封鎖；停權訊框"
+}
+
 // ---------- 11. 收尾 ----------
 await step("通知：POST /me/notifications/read-all；每一種通知連結都認得") {
     var kinds: [String: Int] = [:]

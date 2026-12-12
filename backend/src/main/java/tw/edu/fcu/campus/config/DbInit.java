@@ -142,8 +142,8 @@ public class DbInit implements InitializingBean {
         Integer dept = db.scalar(Integer.class, "SELECT id FROM departments ORDER BY id LIMIT 1");
         if (dept == null) return;
         db.exec("""
-                INSERT INTO users (student_no, name, email, password_hash, degree, year, department_id, expected_graduation, role)
-                VALUES ('ADMIN', :n, :e, :p, 'BACHELOR', 1, :d, :g, 'ADMIN')""",
+                INSERT INTO users (student_no, name, email, password_hash, degree, year, department_id, expected_graduation, role, email_verified_at)
+                VALUES ('ADMIN', :n, :e, :p, 'BACHELOR', 1, :d, :g, 'ADMIN', now())""",
                 "n", adminName, "e", adminEmail.trim().toLowerCase(), "p", encoder.encode(adminPassword), "d", dept, "g", LocalDate.now().plusYears(10));
         log.info("已建立管理員帳號 {}", adminEmail);
     }

@@ -12,6 +12,7 @@ const routes = [
   { path: '/privacy', component: () => import('./views/Legal.vue'), meta: { public: true, legal: true } },      // 隱私權政策、服務條款、開源授權：不用登入就能看
   { path: '/terms', component: () => import('./views/Legal.vue'), meta: { public: true, legal: true } },
   { path: '/licenses', component: () => import('./views/Legal.vue'), meta: { public: true, legal: true } },
+  { path: '/verify', component: () => import('./views/Verify.vue'), meta: { public: true, legal: true } },      // 驗證信裡的連結（FR-01）：不用登入
   { path: '/competitions', component: () => import('./views/Competitions.vue') },
   { path: '/competitions/:id', component: () => import('./views/CompetitionDetail.vue') },
   { path: '/teams', component: () => import('./views/Teams.vue') },               // ?tab=people 是「找同學」

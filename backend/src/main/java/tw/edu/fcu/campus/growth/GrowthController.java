@@ -92,13 +92,22 @@ public class GrowthController {
                 GROUP BY 1, 2 ORDER BY n DESC""");
     }
 
-    /** 推薦品質：被核准者在推薦快照中的名次 */
+    /**
+     * 推薦品質：被核准者在推薦快照中的名次（FR-23）。用那一筆申請或邀請建立當下存的快照；
+     * 沒有的（這個版本之前的資料）改用那之前最近的一份快照。快照只新增不覆蓋，所以名次是「當時」的名次。
+     */
     @GetMapping("/analytics/recommendation-quality")
     public Map<String, Object> quality() {
         var r = db.one("""
-                SELECT count(*) accepted, count(rc.rank) "inSnapshot", round(avg(rc.rank), 2) "avgRank",
-                       count(*) FILTER (WHERE rc.rank <= 5) "top5"
-                FROM engagements e LEFT JOIN recommendations rc ON rc.case_role_id = e.case_role_id AND rc.user_id = e.user_id
+                SELECT count(*) accepted, count(i.rank) "inSnapshot", round(avg(i.rank), 2) "avgRank",
+                       count(*) FILTER (WHERE i.rank <= 5) "top5",
+                       (SELECT count(*) FROM recommendation_snapshots) snapshots
+                FROM engagements e
+                LEFT JOIN LATERAL (
+                    SELECT s.id FROM recommendation_snapshots s
+                    WHERE s.case_role_id = e.case_role_id AND (s.engagement_id = e.id OR s.created_at <= e.created_at)
+                    ORDER BY (s.engagement_id IS NOT DISTINCT FROM e.id) DESC, s.created_at DESC, s.id DESC LIMIT 1) s ON TRUE
+                LEFT JOIN recommendation_snapshot_items i ON i.snapshot_id = s.id AND i.user_id = e.user_id
                 WHERE e.status = 'ACCEPTED'""");
         return r == null ? Map.of() : r;
     }

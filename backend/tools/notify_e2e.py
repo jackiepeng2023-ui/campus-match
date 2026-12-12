@@ -137,7 +137,8 @@ ok("新註冊的帳號兩個開關也預設開啟；信箱存成小寫", new["us
    and new["user"]["email"] == "notify.e2e@mail.test")
 s, out = call("POST", "/auth/register", dict(reg, studentNo="D9990002", email=" NOTIFY.e2e@MAIL.test "))
 ok("同一個信箱換大小寫、前後加空白再註冊：回「已註冊」", s == 409 and code(out) == "DUPLICATE", out["message"])
-ok("註冊不寄信", take() == [])
+got = take()
+ok("註冊只寄一封信：信箱驗證信（FR-01），不是通知信", len(got) == 1 and "請驗證你的信箱" in got[0]["subject"] and "/#/verify?token=" in got[0]["text"], brief(got))
 
 step(2, "開隊、申請：固定會通知的事寄信，申請附的那句話不另外提醒")
 comp = next(c for c in call("GET", "/competitions?status=open", None, A, 200)[1] if "FITI" in c["name"])
@@ -281,11 +282,11 @@ ok("站內通知存的還是中文（英文是顯示的時候才換的）", n_e[
 call("POST", "/auth/login", {"account": meE["email"], "password": PW}, expect=200)
 say(C, conv_of(C, inv_en["id"])["id"], "E2E-SECRET 英文信測試")
 got = take()
-ok("新訊息的提醒信也是英文，一樣不放訊息內容", len(got) == 1 and got[0]["to"] == [meE["email"]] and got[0]["subject"] == "[Fomo鬆] You have a new message" and "Message text is never included in emails." in T(got[0])
+ok("新訊息的提醒信也是英文，一樣不放訊息內容", len(got) == 1 and got[0]["to"] == [meE["email"]] and got[0]["subject"] == "[Fomo鬆] You have a new message" and "The email does not include the message text." in T(got[0])
    and "E2E-SECRET" not in T(got[0]) and f"At most one reminder is sent per conversation every {GAP} minutes." in T(got[0]), brief(got))
 call("POST", f"/engagements/{inv_en['id']}/withdraw", {}, C, 200)
 got = take()
-ok("取消邀請：英文帳號收到英文的信；中文帳號的信不受影響", [m["subject"][8:] for m in got] == ["They cancelled"] and "was cancelled by the other side" in T(got[0]), brief(got))
+ok("取消邀請：英文帳號收到英文的信；中文帳號的信不受影響", [m["subject"][8:] for m in got] == ["They canceled"] and "was canceled by the other side" in T(got[0]), brief(got))
 ok("改回繁體中文之後，下一封信就是中文", call("PUT", "/me/locale", {"locale": "zh-TW"}, E, 200)[1] == {"locale": "zh-TW"})
 inv_zh = call("POST", f"/roles/{ROLE2}/engagements", {"direction": "INVITE", "userId": meE["id"]}, C, 200)[1]
 got = take()
@@ -295,7 +296,7 @@ call("POST", f"/engagements/{inv_zh['id']}/withdraw", {}, C, 200); take()
 step(7, "全部的信一起檢查")
 all_ = http(SINK + "/__mails")[1]
 st = call("GET", "/admin/mail", None, admin, 200)[1]
-emails = {m["email"] for m in (meA, meB, meC, meD, meE, meF, meG)}
+emails = {m["email"] for m in (meA, meB, meC, meD, meE, meF, meG)} | {new["user"]["email"]}      # 加上註冊測試帳號：它收到一封信箱驗證信（FR-01）
 ok("寄出的封數和收信替身收到的一致", st["sent"] - before["sent"] == len(all_) and st["dropped"] == before["dropped"], f"{len(all_)} 封")
 ok("每一封都只寄給一位、而且是那位同學註冊的信箱", all(len(m["to"]) == 1 and m["to"][0] in emails for m in all_))
 ok("沒有任何一封帶著聊天內容或申請、邀請時附的話", not any("E2E-SECRET" in m["text"] or "E2E-NOTE" in m["text"] or "E2E-" in m["subject"] for m in all_))

@@ -101,6 +101,11 @@ final class Realtime {
         case "error":
             // 憑證失效：不再重連，API 的 401 會帶回登入頁
             if event.code == "UNAUTHORIZED" { wanted = false }
+            // 帳號被停權（FR-24）：不再重連，回登入頁說明原因
+            if event.code == "ACCOUNT_SUSPENDED" {
+                wanted = false
+                NotificationCenter.default.post(name: .accountSuspended, object: APIClient.suspendedText(event.errorText, event.reasons ?? []))
+            }
         default:
             onEvent(.push(event))
         }

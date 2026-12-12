@@ -6,6 +6,8 @@ import org.springframework.transaction.annotation.Transactional;
 import tw.edu.fcu.campus.common.ApiException;
 import tw.edu.fcu.campus.common.Db;
 import tw.edu.fcu.campus.config.DemoClock;
+import tw.edu.fcu.campus.safety.Blocks;
+import tw.edu.fcu.campus.safety.EmailVerification;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -30,8 +32,12 @@ public class ChatService {
     private final Db db;
     private final DemoClock clock;
     private final ApplicationEventPublisher events;
+    private final Blocks blocks;
+    private final EmailVerification verification;
 
-    public ChatService(Db db, DemoClock clock, ApplicationEventPublisher events) { this.db = db; this.clock = clock; this.events = events; }
+    public ChatService(Db db, DemoClock clock, ApplicationEventPublisher events, Blocks blocks, EmailVerification verification) {
+        this.db = db; this.clock = clock; this.events = events; this.blocks = blocks; this.verification = verification;
+    }
 
     static Map<String, Object> mapOf(Object... kv) {
         Map<String, Object> m = new LinkedHashMap<>();
@@ -46,7 +52,7 @@ public class ChatService {
                        c.title team_title, c.status team_status, c.owner_id,
                        cp.id comp_id, coalesce(nullif(cp.short_name, ''), cp.name) comp_name, cp.apply_deadline comp_deadline,
                        cm.last_read_message_id,
-                       lm.kind last_kind, lm.body last_body, lm.sender_id last_sender, lu.name last_sender_name, lm.created_at last_at, lm.deleted_at last_deleted,
+                       lm.kind last_kind, lm.body last_body, lm.sender_id last_sender, lu.name last_sender_name, lm.created_at last_at, lm.deleted_at last_deleted, lm.removed_at last_removed,
                        (SELECT count(*) FROM messages m WHERE m.conversation_id = v.id AND m.id > greatest(cm.last_read_message_id, cm.since_message_id)
                              AND (m.sender_id IS NULL OR m.sender_id <> :u)) unread,
                        (SELECT count(*) FROM conversation_members x WHERE x.conversation_id = v.id AND x.left_at IS NULL) member_count,
@@ -75,6 +81,8 @@ public class ChatService {
                     "ids", new ArrayList<>(peerIds))) people.put(Db.i(p.get("id")), p);
 
         LocalDate today = LocalDate.now(clock);
+        // 封鎖關係（FR-19）：洽談對話的對方被我封鎖、或封鎖了我，就不能再傳訊息；隊伍群組不受影響
+        Set<Integer> iBlocked = peerIds.isEmpty() ? Set.of() : blocks.mine(uid), related = peerIds.isEmpty() ? Set.of() : blocks.related(uid);
         List<Map<String, Object>> out = new ArrayList<>();
         for (var r : rows) {
             int owner = Db.i(r.get("owner_id"));
@@ -82,8 +90,9 @@ public class ChatService {
             m.put("id", r.get("id")); m.put("kind", r.get("kind")); m.put("readOnly", r.get("read_only"));
             m.put("unread", r.get("unread")); m.put("lastReadMessageId", r.get("last_read_message_id")); m.put("lastMessageAt", r.get("last_message_at"));
             m.put("lastMessage", r.get("last_kind") == null ? null : mapOf(
-                    "id", r.get("last_message_id"), "kind", r.get("last_kind"), "body", r.get("last_deleted") != null ? "" : preview((String) r.get("last_body")),
-                    "deleted", r.get("last_deleted") != null, "senderId", r.get("last_sender"), "senderName", r.get("last_sender_name"), "createdAt", r.get("last_at")));
+                    "id", r.get("last_message_id"), "kind", r.get("last_kind"),
+                    "body", r.get("last_deleted") != null || r.get("last_removed") != null ? "" : preview((String) r.get("last_body")),
+                    "deleted", r.get("last_deleted") != null, "removed", r.get("last_removed") != null, "senderId", r.get("last_sender"), "senderName", r.get("last_sender_name"), "createdAt", r.get("last_at")));
             m.put("team", mapOf("id", r.get("case_id"), "title", r.get("team_title"), "status", r.get("team_status")));
             LocalDate deadline = r.get("comp_deadline") == null ? null : ((java.sql.Date) r.get("comp_deadline")).toLocalDate();
             m.put("competition", r.get("comp_id") == null ? null : mapOf("id", r.get("comp_id"), "name", r.get("comp_name"), "applyDeadline", deadline,
@@ -91,7 +100,10 @@ public class ChatService {
             m.put("isOwner", owner == uid);
             if ("TEAM".equals(r.get("kind"))) m.put("memberCount", r.get("member_count"));
             else {
-                m.put("peer", people.get(peerOf(r, uid)));
+                int peer = peerOf(r, uid);
+                m.put("peer", people.get(peer));
+                m.put("blockedByMe", iBlocked.contains(peer));
+                m.put("canMessage", !Boolean.TRUE.equals(r.get("read_only")) && !related.contains(peer));
                 boolean invite = "INVITE".equals(r.get("direction"));
                 boolean responder = invite ? Db.i(r.get("joiner_id")) == uid : owner == uid;
                 m.put("engagement", mapOf("id", r.get("engagement_id"), "direction", r.get("direction"), "status", r.get("eng_status"),
@@ -140,8 +152,8 @@ public class ChatService {
 
     // ---------- 訊息 ----------
     private static final String MESSAGE = """
-            SELECT m.id, m.conversation_id "conversationId", m.kind, CASE WHEN m.deleted_at IS NULL THEN m.body ELSE '' END body,
-                   (m.deleted_at IS NOT NULL) deleted, m.sender_id "senderId", u.name "senderName", m.client_id "clientId", m.created_at "createdAt"
+            SELECT m.id, m.conversation_id "conversationId", m.kind, CASE WHEN m.deleted_at IS NULL AND m.removed_at IS NULL THEN m.body ELSE '' END body,
+                   (m.deleted_at IS NOT NULL) deleted, (m.removed_at IS NOT NULL) removed, m.sender_id "senderId", u.name "senderName", m.client_id "clientId", m.created_at "createdAt"
             FROM messages m LEFT JOIN users u ON u.id = m.sender_id\s""";
 
     private Map<String, Object> membership(int convId, int uid, boolean lock) {
@@ -182,6 +194,12 @@ public class ChatService {
             if (sent != null) return sent;
         }
         if (Boolean.TRUE.equals(mem.get("read_only"))) throw ApiException.conflict("READ_ONLY", "這個對話已經結束，不能再傳訊息");
+        verification.require(uid);                                     // FR-01：驗證信箱之後才能傳訊息
+        if ("TALK".equals(mem.get("kind"))) {                          // FR-19：洽談對話的兩人之間有封鎖就不能傳
+            Integer peer = db.scalar(Integer.class, "SELECT user_id FROM conversation_members WHERE conversation_id = :c AND user_id <> :u ORDER BY joined_at LIMIT 1", "c", convId, "u", uid);
+            if (peer != null && blocks.between(uid, peer))
+                throw new ApiException(403, "BLOCKED", blocks.byMe(uid, peer) ? "你已封鎖對方，解除封鎖後才能傳訊息" : "目前無法傳訊息給對方");
+        }
         Integer rate = db.scalar(Integer.class, "SELECT value FROM system_params WHERE key = 'message_rate_per_minute'");
         int perMinute = rate == null ? 30 : rate;
         if (perMinute > 0 && db.count("SELECT count(*) FROM messages WHERE sender_id = :u AND created_at > :t", "u", uid, "t", Db.ts(clock.instant().minusSeconds(60))) >= perMinute)

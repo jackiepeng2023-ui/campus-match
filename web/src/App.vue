@@ -17,7 +17,9 @@
     </header>
     <div v-if="store.user && rt.state === 'polling'" class="offline" role="status">即時連線中斷，先改成每 10 秒更新一次，正在重新連線。</div>
 
-    <main :class="store.user ? ['page', { fabpad: showAi }] : ''"><router-view :key="viewKey" /><SiteFooter v-if="!route.path.startsWith('/messages')" /></main>
+    <main :class="store.user ? ['page', { fabpad: showAi }] : ''">
+      <p v-if="student && store.user.emailVerified === false && route.path !== '/account'" class="verify-bar small" role="status">還沒驗證信箱：驗證之前不能申請、邀請與傳訊息。<router-link to="/account?tab=settings">去驗證 ›</router-link></p>
+      <router-view :key="viewKey" /><SiteFooter v-if="!route.path.startsWith('/messages')" /></main>
 
     <nav class="tabbar" v-if="store.user" aria-label="主選單">
       <router-link v-for="t in tabs" :key="t.to" :to="t.to" :class="{ on: t.on }"><Ico :name="t.icon" :size="22" />{{ t.label }}<span v-if="t.badge" class="badge">{{ t.badge }}</span></router-link>

@@ -16,6 +16,9 @@ import org.springframework.web.socket.handler.TextWebSocketHandler;
 import tw.edu.fcu.campus.common.Current;
 import tw.edu.fcu.campus.config.JwtService;
 import tw.edu.fcu.campus.notify.NotificationService;
+import tw.edu.fcu.campus.safety.AccountGuard;
+import tw.edu.fcu.campus.safety.AccountStatus;
+import tw.edu.fcu.campus.safety.SafetyService.AccountSuspended;
 
 import java.util.Collection;
 import java.util.LinkedHashSet;
@@ -46,6 +49,8 @@ public class PushGateway extends TextWebSocketHandler {
     private final JwtService jwt;
     private final ObjectMapper json;
     private final NotificationService notify;
+    private final AccountStatus status;
+    private final AccountGuard guard;
     /** 連線編號 → 可以同時被多個執行緒寫入的連線 */
     private final Map<String, WebSocketSession> sessions = new ConcurrentHashMap<>();
     /** 使用者編號 → 他已通過驗證的連線，依建立先後（一個人可以開好幾個分頁） */
@@ -54,7 +59,9 @@ public class PushGateway extends TextWebSocketHandler {
         Thread t = new Thread(r, "ws-auth-timer"); t.setDaemon(true); return t;
     });
 
-    public PushGateway(JwtService jwt, ObjectMapper json, NotificationService notify) { this.jwt = jwt; this.json = json; this.notify = notify; }
+    public PushGateway(JwtService jwt, ObjectMapper json, NotificationService notify, AccountStatus status, AccountGuard guard) {
+        this.jwt = jwt; this.json = json; this.notify = notify; this.status = status; this.guard = guard;
+    }
 
     @PreDestroy void stop() { timer.shutdownNow(); }
 
@@ -79,6 +86,11 @@ public class PushGateway extends TextWebSocketHandler {
                 Current.Principal p;
                 try { p = jwt.parse(node.path("token").asText("")); }
                 catch (Exception e) { write(s, Map.of("type", "error", "code", "UNAUTHORIZED", "message", "登入已失效，請重新登入")); close(s, UNAUTHORIZED); return; }
+                var st = status.of(p.id());                                // 停權或已刪除的帳號不能連線（FR-24）
+                if (st.gone() || st.suspended()) {
+                    write(s, st.suspended() ? suspendedFrame(st.reason()) : Map.of("type", "error", "code", "UNAUTHORIZED", "message", "登入已失效，請重新登入"));
+                    close(s, UNAUTHORIZED); return;
+                }
                 s.getAttributes().put(UID, p.id());
                 // 登記與移除都在同一個鍵的 compute 裡做，兩邊同時發生也不會把連線加進已經被丟掉的清單
                 List<WebSocketSession> mine = byUser.compute(p.id(), (k, list) -> {
@@ -120,6 +132,21 @@ public class PushGateway extends TextWebSocketHandler {
     private void write(WebSocketSession s, Object payload) {
         try { s.sendMessage(new TextMessage(json.writeValueAsString(payload))); }
         catch (Exception e) { log.debug("WebSocket 送出失敗，關閉連線：{}", e.toString()); close(s, CloseStatus.SERVER_ERROR); }
+    }
+
+    /** 停權提交之後：這個人所有的即時連線立刻斷開（之後重新連線也會被擋） */
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    public void onSuspended(AccountSuspended e) {
+        List<WebSocketSession> mine = byUser.get(e.userId());
+        if (mine == null) return;
+        Map<String, Object> frame = suspendedFrame(status.of(e.userId()).reason());
+        for (WebSocketSession s : List.copyOf(mine)) { write(s, frame); close(s, UNAUTHORIZED); }
+    }
+
+    /** 和 API 回的 403 一樣：訊息、原因與聯絡信箱 */
+    private Map<String, Object> suspendedFrame(String reason) {
+        var ex = guard.suspended(reason);
+        return Map.of("type", "error", "code", ex.code, "message", ex.getMessage(), "reasons", ex.reasons);
     }
 
     // ---------- 推送 ----------

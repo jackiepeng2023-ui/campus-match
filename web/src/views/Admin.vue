@@ -6,10 +6,8 @@
     <p class="sub">權重、係數、等級門檻、參數都在資料表裡，改了立即生效；AI 擷取的資料、學生自述的證據在這裡核准與驗證；AI 助理的評測指標與操作軌跡也在這裡（D37、D38、D41、D53–D57）。</p>
     <div class="grid grid-2">
       <div class="card">
-        <h3>排序權重（總和須為 1.0）</h3>
-        <table><tr v-for="w in p.weights" :key="w.key"><td>{{ w.label }}（{{ w.key }}）</td><td><input v-model.number="weights[w.key]" type="number" step="0.05" min="0" max="1" style="max-width:100px" /></td></tr></table>
-        <div class="row between" style="margin-top:8px"><span class="sub small">目前總和 {{ sum.toFixed(2) }}</span><button class="btn sm" @click="save">儲存權重</button></div>
-        <h3 style="margin-top:16px">可信度係數（依相符度平均）</h3>
+        <p class="sub small" style="margin-top:0">排序權重改在下面的「排序權重調整器」：可以先預覽名次的變化，儲存要寫原因（FR-26）。</p>
+        <h3 style="margin-top:8px">可信度係數（依相符度平均）</h3>
         <table><tr><th>相符度</th><th>係數</th></tr><tr v-for="c in p.credibility" :key="c.matchLevel"><td>{{ c.matchLevel === 0 ? '尚無互評' : c.matchLevel }}</td><td><input v-model.number="cred[c.matchLevel]" type="number" step="0.1" min="0" max="1" style="max-width:100px" /></td></tr></table>
         <h3 style="margin-top:16px">系統參數</h3>
         <table><tr v-for="s in p.params" :key="s.key"><td class="small">{{ s.label }}</td><td><input v-model.number="params[s.key]" type="number" style="max-width:100px" /></td></tr></table>
@@ -39,6 +37,8 @@
         <div class="card"><h3>推薦品質</h3><div class="stat-grid"><div class="stat"><div class="k">被核准人數</div><div class="v">{{ q.accepted }}</div></div><div class="stat"><div class="k">在推薦快照中</div><div class="v">{{ q.inSnapshot }}</div></div><div class="stat"><div class="k">平均名次</div><div class="v">{{ q.avgRank ?? '—' }}</div></div><div class="stat"><div class="k">前 5 名內</div><div class="v">{{ q.top5 }}</div></div></div><p class="sub small">快照只記錄發案方「查看推薦」後的名單；歷史種子案件未經推薦，因此不在快照中。</p></div>
       </div>
     </div>
+    <ReportsAdmin ref="reportsPanel" style="margin-top:16px" />
+    <WeightsAdmin ref="weightsPanel" style="margin-top:16px" />
     <div class="grid grid-2" style="margin-top:16px">
       <div class="card"><h3>技能供需缺口 <span class="sub small">供給 = 中階以上的人數；需求 = 招募中尚缺名額</span></h3><canvas ref="gapEl" height="300"></canvas></div>
       <div class="card"><h3>跨學院合作網絡 <span class="sub small">成案成員兩兩一組的學院組合（專題目的的直接證據）</span></h3>
@@ -194,8 +194,10 @@ import { store, labels, fmtTime } from '../store'
 import { td, isEn } from '../i18n'
 import CompetitionForm from '../components/CompetitionForm.vue'
 import CrawlPanel from '../components/CrawlPanel.vue'
+import WeightsAdmin from '../components/WeightsAdmin.vue'
+import ReportsAdmin from '../components/ReportsAdmin.vue'
 Chart.register(BarController, BarElement, CategoryScale, LinearScale, Tooltip, Legend)
-const p = ref(null), weights = ref({}), cred = ref({}), params = ref({}), clock = ref({}), mail = ref({}), jobs = ref(''), q = ref({}), network = ref([]), logs = ref([])
+const p = ref(null), cred = ref({}), params = ref({}), clock = ref({}), mail = ref({}), jobs = ref(''), q = ref({}), network = ref([]), logs = ref([])
 const cs = ref(null), csTab = ref('pending'), csQ = ref(''), pending = ref([]), progQ = ref('')
 const nc = ref({ departmentId: null, name: '', degree: 'BACHELOR', entryYear: null, requirement: 'ELECTIVE', gradeYear: null, term: null, credits: null, skillIds: [] })
 async function loadCourses() { await store.loadMeta(); cs.value = await get('/admin/courses/summary'); if (!nc.value.entryYear) nc.value.entryYear = store.meta.currentAcademicYear; await loadPending() }
@@ -210,10 +212,9 @@ async function decide(m, ok) {
 async function addCourse() { try { await post('/admin/courses', nc.value); store.notify('已新增科目', 'success'); nc.value.name = ''; nc.value.skillIds = []; await loadCourses() } catch (e) { store.notify(e.message, 'error') } }
 const funnelEl = ref(null), gapEl = ref(null)
 let funnelChart, gapChart
-const sum = computed(() => Object.values(weights.value).reduce((a, b) => a + (+b || 0), 0))
 async function load() {
   p.value = await get('/admin/params')
-  p.value.weights.forEach(w => weights.value[w.key] = +w.value); p.value.credibility.forEach(c => cred.value[c.matchLevel] = +c.coefficient); p.value.params.forEach(s => params.value[s.key] = s.value); p.value.levelBands.forEach(b => bands.value[b.degreeGroup + b.tier] = b.minScore)
+  p.value.credibility.forEach(c => cred.value[c.matchLevel] = +c.coefficient); p.value.params.forEach(s => params.value[s.key] = s.value); p.value.levelBands.forEach(b => bands.value[b.degreeGroup + b.tier] = b.minScore)
   clock.value = await get('/admin/clock'); mail.value = await get('/admin/mail'); q.value = await get('/analytics/recommendation-quality'); network.value = await get('/analytics/network'); logs.value = await get('/admin/event-logs?limit=40')
   const funnel = await get('/analytics/funnel'), gap = (await get('/analytics/skill-gap')).slice(0, 12)
   await nextTick()
@@ -273,10 +274,11 @@ async function searchCourses() { if (exQ.value.trim().length < 2) return; exCour
 async function mapCourse(c) { exBusy.value = true; try { exResult.value = await post('/admin/extract/course-skills', { courseId: c.id }); await Promise.all([loadExtract(), loadCourses(), searchCourses()]) } catch (e) { store.notify(e.message, 'error') } finally { exBusy.value = false } }
 async function extractComp() { exBusy.value = true; try { const c = await post('/admin/extract/competition', { text: exText.value, sourceUrl: exUrl.value }); store.notify(`已建立草稿「${c.name}」，請在競賽資料庫核對後核准`, 'success'); exText.value = ''; exUrl.value = ''; await loadCatalog() } catch (e) { store.notify(e.message, 'error') } finally { exBusy.value = false } }
 async function trace(id) { const t = await get(`/assistant/sessions/${id}/trace`); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(t, null, 2)], { type: 'application/json' })); a.download = `agent-trace-${id}.json`; a.click() }
-async function save() { try { await put('/admin/params', { weights: weights.value, credibility: cred.value, params: params.value }); store.notify('已儲存，推薦名單重新查詢即套用', 'success'); await load() } catch (e) { store.notify(e.message, 'error') } }
+async function save() { try { await put('/admin/params', { credibility: cred.value, params: params.value }); store.notify('已儲存，推薦名單重新查詢即套用', 'success'); await load() } catch (e) { store.notify(e.message, 'error') } }
 async function advance(h) { try { const r = await post('/admin/clock', { hours: h }); jobs.value = JSON.stringify(r, null, 1); store.notify('時間已快轉 ' + h + ' 小時並執行排程', 'success'); await load() } catch (e) { store.notify(e.message, 'error') } }
 async function resetClock() { await post('/admin/clock/reset'); jobs.value = ''; await load() }
-async function reset() { if (!confirm('重建 schema 與 50 位示範學生？所有操作紀錄會清除。')) return; await post('/admin/reset'); store.notify('已重置', 'success'); await load() }
+const weightsPanel = ref(null), reportsPanel = ref(null)
+async function reset() { if (!confirm('重建 schema 與 50 位示範學生？所有操作紀錄會清除。')) return; await post('/admin/reset'); store.notify('已重置', 'success'); await load(); weightsPanel.value?.load(); reportsPanel.value?.load() }
 onMounted(async () => { await load(); await loadCourses(); await Promise.all([loadEvidence(), loadCatalog(), loadMetrics(), loadExtract(), loadAi()]) })
 onBeforeUnmount(() => { funnelChart?.destroy(); gapChart?.destroy() })
 </script>

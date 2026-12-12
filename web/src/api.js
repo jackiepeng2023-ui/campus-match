@@ -22,11 +22,18 @@ export async function api(method, path, body) {
   const data = await res.json().catch(() => null)
   if (!res.ok) {
     if (res.status === 401 && !path.startsWith('/auth/')) { setToken(null); location.hash = '#/login' }
+    if (res.status === 403 && data && data.code === 'ACCOUNT_SUSPENDED' && !path.startsWith('/auth/')) suspended(data.message, data.reasons)
     const err = new Error(td((data && data.message) || `HTTP ${res.status}`))      // 伺服器的錯誤訊息是中文；英文介面在這裡換成英文（查不到就維持原文）
     err.status = res.status; err.code = data && data.code; err.reasons = (data && data.reasons) || []
     throw err
   }
   return data
+}
+/** 帳號被停權（FR-24）：清掉登入憑證，回登入頁，把原因留給登入頁顯示 */
+export function suspended(message, reasons) {
+  setToken(null)
+  try { sessionStorage.setItem('loginNotice', [td(message || '這個帳號已經停權，暫時不能使用'), ...(reasons || []).map(td)].join(' ')) } catch { /* 存不了就只回登入頁 */ }
+  location.hash = '#/login'
 }
 /** WebSocket 端點：和 API 同一個主機；用 VITE_API_BASE 指到別的主機時跟著換 */
 export function wsUrl() {

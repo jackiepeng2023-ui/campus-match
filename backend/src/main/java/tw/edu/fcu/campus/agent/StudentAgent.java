@@ -11,6 +11,7 @@ import tw.edu.fcu.campus.ranking.RankingService;
 import tw.edu.fcu.campus.ranking.RankingService.SkillSet;
 import tw.edu.fcu.campus.ranking.RankingService.UserRow;
 import tw.edu.fcu.campus.user.StatsService;
+import tw.edu.fcu.campus.safety.Blocks;
 
 import java.sql.Date;
 import java.time.LocalDate;
@@ -34,9 +35,10 @@ public class StudentAgent {
     private final CatalogService catalog;
     private final RankingService ranking;
     private final StatsService stats;
+    private final Blocks blocks;
 
-    public StudentAgent(Db db, CatalogService catalog, RankingService ranking, StatsService stats) {
-        this.db = db; this.catalog = catalog; this.ranking = ranking; this.stats = stats;
+    public StudentAgent(Db db, CatalogService catalog, RankingService ranking, StatsService stats, Blocks blocks) {
+        this.db = db; this.catalog = catalog; this.ranking = ranking; this.stats = stats; this.blocks = blocks;
     }
 
     public record Req(Integer competitionId, Integer caseId, List<NeedIn> skills, List<Integer> memberIds, Integer hoursPerWeek, Integer seats, Integer limit) {}
@@ -123,7 +125,8 @@ public class StudentAgent {
 
     public Map<String, Object> recommend(int uid, Req req) {
         Ctx ctx = context(uid, req);
-        List<UserRow> users = ranking.loadStudents(null);
+        Set<Integer> hidden = blocks.related(uid);                       // FR-19：有封鎖關係的人不推薦
+        List<UserRow> users = ranking.loadStudents(null).stream().filter(u -> !hidden.contains(u.id())).toList();
         Map<Integer, UserRow> byId = users.stream().collect(Collectors.toMap(UserRow::id, u -> u));
         UserRow me = byId.get(uid);
         if (me == null) throw ApiException.forbidden("只有學生帳號可以使用組隊推薦");

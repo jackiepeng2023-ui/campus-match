@@ -63,6 +63,8 @@
                 </template>
                 <ConfirmButton v-else-if="conv.engagement.status === 'PENDING'" :question="conv.engagement.direction === 'INVITE' ? '要取消這筆邀請嗎？' : '要取消這筆申請嗎？'" :yes="conv.engagement.direction === 'INVITE' ? '取消邀請' : '取消申請'" :disabled="busy" @confirm="respond('withdraw')">{{ conv.engagement.direction === 'INVITE' ? '取消邀請' : '取消申請' }}</ConfirmButton>
                 <router-link :to="'/teams/' + conv.team.id" class="btn sm white">看隊伍</router-link>
+                <button v-if="conv.blockedByMe" id="btn-unblock" type="button" class="btn sm white" :disabled="busy" @click="unblock">解除封鎖</button>
+                <ConfirmButton v-else id="btn-block" question="封鎖後，兩人不能互相申請、邀請或傳訊息；對方不會收到通知。" yes="封鎖" danger :disabled="busy" @confirm="block">封鎖</ConfirmButton>
               </template>
             </div>
           </div>
@@ -81,7 +83,8 @@
               <div v-else-if="m.kind === 'SYSTEM'" class="im-sys">{{ m.body }}<span class="t">{{ clock(m.createdAt) }}</span></div>
               <div v-else class="im-msg" :class="{ mine: m.senderId === store.user.id, sending: m.state === 'sending', failed: m.state === 'failed' }">
                 <span class="by">{{ m.senderId === store.user.id ? '你' : m.senderName }} · {{ m.state === 'sending' ? '傳送中' : m.state === 'failed' ? '沒有送出' : clock(m.createdAt) }}</span>
-                <p class="bubble">{{ m.deleted ? '（這則訊息已過保存期限）' : asIs(m.body) }}</p>
+                <p class="bubble">{{ m.removed ? '（這則訊息已被管理員移除）' : m.deleted ? '（這則訊息已過保存期限）' : asIs(m.body) }}</p>
+                <button v-if="canReport(m)" type="button" class="btn tiny white msg-report" :aria-label="'檢舉 ' + m.senderName + ' 的這則訊息'" @click="openReport(m)">檢舉</button>
                 <span v-if="m.state === 'failed'" class="row small" style="gap:6px"><span class="urgent">{{ m.error }}</span><button type="button" class="btn tiny white" @click="resend(m)">再送一次</button><button type="button" class="btn tiny white" @click="drop(m)">刪掉</button></span>
               </div>
             </template>
@@ -89,11 +92,26 @@
           </div>
 
           <div v-if="noteText" class="im-note">{{ noteText }}</div>
-          <form v-if="!conv.readOnly" class="im-foot" @submit.prevent="send">
+          <form v-if="canSend" class="im-foot" @submit.prevent="send">
             <label style="flex:1;margin:0"><span class="sr">輸入訊息</span>
               <textarea ref="inputEl" v-model="draft" rows="1" maxlength="2000" :placeholder="wide ? '輸入訊息…（Enter 傳送，Shift＋Enter 換行）' : '輸入訊息…'" @keydown.enter.exact="onEnter"></textarea></label>
             <button class="btn" :disabled="!draft.trim()">傳送</button>
           </form>
+
+          <Modal v-if="reporting" title="檢舉這則訊息" @close="reporting = null">
+            <p class="small">管理員只會看到這一則訊息、誰傳的與你選的原因，看不到整段對話；對方不會知道是誰檢舉的。</p>
+            <p class="bubble small" style="margin:10px 0;white-space:pre-wrap">{{ asIs(reporting.body) }}</p>
+            <fieldset style="border:0;padding:0;margin:0">
+              <legend class="strong small">原因</legend>
+              <label v-for="r in REPORT_REASONS" :key="r.key" class="row small" style="gap:6px;margin:6px 0"><input v-model="report.reason" type="radio" name="report-reason" :value="r.key" />{{ r.label }}</label>
+            </fieldset>
+            <label class="small">補充說明（選填，最多 300 字）<textarea v-model="report.note" rows="3" maxlength="300"></textarea></label>
+            <label v-if="conv.kind === 'TALK' && !conv.blockedByMe" class="row small" style="gap:6px"><input v-model="report.block" type="checkbox" />同時封鎖對方</label>
+            <div class="row" style="margin-top:12px">
+              <button id="btn-send-report" type="button" class="btn" :disabled="busy || !report.reason" @click="submitReport">送出檢舉</button>
+              <button type="button" class="btn white" @click="reporting = null">取消</button>
+            </div>
+          </Modal>
         </template>
       </div>
     </div>
@@ -102,7 +120,7 @@
 <script setup>
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { get, post, serverNow } from '../api'
+import { get, post, del, serverNow } from '../api'
 import { store, labels, engLabel, initial, grade, shortTime, clock, statusTag, hoursLeft, monthDay } from '../store'
 import { isEn, keep, asIs, td } from '../i18n'
 import { onEvent } from '../realtime'
@@ -110,6 +128,7 @@ import Ico from '../components/Ico.vue'
 import ConfirmButton from '../components/ConfirmButton.vue'
 import RegistrationTrack from '../components/RegistrationTrack.vue'
 import Squirrel from '../components/Squirrel.vue'
+import Modal from '../components/Modal.vue'
 
 const route = useRoute(), router = useRouter()
 const currentId = computed(() => route.params.id ? +route.params.id : null)
@@ -142,6 +161,7 @@ const subline = (c) => c.kind === 'TEAM' ? `${c.competition?.name || ''} · ${c.
 function previewOf(c) {
   const m = c.lastMessage
   if (!m) return ''
+  if (m.removed) return '（訊息已被管理員移除）'
   if (m.deleted) return '（訊息已過保存期限）'
   return m.kind === 'SYSTEM' ? td(m.body) : `${m.senderId === store.user.id ? '你' : m.senderName}：${asIs(m.body)}`
 }
@@ -226,7 +246,7 @@ function onEnter(e) { if (e.isComposing) return; e.preventDefault(); send() }   
 const newClientId = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2)).slice(0, 40)
 function send() {
   const body = draft.value.trim()
-  if (!body || !conv.value || conv.value.readOnly) return
+  if (!body || !conv.value || !canSend.value) return
   const temp = { id: 'tmp-' + newClientId(), kind: 'TEXT', body, senderId: store.user.id, senderName: store.user.name, createdAt: new Date(serverNow()).toISOString(), state: 'sending' }
   temp.clientId = temp.id.slice(4)
   msgs.value = [...msgs.value, temp]; draft.value = ''; toBottom()
@@ -237,7 +257,8 @@ async function deliver(temp, convId) {
   catch (e) {
     const i = msgs.value.findIndex(x => x.id === temp.id)
     if (i >= 0) msgs.value.splice(i, 1, { ...temp, state: 'failed', error: e.message })
-    if (e.code === 'READ_ONLY') refresh()
+    if (e.code === 'READ_ONLY' || e.code === 'BLOCKED') refresh()
+    if (e.code === 'EMAIL_NOT_VERIFIED') store.loadMe()
   }
 }
 function resend(m) {                                                                 // 用同一個 clientId 重送：伺服器已經收到的話不會變成兩則
@@ -246,6 +267,32 @@ function resend(m) {                                                            
   deliver(again, conv.value.id)
 }
 const drop = (m) => { msgs.value = msgs.value.filter(x => x.id !== m.id) }
+
+// ---------- 檢舉與封鎖（FR-19） ----------
+const canSend = computed(() => !!conv.value && !conv.value.readOnly && conv.value.canMessage !== false && store.user.emailVerified !== false)
+const REPORT_REASONS = [{ key: 'HARASSMENT', label: '騷擾或攻擊' }, { key: 'SPAM', label: '廣告或洗版' }, { key: 'INAPPROPRIATE', label: '不當內容' }, { key: 'OTHER', label: '其他' }]
+const reporting = ref(null), report = ref({ reason: '', note: '', block: false })
+const canReport = (m) => m.kind === 'TEXT' && typeof m.id === 'number' && m.senderId && m.senderId !== store.user.id && !m.removed && !m.deleted
+function openReport(m) { reporting.value = m; report.value = { reason: '', note: '', block: false } }
+async function submitReport() {
+  busy.value = true
+  try {
+    const r = await post(`/messages/${reporting.value.id}/report`, { reason: report.value.reason, note: report.value.note.trim(), block: report.value.block })
+    reporting.value = null
+    store.notify(r.blocked ? '已送出檢舉，也封鎖了對方。管理員會處理' : '已送出檢舉，管理員會處理', 'success')
+    if (r.blocked) { await refresh(); store.loadConversations() }
+  } catch (e) { store.notify(e.message, 'error') } finally { busy.value = false }
+}
+async function block() {
+  busy.value = true
+  try { await post(`/users/${conv.value.peer.id}/block`); store.notify('已封鎖。可以在「帳號設定」的封鎖名單解除', 'success'); await refresh(); store.loadConversations() }
+  catch (e) { store.notify(e.message, 'error') } finally { busy.value = false }
+}
+async function unblock() {
+  busy.value = true
+  try { await del(`/users/${conv.value.peer.id}/block`); store.notify('已解除封鎖', 'success'); await refresh() }
+  catch (e) { store.notify(e.message, 'error') } finally { busy.value = false }
+}
 
 // ---------- 申請與邀請的回覆 ----------
 async function respond(what) {
@@ -256,7 +303,10 @@ async function respond(what) {
 const noteText = computed(() => {
   const c = conv.value
   if (!c) return ''
+  if (c.blockedByMe) return '你已封鎖對方：兩人之間不能互相申請、邀請或在這裡傳訊息。'
   if (c.readOnly) return c.kind === 'TEAM' ? '隊伍已經結束，這個群組只能看、不能再傳訊息。' : '這個對話已經結束，不能再傳訊息。'
+  if (c.canMessage === false) return '目前無法傳訊息給對方。'
+  if (store.user.emailVerified === false) return '驗證信箱之後才能傳訊息：到「帳號設定」重新寄驗證信。'
   if (c.kind !== 'TALK' || c.engagement.status !== 'PENDING') return ''
   return c.engagement.role === 'RESPONDER' ? (c.isOwner ? `接受後，${c.peer?.name} 會加入隊伍群組；婉拒後這個對話改成唯讀。還有 ${hoursLeft(c.engagement.dueAt)} 小時可以回覆。`
       : `接受後，你會加入隊伍群組；婉拒後這個對話改成唯讀。還有 ${hoursLeft(c.engagement.dueAt)} 小時可以回覆。`)

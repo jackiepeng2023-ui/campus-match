@@ -44,6 +44,8 @@ struct LoginView: View {
     @State private var error = ""
     @State private var showServer = false
     @State private var form = RegisterForm()
+    /// 帳號被停權時帶回來的原因（FR-24）：顯示在錯誤訊息的位置一次
+    private func showNotice() { if let n = app.loginNotice { error = n; app.loginNotice = nil } }
 
     /// 示範帳號（點一下帶入帳號；密碼是部署時設定的示範密碼，App 不內建）
     private let demos: [(account: String, label: String)] = [
@@ -87,7 +89,8 @@ struct LoginView: View {
         .onChange(of: mode) { _, _ in error = "" }
         .fomoModal(isPresented: $showServer, title: L("API 伺服器設定")) { ServerSettingsView { showServer = false } }
         .devOpen("server", $showServer)
-        .onAppear { if DevShots.flag("register") { mode = .register } }
+        .onAppear { if DevShots.flag("register") { mode = .register }; showNotice() }
+        .onChange(of: app.loginNotice) { _, _ in showNotice() }
     }
 
     private var loginForm: some View {

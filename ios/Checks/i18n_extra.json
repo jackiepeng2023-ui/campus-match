@@ -15,6 +15,7 @@
  "你還沒開啟「AI 助理使用外部語言模型」的同意，所以這裡不會把資料送到外部的 AI。要用的話先到個人管理中心的「帳號設定」開啟；不開啟也可以用方式二自己複製去貼。": "You have not turned on consent for “AI assistant uses an external language model”, so nothing is sent to an external AI here. To use this, turn it on in “Account settings” in My account. Without it, you can still use option 2 and paste it yourself.",
  "儲存或分享紀錄檔": "Save or share the record file",
  "學號、姓名、Email、密碼都要填": "Student ID, name, email and password are all required",
+ "封鎖於 {0}": "Blocked on {0}",
  "已關閉": "Turned off",
  "年/月/日": "mm/dd/yyyy",
  "想找的技能最多選 {0} 項": "Pick at most {0} skills to look for",

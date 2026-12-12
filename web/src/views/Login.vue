@@ -68,7 +68,7 @@ import { store } from '../store'
 import Squirrel from '../components/Squirrel.vue'
 import LangSwitch from '../components/LangSwitch.vue'
 import ZhText from '../components/ZhText.vue'
-import { isEn, keep, asIs } from '../i18n'
+import { isEn, keep, asIs, td } from '../i18n'
 const router = useRouter()
 const mode = ref('login'), account = ref(''), password = ref(''), busy = ref(false), error = ref(''), meta = ref(null)
 const zhTerms = ref(false)                                     // 英文介面：同意內容切回中文原文來看
@@ -81,16 +81,18 @@ const baseDate = computed(() => (meta.value?.demoDate || '').replaceAll('-', '/'
 const sysDate = computed(() => meta.value?.now ? new Date(meta.value.now).toLocaleDateString('zh-TW', { timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit' }) : baseDate.value)
 const colleges = computed(() => { const m = {}; for (const d of meta.value?.departments || []) { (m[d.collegeId] ||= { id: d.collegeId, name: d.college, depts: [] }).depts.push(d) } return Object.values(m) })
 function syncEntryYear() { if (!entryTouched.value && meta.value) r.value.entryYear = meta.value.currentAcademicYear - ((r.value.year || 1) - 1) }
-onMounted(async () => { meta.value = await store.loadMeta(); r.value.departmentId = meta.value.departments[0]?.id || 1; syncEntryYear() })
+onMounted(async () => {
+  try { const n = sessionStorage.getItem('loginNotice'); if (n) { error.value = n; sessionStorage.removeItem('loginNotice') } } catch { /* 沒有就算了 */ }     // 帳號被停權時帶回來的原因（FR-24）
+  meta.value = await store.loadMeta(); r.value.departmentId = meta.value.departments[0]?.id || 1; syncEntryYear() })
 async function login() {
   busy.value = true; error.value = ''
   try { const res = await post('/auth/login', { account: account.value, password: password.value }); setToken(res.token); store.user = res.user; store.unread = res.user.unreadNotifications; await router.push(res.user.role === 'ADMIN' ? '/admin' : '/'); store.syncLocale() }      // 先換頁再對齊語言：要重新載入時，才會停在登入後的那一頁
-  catch (e) { error.value = e.message } finally { busy.value = false }
+  catch (e) { error.value = [e.message, ...(e.reasons || []).map(td)].join(' ') } finally { busy.value = false }
 }
 async function register() {
   if (r.value.openToInvite === null) { error.value = '請選擇要不要開放被邀請'; return }
   busy.value = true; error.value = ''
   try { const res = await post('/auth/register', r.value); setToken(res.token); store.user = res.user; await router.push('/profile?tab=edit&sec=skills'); store.syncLocale() }
-  catch (e) { error.value = e.message } finally { busy.value = false }
+  catch (e) { error.value = [e.message, ...(e.reasons || []).map(td)].join(' ') } finally { busy.value = false }
 }
 </script>

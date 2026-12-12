@@ -703,7 +703,7 @@ public class AssistantService {
                 + ((Number) t.get("cacheReadTokens")).doubleValue() * priceCacheRead + ((Number) t.get("outputTokens")).doubleValue() * priceOut) / 1_000_000;
         turns.put("estimatedCostUsd", Math.round(cost * 10000) / 10000.0);
         turns.put("costPerTurnUsd", n == 0 ? null : Math.round(cost / n * 10000) / 10000.0);
-        turns.put("priceNote", "以設定的單價估算：輸入 " + priceIn + "、寫入快取 " + priceCacheWrite + "、讀取快取 " + priceCacheRead + "、輸出 " + priceOut
+        turns.put("priceNote", "以設定的單價估算：輸入 " + priceIn + "、寫入快取 " + priceCacheWrite + "、讀取快取 " + priceCacheRead + "、輸出 " + priceOut      // i18n:skip 管理後台
                 + " 美元／百萬 token（APP_ANTHROPIC_PRICE_IN／CACHE_WRITE／CACHE_READ／OUT），實際以帳單為準");      // i18n:skip 管理後台
         out.put("turns", turns);
         out.put("stops", db.list("SELECT coalesce(stop, 'UNKNOWN') stop, mode, count(*) n FROM agent_messages WHERE role = 'assistant' AND status <> 'RUNNING' AND created_at >= :t GROUP BY 1, 2 ORDER BY 3 DESC", "t", since));

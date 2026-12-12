@@ -9,6 +9,7 @@ import tw.edu.fcu.campus.common.Current;
 import tw.edu.fcu.campus.config.DemoClock;
 import tw.edu.fcu.campus.notify.MailChannel;
 import tw.edu.fcu.campus.profile.SkillProfileService;
+import tw.edu.fcu.campus.safety.AccountStatus;
 
 import java.time.Duration;
 import java.util.LinkedHashMap;
@@ -28,6 +29,7 @@ public class AdminController {
     private final UserService users;
     private final SkillProfileService profile;
     private final MailChannel mail;
+    private final AccountStatus accounts;
     private final boolean demoClock;
 
     /** 會影響 Skill Profile 的參數：變更後全體重新盤點 */
@@ -35,8 +37,9 @@ public class AdminController {
             "case_evidence_min_match_x10", "case_confirm_match_x10");
 
     public AdminController(Db db, DemoClock clock, SchedulerService scheduler, DbInit dbInit, UserService users, SkillProfileService profile, MailChannel mail,
-                           @Value("${app.demo-clock}") boolean demoClock) {
-        this.db = db; this.clock = clock; this.scheduler = scheduler; this.dbInit = dbInit; this.users = users; this.profile = profile; this.mail = mail; this.demoClock = demoClock;
+                           AccountStatus accounts, @Value("${app.demo-clock}") boolean demoClock) {
+        this.db = db; this.clock = clock; this.scheduler = scheduler; this.dbInit = dbInit; this.users = users; this.profile = profile; this.mail = mail;
+        this.accounts = accounts; this.demoClock = demoClock;
     }
 
     @GetMapping("/params")
@@ -56,11 +59,8 @@ public class AdminController {
 
     @PutMapping("/params")
     public Map<String, Object> update(@RequestBody ParamsIn in) {
-        if (in.weights() != null) {
-            double sum = in.weights().values().stream().mapToDouble(Double::doubleValue).sum();
-            if (Math.abs(sum - 1.0) > 0.001) throw ApiException.badRequest("權重總和必須為 1.0（目前 " + sum + "）");
-            for (var e : in.weights().entrySet()) db.exec("UPDATE ranking_weights SET value = :v WHERE key = :k", "v", e.getValue(), "k", e.getKey());
-        }
+        // 權重改由權重調整器存（FR-26）：要寫原因、有變更紀錄、可以先預覽名次的變化
+        if (in.weights() != null) throw ApiException.badRequest("排序權重請用「權重調整器」儲存（要填寫原因）");
         if (in.credibility() != null) for (var e : in.credibility().entrySet()) db.exec("UPDATE credibility_coefficients SET coefficient = :v WHERE match_level = :k", "v", e.getValue(), "k", Integer.parseInt(e.getKey()));
         boolean reprofile = false;
         if (in.params() != null) for (var e : in.params().entrySet()) {
@@ -192,6 +192,7 @@ public class AdminController {
         clock.reset();
         dbInit.reload();
         mail.reset();
+        accounts.clear();                        // 使用者編號會重新發，帳號狀態的暫存跟著清掉
         return Map.of("ok", true, "now", clock.instant().toString());
     }
 

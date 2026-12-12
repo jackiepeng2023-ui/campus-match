@@ -461,3 +461,10 @@ html[lang="en"] .segment button { white-space: normal; }
   html[lang="en"] .subtabs { gap: 4px; }
   html[lang="en"] .subtabs button, html[lang="en"] .subtabs a { flex: 1 1 auto; padding: 10px 4px; white-space: normal; text-align: center; }
 }
+
+/* 信箱還沒驗證的提醒（FR-01） */
+.verify-bar { margin: 0 0 14px; padding: 8px 12px; border: 1.5px solid var(--line); border-radius: 10px; background: var(--paper, #fff8e6); }
+.verify-bar a { font-weight: 700; margin-left: 4px; }
+/* 訊息的「檢舉」按鈕：滑過或聚焦那一則才明顯 */
+.im-msg .msg-report { align-self: flex-start; opacity: .55; margin-top: 2px; }
+.im-msg:hover .msg-report, .im-msg .msg-report:focus-visible { opacity: 1; }

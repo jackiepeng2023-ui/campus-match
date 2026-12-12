@@ -16,6 +16,7 @@ notify/ApnsSender.java
 
 # 管理後台（第 5 批先做學生看得到的畫面；管理後台的英文另外處理）
 admin/
+ranking/WeightTuner.java         # 權重調整器（FR-26）：只在管理後台出現
 crawl/
 llm/ExtractService.java
 llm/ExtractController.java

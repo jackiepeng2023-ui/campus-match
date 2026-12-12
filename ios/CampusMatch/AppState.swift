@@ -49,6 +49,8 @@ final class AppState: ObservableObject {
     @Published var me: Me?
     @Published var meta: Meta?
     @Published var booting = true
+    /// 回到登入頁時要顯示的一句話（帳號被停權的原因）
+    @Published var loginNotice: String?
     @Published var toast: Toast?
     @Published var unread = 0
     @Published var conversations: [Conversation] = []

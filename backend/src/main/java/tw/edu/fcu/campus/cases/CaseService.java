@@ -12,6 +12,8 @@ import tw.edu.fcu.campus.config.DemoClock;
 import tw.edu.fcu.campus.notify.NotificationService;
 import tw.edu.fcu.campus.ranking.RankingEngine;
 import tw.edu.fcu.campus.ranking.RankingService;
+import tw.edu.fcu.campus.safety.Blocks;
+import tw.edu.fcu.campus.safety.EmailVerification;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -36,10 +38,12 @@ public class CaseService {
     private final NotificationService notify;
     private final RankingService ranking;
     private final ApplicationEventPublisher events;
+    private final Blocks blocks;
+    private final EmailVerification verification;
     private static final ZoneId TZ = ZoneId.of("Asia/Taipei");
 
-    public CaseService(Db db, DemoClock clock, NotificationService notify, RankingService ranking, ApplicationEventPublisher events) {
-        this.db = db; this.clock = clock; this.notify = notify; this.ranking = ranking; this.events = events;
+    public CaseService(Db db, DemoClock clock, NotificationService notify, RankingService ranking, ApplicationEventPublisher events, Blocks blocks, EmailVerification verification) {
+        this.db = db; this.clock = clock; this.notify = notify; this.ranking = ranking; this.events = events; this.blocks = blocks; this.verification = verification;
     }
 
     int param(String key, int dflt) {
@@ -349,13 +353,14 @@ public class CaseService {
         int caseId = Db.i(role.get("case_id")), ownerId = Db.i(role.get("owner_id"));
         if (!"OPEN".equals(role.get("status"))) throw ApiException.conflict("INVALID_STATE", "這支隊伍已經不在招募");
         if (in.message() != null && in.message().length() > 300) throw ApiException.badRequest("附的那句話最多 300 個字");
+        verification.require(actorId);                                  // FR-01：驗證信箱之後才能申請、邀請
         boolean invite = "INVITE".equals(in.direction());
         int joiner;
         if (invite) {
             if (actorId != ownerId) throw ApiException.forbidden("只有隊長可以邀請");
             if (in.userId() == null) throw ApiException.badRequest("邀請需指定 userId");
             joiner = in.userId();
-            Boolean open = db.scalar(Boolean.class, "SELECT open_to_invite FROM users WHERE id = :u AND role = 'STUDENT' AND deidentified_at IS NULL", "u", joiner);
+            Boolean open = db.scalar(Boolean.class, "SELECT open_to_invite FROM users WHERE id = :u AND role = 'STUDENT' AND deidentified_at IS NULL AND suspended_at IS NULL", "u", joiner);
             if (open == null) throw ApiException.notFound("找不到這位同學");
             if (!open) throw ApiException.blocked("這位同學目前不接受邀請", List.of("對方把「開放被邀請」關掉了；他自己仍然可以申請加入"));
             int pendingInvites = db.count("SELECT count(*) FROM engagements WHERE case_role_id = :r AND direction = 'INVITE' AND status = 'PENDING'", "r", roleId);
@@ -369,6 +374,9 @@ public class CaseService {
             if (maxPending > 0 && db.count("SELECT count(*) FROM engagements WHERE user_id = :u AND direction = 'APPLY' AND status = 'PENDING'", "u", joiner) >= maxPending)
                 throw ApiException.conflict("LIMIT", "等待回覆的申請已經有 " + maxPending + " 筆，先等對方回覆，或取消其中一筆");
         }
+        blocks.assertCanReach(actorId, invite ? joiner : ownerId, invite);       // FR-19：兩人之間有封鎖就不能申請或邀請
+        if (!invite && Boolean.TRUE.equals(db.scalar(Boolean.class, "SELECT suspended_at IS NOT NULL FROM users WHERE id = :u", "u", ownerId)))
+            throw ApiException.conflict("INVALID_STATE", "這支隊伍目前無法申請");
         RankingEngine.Result r = ranking.evaluateOne(roleId, joiner);
         if (!r.passed()) throw ApiException.blocked(invite ? "這位同學目前不符合條件，無法邀請" : "目前不符合這支隊伍的條件，無法申請", TeamService.plain(r.blockedBy(), invite));
         if (role.get("competition_id") != null) {
@@ -376,6 +384,7 @@ public class CaseService {
             catch (ApiException ex) { throw ApiException.blocked(invite ? "這位同學已經在這場比賽的另一支隊伍" : "你已經在這場比賽的另一支隊伍", List.of(ex.getMessage())); }
         }
 
+        var snapshot = ranking.prepareSnapshot(roleId, joiner, r);       // 建立之前算：建立之後這個人就變成「已在等待回覆」
         Instant now = clock.instant();
         Instant due = now.plusSeconds(param("response_hours", 72) * 3600L);
         Instant deadline = Db.instant(role.get("apply_deadline"));
@@ -384,6 +393,7 @@ public class CaseService {
                 INSERT INTO engagements (case_role_id, user_id, direction, status, message, score_snapshot, due_at, created_at)
                 VALUES (:r, :u, :d, 'PENDING', :m, :s, :due, :now) RETURNING id""",
                 "r", roleId, "u", joiner, "d", in.direction(), "m", in.message() == null ? "" : in.message().strip(), "s", r.score(), "due", Db.ts(due), "now", Db.ts(now));
+        ranking.saveSnapshot(snapshot, in.direction(), id);               // FR-23：申請、邀請的當下存一份推薦名單（不覆蓋舊的）
         String title = (String) role.get("title");
         if (invite) notify.notify(joiner, "INVITE", "收到組隊邀請", "「" + title + "」邀請你加入。可以先聊聊，再決定要不要接受", "/messages?e=" + id);
         else notify.notify(ownerId, "APPLY", "有人想加入你的隊伍", "有同學申請加入「" + title + "」。可以先聊聊，再決定要不要接受", "/messages?e=" + id);

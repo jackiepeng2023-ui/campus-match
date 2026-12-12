@@ -1,5 +1,5 @@
 {
- "version": "2026-12-11",
+ "version": "2026-12-13",
  "operator": {
   "name": "Jack Peng",
   "email": "jackiepeng2023@outlook.com"
@@ -39,6 +39,7 @@
          "帳號：姓名、學號、Email、密碼（只存無法還原的雜湊值）、學制、年級、系所、入學學年度、預計畢業日、介面語言。",
          "履歷與技能：修課成績、證照、作品集、得獎、技能自評與一句佐證、技能階級與可信狀態、關於我、頭像（從內建的松鼠圖裡選）、合作偏好、希望擔任的角色、可合作時段與每週時數、想參加的比賽。",
          "組隊與溝通：你開的隊伍、申請與邀請、站內訊息與隊伍群組的訊息、合作互評（標籤與留言）、通知。",
+         "安全與檢舉：信箱驗證的時間；你封鎖的人；你送出的檢舉（原因、補充說明、被檢舉那一則訊息的副本與處理結果）；帳號被停權時，停權的時間與原因。",
          "AI 助理：你和 AI 助理的對話、你對回覆按的讚或倒讚與寫的意見；每一次呼叫外部語言模型的用量（字數、耗時、成功與否，不含內容）。",
          "同意紀錄：你同意了哪一版條款、在什麼時間。",
          "操作紀錄：開隊、申請、接受、標記報名這類動作與時間，用來處理爭議與排查問題。",
@@ -56,7 +57,8 @@
          "你本人：全部。原始成績、技能分數與佐證的明細只有你看得到。",
          "其他登入的同學：姓名、系所、學制年級、技能階級與可信狀態、技能自評的一句佐證、關於我、頭像、合作偏好、希望擔任的角色、可合作時段與每週時數、合作互評的標籤、參加過的隊伍，以及你公開的證照、作品、得獎的名稱與日期（可以在「編輯履歷」關掉）。你開放被邀請時，隊長才找得到你、可以邀請你。他們看不到你的學號、Email、成績、分數與 AI 助理的對話。",
          "同一個對話或隊伍的成員：你在那裡傳的訊息，以及你申請時附的一句話。",
-         "營運者（管理員）：為了核對「已驗證」，看得到你送出的證照、作品、得獎的名稱、證明連結與自評分數；也看得到操作紀錄、AI 助理的用量統計與你寫給我們的回覆意見。管理介面看不到你的原始成績與 AI 助理的對話內容。但請注意：資料庫的管理者在技術上讀得到資料庫裡的所有資料，包括 AI 助理的對話與站內訊息；營運者只在處理你的請求、排查問題或法律要求時才會查看。"
+         "營運者（管理員）：為了核對「已驗證」，看得到你送出的證照、作品、得獎的名稱、證明連結與自評分數；也看得到操作紀錄、AI 助理的用量統計與你寫給我們的回覆意見。管理介面看不到你的原始成績與 AI 助理的對話內容。但請注意：資料庫的管理者在技術上讀得到資料庫裡的所有資料，包括 AI 助理的對話與站內訊息；營運者只在處理你的請求、排查問題或法律要求時才會查看。",
+         "檢舉處理：有人檢舉某一則訊息時，營運者看得到那一則訊息的內容、誰傳的、誰檢舉的與原因，看不到整段對話。被檢舉的人不會知道是誰檢舉的；你封鎖別人時，對方也不會收到通知。"
         ]
        },
        "外部服務只在下列情況收到資料：",
@@ -78,6 +80,7 @@
          "存到你刪除帳號為止。你在「帳號設定」刪除帳號時，個人資料立即去識別化並刪除。",
          "畢業後（依你的預計畢業日）3 個月去識別化、6 個月刪除（個人資料保護法第 11 條第 3 項）。",
          "刪除後還留著的：你在對話裡傳出的訊息仍留在對方的對話紀錄裡，名字顯示成「已離開的成員」；隊伍與合作互評的標籤留著，但不連到你的名字，互評的留言會刪掉；操作紀錄與同意紀錄留著（只連到已去識別化的帳號編號），用來處理爭議；AI 用量紀錄不再連到你。",
+         "檢舉與停權的紀錄（誰處理、什麼時候、結果）留著，用來處理爭議；你刪除帳號時，你寫的檢舉補充說明、以及別人檢舉你的訊息副本會清空，封鎖名單會刪除。",
          "存放地區：營運者管理的伺服器。目前是測試環境，正式上線前會在這裡寫明伺服器所在地區。使用 AI 助理時，另外在境外（Anthropic）處理。"
         ]
        }
@@ -198,6 +201,7 @@
          "Account: name, student number, email, password (only a one-way hash is stored), degree, year, department, entry year, expected graduation date, interface language.",
          "Resume and skills: course grades, certificates, portfolio, awards, skill self-assessments with a one-line note, skill levels and trust status, about me, avatar (chosen from the built-in squirrel pictures), teamwork preferences, roles you would like, available time slots and weekly hours, competitions you want to join.",
          "Teams and communication: teams you start, applications and invitations, in-app and team-group messages, peer reviews (tags and comments), notifications.",
+         "Safety and reports: when you verified your email; the people you block; reports you send (reason, details, a copy of the reported message and the outcome); if your account is suspended, when and why.",
          "AI assistant: your chats with the AI assistant, the thumbs up or down you give and the feedback you write; for each call to the external language model, its usage (token counts, time taken, success or failure — not the content).",
          "Consent records: which version of the terms you agreed to, and when.",
          "Activity records: actions such as starting a team, applying, accepting and marking as registered, with their times, used to resolve disputes and investigate problems.",
@@ -215,7 +219,8 @@
          "You: everything. Your raw grades, skill scores and evidence details are visible only to you.",
          "Other signed-in students: your name, department, degree and year, skill levels and trust status, the one-line note on a skill self-assessment, about me, avatar, teamwork preferences, roles you would like, available time slots and weekly hours, peer-review tags, teams you have been in, and the names and dates of the certificates, works and awards you make public (you can turn this off in “Edit resume”). Team leaders can find and invite you only when you are open to invitations. They cannot see your student number, email, grades, scores or AI assistant chats.",
          "Members of the same conversation or team: the messages you send there, and the line you attach when applying.",
-         "The operator (admins): to check “Verified”, the names, proof links and self-assessed scores of the certificates, works and awards you submit; also activity records, AI assistant usage statistics and the feedback you write to us. The admin console cannot show your raw grades or AI assistant chats. Please note, however, that whoever administers the database can technically read everything in it, including AI assistant chats and in-app messages; the operator looks only when handling your request, investigating a problem or when required by law."
+         "The operator (admins): to check “Verified”, the names, proof links and self-assessed scores of the certificates, works and awards you submit; also activity records, AI assistant usage statistics and the feedback you write to us. The admin console cannot show your raw grades or AI assistant chats. Please note, however, that whoever administers the database can technically read everything in it, including AI assistant chats and in-app messages; the operator looks only when handling your request, investigating a problem or when required by law.",
+         "Reports: when someone reports a message, the operator can see that one message, who sent it, who reported it and why, but not the rest of the conversation. The reported person isn't told who reported them, and people you block aren't notified."
         ]
        },
        "External services receive data only in these cases:",
@@ -237,6 +242,7 @@
          "Until you delete your account. When you delete your account in “Account settings”, your personal data is de-identified and deleted immediately.",
          "After graduation (based on your expected graduation date): de-identified after 3 months and deleted after 6 months (Personal Data Protection Act, Article 11(3)).",
          "What remains after deletion: messages you sent stay in the other members’ chat history, shown under the name “已離開的成員” (“former member”); teams and peer-review tags remain but are no longer linked to your name, and review comments are deleted; activity and consent records remain (linked only to the de-identified account number) to resolve disputes; AI usage records are no longer linked to you.",
+         "Records of reports and suspensions (who handled them, when, and the outcome) are kept to handle disputes. When you delete your account, the details you wrote in reports and copies of your messages that others reported are cleared, and your block list is deleted.",
          "Where: servers managed by the operator. This is currently a test environment; the server’s location will be stated here before the official launch. When you use the AI assistant, data is also processed outside Taiwan (Anthropic)."
         ]
        }
@@ -350,7 +356,8 @@
        {
         "list": [
          "請用你本人的資料註冊，一個人一個帳號。",
-         "請保管好你的密碼，不要把帳號轉讓或借給別人。發現帳號被別人使用，請馬上告訴我們。"
+         "請保管好你的密碼，不要把帳號轉讓或借給別人。發現帳號被別人使用，請馬上告訴我們。",
+         "平台有設定寄信時，註冊後請到信箱點驗證連結；驗證之前不能申請加入隊伍、邀請同學與傳訊息。"
         ]
        }
       ]
@@ -385,7 +392,7 @@
          "把在本平台看到的別人的個人資料外流。"
         ]
        },
-       "違反時，營運者可以刪除相關內容，或暫停、終止你的帳號。"
+       "違反時，營運者可以移除相關內容，或暫停（停權）、終止你的帳號；停權時會把原因寄到你的 Email，有疑問可以寫信說明。遇到不舒服的訊息，可以在那則訊息上按「檢舉」，也可以封鎖對方：封鎖之後兩人不能互相申請、邀請或在洽談對話傳訊息，也不會出現在對方的推薦名單與找同學裡。"
       ]
      },
      {
@@ -462,7 +469,8 @@
        {
         "list": [
          "Register with your own details; one account per person.",
-         "Keep your password safe, and do not transfer or lend your account to anyone. If you find someone else using your account, tell us right away."
+         "Keep your password safe, and do not transfer or lend your account to anyone. If you find someone else using your account, tell us right away.",
+         "If the platform sends email, open the verification link sent to your inbox after signing up. Until then you can't apply to teams, invite classmates or send messages."
         ]
        }
       ]
@@ -497,7 +505,7 @@
          "Leak other people’s personal data that you see on the platform."
         ]
        },
-       "If you break these rules, the operator may remove the content concerned, or suspend or close your account."
+       "If you break these rules, the operator may remove the content, or suspend or close your account. A suspension notice with the reason is sent to your email, and you can reply by email if you have questions. If a message bothers you, tap Report on it, or block the person: after blocking, neither of you can apply to or invite the other, or message the other in a one-to-one talk, and you won't appear in each other's recommendations or classmate lists."
       ]
      },
      {

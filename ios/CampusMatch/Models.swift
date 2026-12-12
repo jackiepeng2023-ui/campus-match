@@ -45,7 +45,10 @@ struct Me: Codable, Identifiable {
     let profile: Profile?; let committedHours: Int?; var locale: String?
     /// 這個帳號的信箱收不收得到通知信（示範與測試帳號的信箱不是真的）
     let emailNotifications: Bool?
+    /// FR-01：信箱驗證過沒有（沒驗證前不能申請、邀請、傳訊息）。舊伺服器沒有這一欄時當成已驗證
+    let emailVerified: Bool?
     var isAdmin: Bool { role == "ADMIN" }
+    var needsVerification: Bool { emailVerified == false }
 }
 
 struct MetaSkill: Codable, Identifiable { let id: Int; let name: String; let category: String; let description: String? }

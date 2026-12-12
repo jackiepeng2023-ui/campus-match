@@ -12,6 +12,8 @@ import tw.edu.fcu.campus.config.JwtService;
 import tw.edu.fcu.campus.notify.MailChannel;
 import tw.edu.fcu.campus.notify.NotificationService;
 import tw.edu.fcu.campus.profile.SkillProfileService;
+import tw.edu.fcu.campus.safety.AccountGuard;
+import tw.edu.fcu.campus.safety.EmailVerification;
 
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -27,9 +29,13 @@ public class UserService {
     private final NotificationService notify;
     private final SkillProfileService profile;
     private final MailChannel mail;
+    private final EmailVerification verification;
+    private final AccountGuard guard;
 
-    public UserService(Db db, PasswordEncoder encoder, JwtService jwt, StatsService stats, DemoClock clock, NotificationService notify, SkillProfileService profile, MailChannel mail) {
+    public UserService(Db db, PasswordEncoder encoder, JwtService jwt, StatsService stats, DemoClock clock, NotificationService notify, SkillProfileService profile, MailChannel mail,
+                       EmailVerification verification, AccountGuard guard) {
         this.db = db; this.encoder = encoder; this.jwt = jwt; this.stats = stats; this.clock = clock; this.notify = notify; this.profile = profile; this.mail = mail;
+        this.verification = verification; this.guard = guard;
     }
 
     // ---------- 註冊 / 登入 ----------
@@ -76,6 +82,7 @@ public class UserService {
         if (Boolean.TRUE.equals(in.aiConsent())) setAiConsent(id, true);
         if (Boolean.FALSE.equals(in.openToInvite())) db.exec("UPDATE users SET open_to_invite = FALSE WHERE id = :u", "u", id);
         notify.log(id, "user", id, "REGISTER", null);
+        verification.start(id);                  // FR-01：有寄信設定時寄驗證信（交易提交之後寄）；沒有時直接視為已驗證
         return Map.of("token", jwt.issue(id, "STUDENT", in.name().trim()), "user", me(id));
     }
 
@@ -87,6 +94,7 @@ public class UserService {
         if (u == null || !encoder.matches(in.password() == null ? "" : in.password(), (String) u.get("password_hash")))
             throw new ApiException(401, "BAD_CREDENTIALS", "帳號或密碼錯誤");
         int id = Db.i(u.get("id"));
+        guard.check(id);                         // FR-24：停權的帳號不能登入（密碼對了才說，不透露給不知道密碼的人）
         return Map.of("token", jwt.issue(id, (String) u.get("role"), (String) u.get("name")), "user", me(id));
     }
 
@@ -116,7 +124,8 @@ public class UserService {
         m.put("aiConsent", hasAiConsent(uid));
         m.put("profile", profileFields(uid));
         m.put("locale", db.scalar(String.class, "SELECT locale FROM users WHERE id = :u", "u", uid));      // 介面語言；null 表示還沒選過（D113）
-        m.put("emailNotifications", mail.reaches(uid));          // 通知信會不會寄到這個帳號的信箱（帳號設定的「通知」用它說明）
+        m.put("emailNotifications", mail.reaches(uid));
+        m.put("emailVerified", verification.verified(uid));     // FR-01：沒驗證前不能申請、邀請、傳訊息          // 通知信會不會寄到這個帳號的信箱（帳號設定的「通知」用它說明）
         m.put("stats", stats.of(uid).toMap());
         m.put("unreadNotifications", db.count("SELECT count(*) FROM notifications WHERE user_id = :u AND read_at IS NULL", "u", uid));
         return m;
@@ -412,6 +421,11 @@ public class UserService {
         db.exec("DELETE FROM user_availability WHERE user_id = :u", "u", uid);
         db.exec("DELETE FROM notifications WHERE user_id = :u", "u", uid);
         db.exec("DELETE FROM recommendations WHERE user_id = :u", "u", uid);
+        db.exec("DELETE FROM recommendation_snapshot_items WHERE user_id = :u", "u", uid);
+        db.exec("DELETE FROM email_verifications WHERE user_id = :u", "u", uid);
+        db.exec("DELETE FROM user_blocks WHERE blocker_id = :u OR blocked_id = :u", "u", uid);
+        db.exec("UPDATE message_reports SET message_body = '' WHERE sender_id = :u", "u", uid);       // 檢舉紀錄留著（誰處理、結果），內容與補充說明清掉
+        db.exec("UPDATE message_reports SET note = '' WHERE reporter_id = :u", "u", uid);
         db.exec("DELETE FROM wanted_competitions WHERE user_id = :u", "u", uid);
         db.exec("UPDATE competitions SET submitted_by = NULL WHERE submitted_by = :u", "u", uid);   // 投稿的比賽留著，不再連到本人
         db.exec("UPDATE reviews SET comment = NULL WHERE reviewee_id = :u OR reviewer_id = :u", "u", uid);

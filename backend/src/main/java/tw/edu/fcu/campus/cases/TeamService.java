@@ -11,6 +11,7 @@ import tw.edu.fcu.campus.config.DemoClock;
 import tw.edu.fcu.campus.notify.NotificationService;
 import tw.edu.fcu.campus.ranking.RankingEngine;
 import tw.edu.fcu.campus.ranking.RankingService;
+import tw.edu.fcu.campus.safety.Blocks;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -163,6 +164,8 @@ public class TeamService {
                 JOIN users u ON u.id = c.owner_id JOIN departments d ON d.id = u.department_id JOIN colleges col ON col.id = d.college_id
                 WHERE (CASE WHEN :mine THEN c.status IN ('OPEN','FORMED','IN_PROGRESS') AND EXISTS (SELECT 1 FROM case_members m WHERE m.case_id = c.id AND m.user_id = :uid)
                             ELSE c.status = 'OPEN' END)
+                  AND (:mine OR (u.suspended_at IS NULL AND NOT """ + Blocks.sql("c.owner_id", ":uid") + """
+                       ))     -- FR-19、FR-24：封鎖關係、停權的隊長，隊伍不出現在牆上
                   AND (cast(:comp AS int) IS NULL OR c.competition_id = :comp)
                   AND (cast(:skill AS int) IS NULL OR EXISTS (SELECT 1 FROM case_roles r JOIN case_role_skills rs ON rs.case_role_id = r.id WHERE r.case_id = c.id AND rs.skill_id = :skill))
                   AND (cast(:q AS text) IS NULL OR c.title ILIKE '%' || :q || '%' OR c.description ILIKE '%' || :q || '%' OR cp.name ILIKE '%' || :q || '%'

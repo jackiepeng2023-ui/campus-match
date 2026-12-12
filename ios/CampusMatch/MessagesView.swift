@@ -120,6 +120,8 @@ struct ChatView: View {
     @State private var loadingOld = false
     @State private var draft = ""
     @State private var busy = false
+    /// FR-19：正在檢舉的那一則（開著檢舉彈窗）
+    @State private var reporting: ChatMessage?
     @FocusState private var typing: Bool
     private let pageSize = 50
     /// 報名追蹤那一區的內容有多高（量出來的）。放得下就這麼高；放不下就只給剩下的高度，在自己那一區捲動
@@ -162,8 +164,8 @@ struct ChatView: View {
                     .onChange(of: typing) { _, on in if on { DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { withAnimation { proxy.scrollTo("bottom", anchor: .bottom) } } } }
                     .onAppear { proxy.scrollTo("bottom", anchor: .bottom) }
                 }
-                if !c.noteText.isEmpty { Para(c.noteText, 12, color: Fomo.muted).multilineTextAlignment(.center).block(.center).padding(.top, 2).padding(.bottom, 6) }      // .im-note
-                if !c.readOnly { composer }
+                if !note(c).isEmpty { Para(note(c), 12, color: Fomo.muted).multilineTextAlignment(.center).block(.center).padding(.top, 2).padding(.bottom, 6) }      // .im-note
+                if canSend(c) { composer }
             } else {
                 LoadingRow().frame(maxHeight: .infinity)
             }
@@ -175,7 +177,22 @@ struct ChatView: View {
             for await event in app.events() { await handle(event) }
         }
         .onDisappear { if app.activeConversation == conversationId { app.activeConversation = nil } }
+        .fomoModal(item: $reporting, head: { _ in H2(L("檢舉這則訊息")) }) { m in
+            ReportForm(message: m, canBlock: conv.map { !$0.isTeam && $0.blockedByMe != true } ?? false) { result in
+                reporting = nil
+                if result.blocked { Task { await refresh(); await app.loadConversations() } }
+            }
+        }
     }
+
+    /// 能不能傳訊息：對話沒結束、兩人之間沒有封鎖（FR-19）、信箱驗證過了（FR-01）
+    private func canSend(_ c: Conversation) -> Bool { !c.readOnly && c.canMessage != false && app.me?.needsVerification != true }
+    private func note(_ c: Conversation) -> String {
+        if c.noteText.isEmpty && !c.readOnly && app.me?.needsVerification == true { return L("驗證信箱之後才能傳訊息：到「帳號設定」重新寄驗證信。") }
+        return c.noteText
+    }
+    /// 別人傳的文字訊息才能檢舉（自己的、系統訊息、已移除或過期的不行）
+    private func canReport(_ m: ChatMessage) -> Bool { m.kind == "TEXT" && m.senderId != nil && m.senderId != app.me?.id && m.removed != true && m.deleted != true && m.id != Int.max }
 
     // MARK: 上面那一塊：這是誰、可以做什麼
 
@@ -207,6 +224,12 @@ struct ChatView: View {
                         ConfirmButton(title: c.withdrawText.button, question: c.withdrawText.question, yes: c.withdrawText.button) { Task { await respond("withdraw") } }.disabled(busy)
                     }
                     Button(L("看隊伍")) { app.push(.team(c.team.id), on: .teams) }.buttonStyle(.fomo(.white, small: true))
+                    if c.blockedByMe == true {
+                        Button(L("解除封鎖")) { Task { await setBlocked(false) } }.buttonStyle(.fomo(.white, small: true)).disabled(busy).accessibilityIdentifier("btn-unblock")
+                    } else {
+                        ConfirmButton(title: L("封鎖"), question: L("封鎖後，兩人不能互相申請、邀請或傳訊息；對方不會收到通知。"), yes: L("封鎖"), danger: true) { Task { await setBlocked(true) } }
+                            .disabled(busy).accessibilityIdentifier("btn-block")
+                    }
                 }
             }
         }
@@ -236,12 +259,16 @@ struct ChatView: View {
             VStack(alignment: mine ? .trailing : .leading, spacing: 3) {
                 Para((mine ? L("你") : (m.senderName ?? "")) + " · " + (r.state == .sending ? L("傳送中") : r.state == .failed ? L("沒有送出") : Fmt.clock(m.createdAt)), 12, color: Fomo.muted)
                 // 同學打的字照原文顯示，不翻譯
-                Para(verbatim: m.deleted == true ? L("（這則訊息已過保存期限）") : m.body, 15, selectable: true).multilineTextAlignment(.leading)
+                Para(verbatim: m.removed == true ? L("（這則訊息已被管理員移除）") : m.deleted == true ? L("（這則訊息已過保存期限）") : m.body, 15, selectable: true).multilineTextAlignment(.leading)
                     .fitWidth(wraps: true)                                                                         // 一行放得下：泡泡只到字那麼寬；換了行：佔滿最寬的寬度（和網頁一樣，不縮到最長那一行）
                     .padding(.horizontal, 14).padding(.vertical, 10)
                     .background(r.state == .failed ? Fomo.redBg : mine ? Fomo.peach : Fomo.greyBg)
                     .clipShape(RoundedRectangle(cornerRadius: 16))
                     .opacity(r.state == .sending ? 0.6 : 1)
+                if canReport(m) {                                                                                      // FR-19：別人的訊息下面有「檢舉」
+                    Button(L("檢舉")) { reporting = m }.buttonStyle(.fomoTiny()).opacity(0.7)
+                        .accessibilityLabel(Text(F("檢舉 {0} 的這則訊息", m.senderName ?? "")))
+                }
                 if r.state == .failed {
                     FlowLayout(spacing: 6) {
                         Para(r.error ?? "", 13, 800, color: Fomo.orangeDark)
@@ -345,7 +372,7 @@ struct ChatView: View {
 
     private func send() {
         let body = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !body.isEmpty, let c = conv, !c.readOnly, let me = app.me else { return }
+        guard !body.isEmpty, let c = conv, canSend(c), let me = app.me else { return }
         let clientId = String(UUID().uuidString.prefix(36))
         let row = ChatRow(pending: body, clientId: clientId, conversationId: conversationId, senderId: me.id, senderName: me.name, createdAt: ISO8601DateFormatter().string(from: ServerClock.now))
         log.addPending(row); draft = ""
@@ -359,7 +386,9 @@ struct ChatView: View {
             app.markRead(conversation: conversationId)
         } catch {
             log.mark(row.id, .failed, error: error.localizedDescription)
-            if (error as? APIClient.RequestError)?.code == "READ_ONLY" { await refresh() }
+            let code = (error as? APIClient.RequestError)?.code
+            if code == "READ_ONLY" || code == "BLOCKED" { await refresh() }
+            if code == "EMAIL_NOT_VERIFIED" { await app.reloadMe() }
         }
     }
 
@@ -367,6 +396,19 @@ struct ChatView: View {
     private func resend(_ row: ChatRow) {
         log.mark(row.id, .sending)
         Task { await deliver(row) }
+    }
+
+    // MARK: 封鎖（FR-19）
+
+    private func setBlocked(_ on: Bool) async {
+        guard let p = conv?.peer else { return }
+        busy = true; defer { busy = false }
+        do {
+            if on { _ = try await app.api.post("/users/\(p.id)/block", as: BlockResult.self); app.notify(L("已封鎖。可以在「帳號設定」的封鎖名單解除"), .success) }
+            else { try await app.api.delete("/users/\(p.id)/block"); app.notify(L("已解除封鎖"), .success) }
+        } catch { app.fail(error) }
+        await refresh()
+        await app.loadConversations()
     }
 
     // MARK: 申請與邀請的回覆
@@ -394,5 +436,40 @@ struct SystemLine: View {
             .padding(.horizontal, 13).padding(.vertical, 5)
             .background(Fomo.greyBg).clipShape(RoundedRectangle(cornerRadius: 20))
             .block(.center).padding(.horizontal, 14)
+    }
+}
+
+/// 檢舉一則訊息（FR-19）：原因四選一、補充說明、洽談對話可以同時封鎖對方。管理員只看得到這一則
+struct ReportForm: View {
+    @EnvironmentObject var app: AppState
+    let message: ChatMessage
+    let canBlock: Bool
+    let done: (ReportResult) -> Void
+    @State private var reason: ReportReason?
+    @State private var note = ""
+    @State private var block = false
+    @State private var busy = false
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Para(L("管理員只會看到這一則訊息、誰傳的與你選的原因，看不到整段對話；對方不會知道是誰檢舉的。"), 14)
+            Para(verbatim: message.body, 14).padding(.horizontal, 12).padding(.vertical, 9).background(Fomo.greyBg).clipShape(RoundedRectangle(cornerRadius: 12))
+            Para(L("原因"), 13, 800)
+            ForEach(ReportReason.allCases) { r in ChoiceBox(text: r.label, on: reason == r, radio: true) { reason = r } }
+            Para(L("補充說明（選填，最多 300 字）"), 13, 800)
+            TextArea(text: $note, limit: 300, rows: 3)
+            if canBlock { ChoiceBox(text: L("同時封鎖對方"), on: block) { block.toggle() } }
+            HStack(spacing: 10) {
+                Button(L("送出檢舉")) { Task { await send() } }.buttonStyle(.fomo).disabled(busy || reason == nil).accessibilityIdentifier("btn-send-report")
+            }
+        }
+    }
+    private func send() async {
+        guard let r = reason else { return }
+        busy = true; defer { busy = false }
+        do {
+            let result = try await app.api.post("/messages/\(message.id)/report", ReportBody(reason: r.rawValue, note: note.trimmingCharacters(in: .whitespacesAndNewlines), block: block), as: ReportResult.self)
+            app.notify(result.blocked ? L("已送出檢舉，也封鎖了對方。管理員會處理") : L("已送出檢舉，管理員會處理"), .success)
+            done(result)
+        } catch { app.fail(error) }
     }
 }

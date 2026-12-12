@@ -7,6 +7,8 @@ struct AccountView: View {
     @State private var engagements: [Engagement] = []
     @State private var loaded = false
     @State private var busy = false
+    /// FR-19：我封鎖的人
+    @State private var blocks: [BlockedUser] = []
 
     private var active: [MyTeamSummary] { teams.filter { $0.isActive } }
     private var ended: [MyTeamSummary] { teams.filter { !$0.isActive && $0.status != "DRAFT" } }
@@ -140,6 +142,19 @@ struct AccountView: View {
             }
             .mt(6)
 
+            // FR-01：信箱驗證
+            heading(L("信箱驗證"))
+            if me.needsVerification {
+                Para(F("還沒驗證信箱：請到 {0} 收信，點信裡的連結。驗證之前不能申請加入隊伍、邀請同學與傳訊息。", me.email), 14, 800, color: Fomo.orangeDark)
+                FlowLayout(spacing: 10) {
+                    Button(L("重新寄驗證信")) { Task { await resend() } }.buttonStyle(.fomo(.primary, small: true)).disabled(busy).accessibilityIdentifier("btn-resend-verify")
+                    Button(L("我已經驗證了")) { Task { await recheck() } }.buttonStyle(.fomo(.white, small: true)).disabled(busy)
+                }
+                .mt(8)
+            } else {
+                SubSmall(L("你的信箱已經驗證。"))
+            }
+
             heading(L("語言"))
             SubSmall(L("介面、通知和通知信會用這個語言。比賽簡章、科目名稱、老師資料與聊天訊息維持原文。")).mb(10)
             LangSwitch().mt(10)                                                                           // 上面那段 p 下面的 10，加上切換鈕自己上面的 10（行內的方塊，外距不合併）
@@ -163,6 +178,22 @@ struct AccountView: View {
                           + L("個人頁「成長方向」的「請 AI 回答」也要先開啟這一項，而且每一次送出前都會再列出要送的內容，你按「同意並送出」才送；關閉時只能自己複製去貼。"),
                       on: me.aiConsent, disabled: busy) { on in Task { await setAi(on) } }
             HintLink(L("「開放找隊友」的開關、技能、合作偏好在"), L("個人頁的「編輯履歷」"), to: "/profile?tab=edit", P("。")).mt(8)
+
+            // FR-19：封鎖名單
+            heading(L("封鎖名單"))
+            SubSmall(L("封鎖之後，你們不能互相申請、邀請或在洽談對話傳訊息，也不會出現在對方的推薦名單與找同學裡；對方不會收到通知。要封鎖誰，在和他的對話上方按「封鎖」。")).mb(10)
+            if blocks.isEmpty { SubSmall(L("你沒有封鎖任何人。")) }
+            ForEach(blocks) { b in
+                HStack(alignment: .center, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Para(b.name, 15, 800)
+                        Para(S(b.college) + P("／") + S(b.department) + " · " + F("封鎖於 {0}", Fmt.day(b.createdAt)), 13, color: Fomo.muted)
+                    }
+                    .block()
+                    Button(L("解除封鎖")) { Task { await unblock(b) } }.buttonStyle(.fomo(.white, small: true)).disabled(busy)
+                }
+                .padding(.vertical, 6)
+            }
 
             heading(L("畢業與資料保存"))
             SubSmall(L("畢業 3 個月後去識別化、6 個月後刪除本人資料（含佐證與 AI 助理對話）；去識別化的隊伍與互評紀錄保留供統計。你也可以隨時刪除帳號。")).mb(10)
@@ -198,6 +229,7 @@ struct AccountView: View {
             teams = t; engagements = e
         }
         loaded = true
+        blocks = (try? await app.api.get("/me/blocks", as: [BlockedUser].self)) ?? blocks
         if app.meta == nil { app.meta = try? await app.api.get("/meta", as: Meta.self) }        // 通知會送到哪裡要看伺服器的設定；拿不到就只說站內通知
     }
     private func guarded(_ done: String?, _ work: () async throws -> Void) async {
@@ -225,6 +257,23 @@ struct AccountView: View {
             _ = try await app.api.raw("POST", "/me/graduation", body: GraduationBody(status: "GRADUATED", expectedGraduation: nil, degree: nil))
             await app.reloadMe()
         }
+    }
+    // FR-01：重新寄驗證信、重新確認
+    private func resend() async {
+        busy = true; defer { busy = false }
+        do {
+            let r = try await app.api.post("/me/verify-email", as: ResendResult.self)
+            if r.verified { await app.reloadMe(); app.notify(L("你的信箱已經驗證過了"), .success) } else { app.notify(L("驗證信寄出了，請到信箱收信"), .success) }
+        } catch { app.fail(error) }
+    }
+    private func recheck() async {
+        await app.reloadMe()
+        if app.me?.needsVerification == true { app.notify(L("還沒驗證：請點信裡的連結，或重新寄一封"), .error) } else { app.notify(L("已經驗證了"), .success) }
+    }
+    // FR-19：解除封鎖
+    private func unblock(_ b: BlockedUser) async {
+        await guarded(L("已解除封鎖")) { try await app.api.delete("/users/\(b.userId)/block") }
+        blocks = (try? await app.api.get("/me/blocks", as: [BlockedUser].self)) ?? blocks
     }
     private func deleteMe() async {
         busy = true; defer { busy = false }

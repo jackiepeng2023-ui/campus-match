@@ -84,6 +84,18 @@
           <template v-else><dt>Email</dt><dd>{{ me.email }}</dd><dt>身分</dt><dd>管理員</dd></template>
         </dl>
 
+        <template v-if="student">
+          <h3 id="verify-settings" style="margin:26px 0 10px">信箱驗證</h3>
+          <p v-if="me.emailVerified" class="sub small">你的信箱已經驗證。</p>
+          <template v-else>
+            <p class="small urgent" role="status">還沒驗證信箱：請到 {{ me.email }} 收信，點信裡的連結。驗證之前不能申請加入隊伍、邀請同學與傳訊息。</p>
+            <div class="row" style="margin-top:8px">
+              <button id="btn-resend-verify" type="button" class="btn sm" :disabled="busy" @click="resend">重新寄驗證信</button>
+              <button type="button" class="btn sm white" :disabled="busy" @click="recheck">我已經驗證了</button>
+            </div>
+          </template>
+        </template>
+
         <h3 id="lang-settings" style="margin:26px 0 10px">語言</h3>
         <p class="sub small">介面、通知和通知信會用這個語言。比賽簡章、科目名稱、老師資料與聊天訊息維持原文。</p>
         <LangSwitch id="lang-switch" style="margin-top:10px" />
@@ -110,6 +122,16 @@
             <button type="button" class="switch" role="switch" :aria-checked="!!me.aiConsent" aria-label="AI 助理使用外部語言模型" :disabled="busy" @click="setAi(!me.aiConsent)"></button>
           </div>
           <p class="hint" style="margin-top:8px">「開放找隊友」的開關、技能、合作偏好在<router-link to="/profile?tab=edit">個人頁的「編輯履歷」</router-link>。</p>
+
+          <h3 id="block-settings" style="margin:26px 0 10px">封鎖名單</h3>
+          <p class="sub small">封鎖之後，你們不能互相申請、邀請或在洽談對話傳訊息，也不會出現在對方的推薦名單與找同學裡；對方不會收到通知。要封鎖誰，在和他的對話上方按「封鎖」。</p>
+          <div v-if="!blocks.length" class="empty" style="margin-top:8px">你沒有封鎖任何人。</div>
+          <div v-else class="nlist">
+            <div v-for="b in blocks" :key="b.userId" class="nitem">
+              <div class="body"><h3>{{ b.name }}</h3><div class="sub small">{{ b.college }}／{{ b.department }} · 封鎖於 {{ fmtDate(b.createdAt) }}</div></div>
+              <div class="acts"><button type="button" class="btn sm white" :disabled="busy" @click="unblock(b)">解除封鎖</button></div>
+            </div>
+          </div>
 
           <h3 style="margin:26px 0 10px">畢業與資料保存</h3>
           <p class="sub small">畢業 3 個月後去識別化、6 個月後刪除本人資料（含佐證與 AI 助理對話）；去識別化的隊伍與互評紀錄保留供統計。你也可以隨時刪除帳號。</p>
@@ -176,6 +198,15 @@ const NOTIFY_DONE = { notifyTeam: ['已關閉：有人加入、退出隊伍時�
 const setAi = (agree) => guard(async () => { await post('/me/consents/ai', { agree }); await store.loadMe() }, agree ? '已開啟' : '已關閉，AI 助理改用固定流程回覆')
 const graduated = () => guard(async () => { await post('/me/graduation', { status: 'GRADUATED' }); await store.loadMe() }, '已記錄')
 const deleteMe = () => guard(async () => { await del('/me'); store.logout() })
+// 信箱驗證（FR-01）與封鎖名單（FR-19）
+const blocks = ref([])
+async function loadBlocks() { if (student) try { blocks.value = await get('/me/blocks') } catch { /* 下次打開再試 */ } }
+const unblock = (b) => guard(async () => { await del(`/users/${b.userId}/block`); await loadBlocks() }, '已解除封鎖')
+const resend = () => guard(async () => {
+  const r = await post('/me/verify-email')
+  if (r.verified) { await store.loadMe(); store.notify('你的信箱已經驗證過了', 'success') } else store.notify('驗證信寄出了，請到信箱收信', 'success')
+})
+const recheck = () => guard(async () => { await store.loadMe(); store.notify(store.user.emailVerified ? '已經驗證了' : '還沒驗證：請點信裡的連結，或重新寄一封', store.user.emailVerified ? 'success' : 'error') })
 const off = onEvent((ev) => { if (['team.updated', 'engagement.updated', 'resync'].includes(ev.type)) load() })
-onMounted(() => { load(); store.loadMeta().catch(() => { /* 拿不到就只說站內通知 */ }) }); onUnmounted(off)
+onMounted(() => { load(); loadBlocks(); store.loadMeta().catch(() => { /* 拿不到就只說站內通知 */ }) }); onUnmounted(off)
 </script>

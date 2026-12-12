@@ -2,7 +2,7 @@
 // 連線後第一則訊息送登入憑證；每 25 秒 ping；斷線後自動重連（1、2、4…最長 30 秒），
 // 重連期間改成每 10 秒輪詢。重連成功時送出 resync 事件，畫面用最後一則訊息的編號補漏。
 import { reactive } from 'vue'
-import { token, wsUrl } from './api'
+import { token, wsUrl, suspended } from './api'
 
 export const rt = reactive({ state: 'idle' })          // idle 未連線｜connecting 連線中｜open 已連線｜polling 輪詢備援
 const listeners = new Set()
@@ -42,6 +42,7 @@ function open() {
       emit({ type: 'resync', again })
     } else if (ev.type === 'pong') clearTimeout(pongTimer)
     else if (ev.type === 'error' && ev.code === 'UNAUTHORIZED') { wanted = false }       // 憑證失效：不再重連，API 的 401 會帶回登入頁
+    else if (ev.type === 'error' && ev.code === 'ACCOUNT_SUSPENDED') { wanted = false; suspended(ev.message, ev.reasons || []) }    // 帳號被停權（FR-24）：不再重連，回登入頁說明
     else emit(ev)
   }
   sock.onclose = () => { if (ws === sock) { ws = null; clearTimers(); if (wanted) scheduleRetry() } }

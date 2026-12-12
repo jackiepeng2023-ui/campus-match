@@ -8,7 +8,7 @@ struct Conversation: Codable, Identifiable {
     struct Comp: Codable { let id: Int; let name: String; let applyDeadline: String?; let daysLeft: Int? }
     /// 洽談對話掛著的那一筆申請或邀請。role：RESPONDER 是該回覆的人，INITIATOR 是送出的人
     struct Eng: Codable { let id: Int; let roleId: Int; let direction: String; var status: String; let role: String; let dueAt: String }
-    struct Last: Codable { let id: Int; let kind: String; let body: String; let senderId: Int?; let senderName: String?; let createdAt: String; let deleted: Bool? }
+    struct Last: Codable { let id: Int; let kind: String; let body: String; let senderId: Int?; let senderName: String?; let createdAt: String; let deleted: Bool?; var removed: Bool? = nil }
     struct Peer: Codable { let id: Int; let name: String; let department: String; let college: String; let degree: String; let year: Int }
     struct Team: Codable { let id: Int; let title: String; var status: String }
     struct Member: Codable, Identifiable { let userId: Int; let name: String; let department: String; let college: String; let degree: String; let year: Int; let isOwner: Bool; let joinedAt: String; var id: Int { userId } }
@@ -16,16 +16,41 @@ struct Conversation: Codable, Identifiable {
     var lastMessage: Last?; var lastMessageAt: String?; let memberCount: Int?; let peer: Peer?; let team: Team; let competition: Comp?; var engagement: Eng?
     /// 只有單一對話（GET /conversations/{id}）才有
     let members: [Member]?
+    /// FR-19（洽談對話才有）：我封鎖了對方；能不能傳訊息（對話結束、或兩人之間有封鎖就不能）
+    var blockedByMe: Bool? = nil
+    var canMessage: Bool? = nil
 }
 
 /// 訊息。kind：TEXT 是同學打的字，SYSTEM 是系統訊息（senderId 可能是空的）
 struct ChatMessage: Codable, Identifiable, Equatable {
     let id: Int; let conversationId: Int; let kind: String; let body: String; let senderId: Int?; let senderName: String?
     let createdAt: String; let deleted: Bool?; let clientId: String?
+    /// FR-24：管理員處理檢舉時移除；內容是空的
+    var removed: Bool? = nil
 }
 struct ConversationRef: Codable { let conversationId: Int }
 struct ReadResult: Codable { let unreadTotal: Int? }
 struct SendBody: Encodable { let body: String; let clientId: String }
+/// FR-19：檢舉一則訊息、封鎖、封鎖名單
+struct ReportBody: Encodable { let reason: String; let note: String; let block: Bool }
+struct ReportResult: Codable { let id: Int; let status: String; let blocked: Bool }
+struct BlockResult: Codable { let blocked: Bool; let closedEngagements: Int? }
+struct BlockedUser: Codable, Identifiable { let userId: Int; let name: String; let department: String; let college: String; let createdAt: String; var id: Int { userId } }
+/// FR-01：重新寄驗證信
+struct ResendResult: Codable { let verified: Bool; let sent: Bool }
+/// 檢舉的原因：和伺服器的清單一樣
+enum ReportReason: String, CaseIterable, Identifiable {
+    case harassment = "HARASSMENT", spam = "SPAM", inappropriate = "INAPPROPRIATE", other = "OTHER"
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .harassment: return L("騷擾或攻擊")
+        case .spam: return L("廣告或洗版")
+        case .inappropriate: return L("不當內容")
+        case .other: return L("其他")
+        }
+    }
+}
 struct ReadBody: Encodable { let messageId: Int }
 
 /// WebSocket 推送的事件。type：ready、pong、error、message.new、notification.new、engagement.updated、team.updated、conversation.updated。
@@ -33,12 +58,12 @@ struct ReadBody: Encodable { let messageId: Int }
 struct RealtimeEvent: Decodable {
     struct Notice: Decodable { let type: String?; let title: String; let body: String?; let link: String? }
     let type: String
-    let userId: Int?; let code: String?; let errorText: String?
+    let userId: Int?; let code: String?; let errorText: String?; let reasons: [String]?
     let conversationId: Int?; let message: ChatMessage?
     let unread: Int?; let notification: Notice?
     let engagementId: Int?; let caseId: Int?; let status: String?; let readOnly: Bool?; let left: Bool?
 
-    private enum Key: String, CodingKey { case type, userId, code, message, conversationId, unread, notification, engagementId, caseId, status, readOnly, left }
+    private enum Key: String, CodingKey { case type, userId, code, reasons, message, conversationId, unread, notification, engagementId, caseId, status, readOnly, left }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Key.self)
         type = try c.decode(String.self, forKey: .type)
@@ -46,6 +71,7 @@ struct RealtimeEvent: Decodable {
         code = try? c.decode(String.self, forKey: .code)
         message = try? c.decode(ChatMessage.self, forKey: .message)
         errorText = try? c.decode(String.self, forKey: .message)
+        reasons = try? c.decode([String].self, forKey: .reasons)
         conversationId = try? c.decode(Int.self, forKey: .conversationId)
         unread = try? c.decode(Int.self, forKey: .unread)
         notification = try? c.decode(Notice.self, forKey: .notification)
@@ -86,6 +112,7 @@ extension Conversation {
     /// 列表的第三行：最後一則訊息。同學打的字照原文顯示
     func preview(myId: Int?) -> String {
         guard let m = lastMessage else { return "" }
+        if m.removed == true { return L("（訊息已被管理員移除）") }
         if m.deleted == true { return L("（訊息已過保存期限）") }
         if m.kind == "SYSTEM" { return S(m.body) }
         return (m.senderId == myId ? L("你") : (m.senderName ?? "")) + P("：") + m.body
@@ -100,7 +127,9 @@ extension Conversation {
     }
     /// 對話最下面的一行說明
     var noteText: String {
+        if blockedByMe == true { return L("你已封鎖對方：兩人之間不能互相申請、邀請或在這裡傳訊息。") }
         if readOnly { return L(isTeam ? "隊伍已經結束，這個群組只能看、不能再傳訊息。" : "這個對話已經結束，不能再傳訊息。") }
+        if canMessage == false { return L("目前無法傳訊息給對方。") }
         guard kind == "TALK", let e = engagement, e.status == "PENDING" else { return "" }
         let hours = Fmt.hoursLeft(e.dueAt)
         if e.role == "RESPONDER" {

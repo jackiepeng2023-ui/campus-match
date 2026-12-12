@@ -59,9 +59,9 @@ public class UserController {
     private static final String LEGAL = readLegal();
     private static String readLegal() {
         try (var in = UserController.class.getResourceAsStream("/legal/legal.json")) {
-            if (in == null) throw new IllegalStateException("找不到 legal/legal.json");
+            if (in == null) throw new IllegalStateException("找不到 legal/legal.json");      // i18n:skip 打包錯誤，只進紀錄
             return new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
-        } catch (java.io.IOException e) { throw new IllegalStateException("讀不到 legal/legal.json", e); }
+        } catch (java.io.IOException e) { throw new IllegalStateException("讀不到 legal/legal.json", e); }      // i18n:skip 打包錯誤，只進紀錄
     }
 
     /** 表單用參考資料 */
