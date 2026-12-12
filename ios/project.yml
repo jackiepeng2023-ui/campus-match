@@ -37,6 +37,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.jackiepeng2023-ui.fomo      # 送上 App Store Connect 之後就固定，不要再改
+        TARGETED_DEVICE_FAMILY: "1"      # 只做 iPhone 版（版面依手機寬度設計；iPad 會用 iPhone 模式執行）。iPad 版要支援全部方向或全螢幕，App Store 也會要 iPad 截圖
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor      # Assets.xcassets 裡的深橘色
     scheme:
