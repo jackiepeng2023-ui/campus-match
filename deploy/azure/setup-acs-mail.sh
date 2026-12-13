@@ -32,7 +32,7 @@ command -v python3 >/dev/null || die "找不到 python3"
 az extension add --name communication --upgrade -y --only-show-errors >/dev/null 2>&1 || true
 
 step "尋找網站 $HOST"
-read -r APP RG < <(az webapp list --query "[?defaultHostName=='$HOST'] | [0].[name, resourceGroup]" -o tsv) || true
+read -r APP RG < <(az webapp list --query "[?defaultHostName=='$HOST'].[name, resourceGroup]" -o tsv | head -1) || true
 [ -n "${APP:-}" ] && [ -n "${RG:-}" ] || die "這個訂閱裡沒有網址是 $HOST 的網站（用 az account show 確認訂閱）"
 echo "   網站 $APP，資源群組 $RG"
 
