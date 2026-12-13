@@ -57,7 +57,16 @@ App 這邊不用改：Xcode 自動簽章時會幫 App ID 加上推播功能。�
 
 ### 3. 寄信：Azure Communication Services Email
 
-Outlook.com 個人信箱從 2024-09-16 起不能再用帳號密碼（基本驗證）從其他程式連線寄信（Microsoft 支援文章〈Modern Authentication Methods now needed to continue syncing Outlook Email in non-Microsoft email apps〉），所以改用 Azure 自己的寄信服務。在 Azure 入口網站（https://portal.azure.com ），和網站放在同一個資源群組：
+Outlook.com 個人信箱從 2024-09-16 起不能再用帳號密碼（基本驗證）從其他程式連線寄信（Microsoft 支援文章〈Modern Authentication Methods now needed to continue syncing Outlook Email in non-Microsoft email apps〉），所以改用 Azure 自己的寄信服務。
+
+**用指令一次做完（建議）**：在 Cloud Shell（Bash）執行 [`setup-acs-mail.sh`](setup-acs-mail.sh)，它會建立下面 1 到 5 的東西（角色用「Communication and Email Service Owner」，SMTP 使用者名稱是 `smtp@xxxx.azurecomm.net`）、把寄信設定與 `APP_BASE_URL` 寫進網站、重新啟動、確認寄信開啟；用戶端密碼不會顯示。用了它就不用做第 4 節的寄信部分。
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/jackiepeng2023-ui/campus-match/ui-five-tabs/deploy/azure/setup-acs-mail.sh -o setup-acs-mail.sh
+bash setup-acs-mail.sh
+```
+
+**或在入口網站手動建立**（https://portal.azure.com ），和網站放在同一個資源群組：
 
 1. 建立「Email Communication Services」（電子郵件通訊服務）→ 進去之後「佈建網域」→ 加一個「Azure 受控網域」。會得到 `xxxx.azurecomm.net` 與寄件地址 `DoNotReply@xxxx.azurecomm.net`。
 2. 建立「Communication Services」（通訊服務）→「電子郵件」→「網域」→ 連結上一步的網域。
