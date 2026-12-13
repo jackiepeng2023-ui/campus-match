@@ -72,18 +72,19 @@ fi
 [ -s "$TMP" ] || { echo "沒有要改的設定，結束"; exit 0; }
 echo "== 寫入網站設定（不顯示內容）"
 az webapp config appsettings set -g "$RG" -n "$APP" --settings @"$TMP" -o none
-rm -f "$TMP"
-echo "== 重新啟動網站（示範資料會重置）"
+echo "== 重新啟動網站（APP_RESET_ON_START=true 的話示範資料會重置）"
 az webapp restart -g "$RG" -n "$APP" -o none
-echo "== 等網站回來（最多 5 分鐘）"
-for i in $(seq 1 60); do
-  if curl -fsS -m 10 "https://$HOST/api/v1/health" 2>/dev/null | grep -q '"ready":true'; then break; fi
-  sleep 5
+echo "== 等新設定生效（最多 5 分鐘；重新啟動的頭一兩分鐘，回應的可能還是舊的那一份）"
+WANT_PUSH=$(grep -q '"APNS_KEY"' "$TMP" 2>/dev/null && echo 1 || true)
+WANT_MAIL=$(grep -q '"APP_MAIL_HOST"' "$TMP" 2>/dev/null && echo 1 || true)
+STATE=""
+for _ in $(seq 1 30); do
+  sleep 10
+  STATE=$(curl -fsS -m 10 "https://$HOST/api/v1/meta" 2>/dev/null | python3 -c 'import json,sys; d=json.load(sys.stdin); print(int(bool(d.get("pushEnabled"))), int(bool(d.get("mailEnabled"))))' 2>/dev/null || true)
+  [ -z "$STATE" ] && continue
+  { [ -z "$WANT_PUSH" ] || [ "${STATE% *}" = 1 ]; } && { [ -z "$WANT_MAIL" ] || [ "${STATE#* }" = 1 ]; } && break
 done
-curl -fsS -m 20 "https://$HOST/api/v1/meta" | python3 -c '
-import json, sys
-d = json.load(sys.stdin)
-print("   推播：" + ("開啟" if d.get("pushEnabled") else "沒有開啟"))
-print("   寄信：" + ("開啟" if d.get("mailEnabled") else "沒有開啟"))
-' || die "網站沒有回應，請到 Azure 入口網站看網站的記錄（Log stream）"
+[ -n "$STATE" ] || die "網站沒有回應，請到 Azure 入口網站看網站的記錄（Log stream）"
+echo "   推播：$([ "${STATE% *}" = 1 ] && echo 開啟 || echo 沒有開啟)"
+echo "   寄信：$([ "${STATE#* }" = 1 ] && echo 開啟 || echo 沒有開啟)"
 echo "完成。推播沒有開啟：確認後端是 12/13 之後的版本（才讀得到 APNS_KEY）；寄信沒有開啟：確認寄信主機與寄件人有填"
