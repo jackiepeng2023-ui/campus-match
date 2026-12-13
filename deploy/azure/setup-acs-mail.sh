@@ -82,13 +82,13 @@ rm -f "$TMP"
 
 step "重新啟動網站"
 az webapp restart -g "$RG" -n "$APP" -o none
-for _ in $(seq 1 60); do
-  curl -fsS -m 10 "https://$HOST/api/v1/health" 2>/dev/null | grep -q '"ready":true' && break
-  sleep 5
+echo "   等新設定生效（最多 5 分鐘；重新啟動的頭一兩分鐘，回應的可能還是舊的那一份）"
+ON=""
+for _ in $(seq 1 30); do
+  sleep 10
+  ON=$(curl -fsS -m 10 "https://$HOST/api/v1/meta" 2>/dev/null | python3 -c 'import json,sys; print("yes" if json.load(sys.stdin).get("mailEnabled") else "")' 2>/dev/null || true)
+  [ -n "$ON" ] && break
 done
-curl -fsS -m 20 "https://$HOST/api/v1/meta" | python3 -c '
-import json, sys
-d = json.load(sys.stdin)
-print("   寄信：" + ("開啟" if d.get("mailEnabled") else "沒有開啟"))
-' || die "網站沒有回應，請到 Azure 入口網站看網站的記錄（Log stream）"
+[ -n "$ON" ] || die "5 分鐘後寄信還是沒有開啟：到 Azure 入口網站看網站的記錄（Log stream），找「Email 通知」那一行"
+echo "   寄信：開啟"
 echo "完成。用真的 Email 註冊一個帳號，應該會收到驗證信（Azure 受控網域的信可能進垃圾郵件）。"
