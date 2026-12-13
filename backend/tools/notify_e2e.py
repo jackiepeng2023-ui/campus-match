@@ -111,7 +111,8 @@ before = call("GET", "/admin/mail", None, admin, 200)[1]
 step(0, "寄信的設定與狀態")
 ok("/meta 告訴網頁這台伺服器會寄信，以及新訊息提醒信的間隔", meta["mailEnabled"] is True and GAP > 0 and meta["pushEnabled"] is False, f"同一個對話 {GAP} 分鐘內一封；手機推播沒有設定")
 ok("管理員看得到寄信狀態：只有封數，沒有收件人", before["enabled"] is True and before["linksInMail"] is True and before["queued"] == 0
-   and set(before) == {"enabled", "sent", "failed", "dropped", "queued", "linksInMail", "messageGapMinutes", "demoAddresses"} and before["demoAddresses"] is True,
+   and set(before) == {"enabled", "transport", "sent", "failed", "dropped", "queued", "linksInMail", "messageGapMinutes", "demoAddresses"} and before["demoAddresses"] is True
+   and before["transport"] in ("smtp", "azure"),
    json.dumps(before, ensure_ascii=False))
 A = login(1); meA = call("GET", "/me", None, A, 200)[1]
 ok("學生看不到寄信狀態", call("GET", "/admin/mail", None, A)[0] == 403)
@@ -164,9 +165,12 @@ ok("有人申請：隊長收到一封信，內容和站內通知相同", len(got
 ok("信裡的連結回到站內的同一頁", f"到 Fomo鬆 查看：{ROOT}/#/messages?e={eng_b['id']}\n" in got[0]["text"] and notices(A, "APPLY")[0]["link"] == f"/messages?e={eng_b['id']}")
 ok("申請附的那句話與洽談對話的系統訊息不另外寄「你有新訊息」，信裡也沒有那句話", NOTE not in got[0]["text"] and conv_of(A, eng_b["id"])["unread"] == 2)
 h = got[0]["headers"]
-ok("信是純文字、UTF-8，標成系統自動寄出，只有一位收件人", got[0]["contentType"] == "text/plain" and got[0]["charset"].lower() == "utf-8" and not got[0]["multipart"]
-   and h["auto-submitted"] == "auto-generated" and h["x-auto-response-suppress"] == "All" and "cc" not in h and "bcc" not in h and got[0]["headerTo"] == meA["email"]
-   and "Fomo鬆" in got[0]["headerFrom"] and got[0]["from"] in got[0]["headerFrom"], got[0]["headerFrom"])
+if got[0].get("via") == "acs":      # 後端改用 Azure 寄信 API（APP_MAIL_ACS_CONNECTION_STRING）：信頭由 Azure 產生，這裡只看寄出的欄位
+    ok("Azure 寄法：純文字、只有一位收件人、寄件人是設定的地址", got[0]["text"] and got[0]["to"] == [meA["email"]] and "@" in (got[0]["from"] or ""), got[0]["from"])
+else:
+    ok("信是純文字、UTF-8，標成系統自動寄出，只有一位收件人", got[0]["contentType"] == "text/plain" and got[0]["charset"].lower() == "utf-8" and not got[0]["multipart"]
+       and h["auto-submitted"] == "auto-generated" and h["x-auto-response-suppress"] == "All" and "cc" not in h and "bcc" not in h and got[0]["headerTo"] == meA["email"]
+       and "Fomo鬆" in got[0]["headerFrom"] and got[0]["from"] in got[0]["headerFrom"], got[0]["headerFrom"])
 ok("信尾說明哪些通知可以關、哪些固定會通知", "「隊伍動態」與「新訊息」的通知可以在「個人管理中心 › 帳號設定」關掉；申請、邀請與報名截止提醒固定會通知。" in got[0]["text"]
    and "請不要直接回覆" in got[0]["text"])
 call("POST", f"/engagements/{eng_b['id']}/accept", {}, A, 200)

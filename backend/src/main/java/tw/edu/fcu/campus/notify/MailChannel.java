@@ -50,7 +50,8 @@ public class MailChannel {
     private final Db db;
     /** 英文字典（D114）。用欄位注入：建構子的參數都是寄信設定，測試裡自己建這個類別時不用多給一個 */
     @Autowired(required = false) private Messages messages;
-    private final JavaMailSenderImpl sender;                     // null：沒有設定寄信主機
+    private final JavaMailSenderImpl sender;                     // SMTP 寄法；沒有設定寄信主機或改用 Azure 時是 null
+    private final AcsEmail acs;                                   // Azure Communication Services 的 REST 寄法（APP_MAIL_ACS_CONNECTION_STRING）；沒設定時是 null
     private final InternetAddress from;
     private final String baseUrl;
     private final boolean loopback;
@@ -61,13 +62,33 @@ public class MailChannel {
             r -> { Thread t = new Thread(r, "mail"); t.setDaemon(true); return t; },
             (r, e) -> { dropped.incrementAndGet(); log.warn("寄信佇列已滿，這一封沒有寄出"); });
 
+    /** 只用 SMTP 的寫法（測試用） */
+    MailChannel(Db db, String host, int port, String username, String password, String from, boolean starttls, boolean ssl, int gapMinutes, String baseUrl) {
+        this(db, host, port, username, password, from, starttls, ssl, gapMinutes, baseUrl, "");
+    }
+
+    @Autowired
     public MailChannel(Db db, @Value("${app.mail.host:}") String host, @Value("${app.mail.port:587}") int port,
                        @Value("${app.mail.username:}") String username, @Value("${app.mail.password:}") String password,
                        @Value("${app.mail.from:}") String from, @Value("${app.mail.starttls:true}") boolean starttls, @Value("${app.mail.ssl:false}") boolean ssl,
-                       @Value("${app.mail.message-gap-minutes:30}") int gapMinutes, @Value("${app.base-url:}") String baseUrl) {
+                       @Value("${app.mail.message-gap-minutes:30}") int gapMinutes, @Value("${app.base-url:}") String baseUrl,
+                       @Value("${app.mail.acs-connection-string:}") String acsConnectionString) {
         this.db = db;
         this.baseUrl = baseUrl == null ? "" : baseUrl.strip().replaceAll("/+$", "");
         this.gapMinutes = Math.max(0, gapMinutes);
+        if (acsConnectionString != null && !acsConnectionString.isBlank()) {
+            this.sender = null;
+            this.acs = AcsEmail.parse(acsConnectionString);
+            if (from == null || from.isBlank())
+                throw new IllegalStateException("用 Azure 寄信時要設定 APP_MAIL_FROM（通訊服務連結的網域上的地址，例如 DoNotReply@xxxx.azurecomm.net）");      // i18n:skip 啟動時的設定錯誤
+            this.from = sender(from, null, acs.host());
+            this.loopback = acs.local();
+            log.info("Email 通知：由 Azure Communication Services（{}）寄出{}", acs.host(),
+                    this.baseUrl.isEmpty() ? "；沒有設定 APP_BASE_URL，信裡不放連結" : "");
+            if (host != null && !host.isBlank()) log.warn("Email 通知：同時設定了 APP_MAIL_HOST 與 APP_MAIL_ACS_CONNECTION_STRING，用後者，不走 SMTP");
+            return;
+        }
+        this.acs = null;
         if (host == null || host.isBlank()) {
             this.sender = null; this.from = null; this.loopback = false;
             log.info("Email 通知：沒有設定 APP_MAIL_HOST，不寄信；通知只出現在站內（與已登記裝置的推播）");
@@ -109,13 +130,13 @@ public class MailChannel {
         try { return InetAddress.getByName(host).isLoopbackAddress(); } catch (Exception e) { return false; }
     }
 
-    public boolean enabled() { return sender != null; }
+    public boolean enabled() { return sender != null || acs != null; }
     public int messageGapMinutes() { return gapMinutes; }
 
     /** 給管理員看的狀態：這次啟動以來寄出、失敗、因佇列已滿而放棄的封數，以及還沒寄完的封數（排隊中加上正在寄的那一封）。不含收件人。 */
     public Map<String, Object> status() {
         Map<String, Object> m = new LinkedHashMap<>();
-        m.put("enabled", enabled()); m.put("sent", sent.get()); m.put("failed", failed.get()); m.put("dropped", dropped.get());
+        m.put("enabled", enabled()); m.put("transport", acs != null ? "azure" : sender != null ? "smtp" : null); m.put("sent", sent.get()); m.put("failed", failed.get()); m.put("dropped", dropped.get());
         m.put("queued", pool.getQueue().size() + pool.getActiveCount());
         m.put("linksInMail", !baseUrl.isEmpty()); m.put("messageGapMinutes", gapMinutes);
         m.put("demoAddresses", loopback);                    // 寄信主機是本機（收信替身、本機的收信工具）時，示範帳號的信也會寄
@@ -247,6 +268,7 @@ public class MailChannel {
     private void enqueue(int userId, String to, Mail m) {
         pool.execute(() -> {
             try {
+                if (acs != null) { acs.send(from.getAddress(), to, m); sent.incrementAndGet(); return; }
                 MimeMessage msg = sender.createMimeMessage();
                 MimeMessageHelper h = new MimeMessageHelper(msg, false, "UTF-8");
                 h.setFrom(from); h.setTo(to); h.setSubject(m.subject()); h.setText(m.text(), false);

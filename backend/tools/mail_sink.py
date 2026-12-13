@@ -12,14 +12,19 @@
 後端啟動時指到這裡：
   APP_MAIL_HOST=localhost APP_MAIL_PORT=8025 APP_MAIL_STARTTLS=false APP_BASE_URL=http://localhost:8080 java -jar target/campus-match-1.0.0.jar
 
+也可以假裝成 Azure Communication Services 的寄信 API（POST /emails:send，驗 HMAC 簽章，回 202）；測試用的假金鑰是 ACS_TEST_KEY：
+  APP_MAIL_ACS_CONNECTION_STRING="endpoint=http://localhost:8026/;accesskey=<ACS_TEST_KEY>" APP_MAIL_FROM=DoNotReply@sink.azurecomm.net APP_BASE_URL=… java -jar …
+  簽章不對回 401（計在 /__mode 的 badSignatures）；reject 模式回 503。收到的信一樣放進 /__mails（via 欄位是 "acs"）。
+
 只用 Python 標準函式庫。smtpd 模組在 Python 3.12 移除了，所以這裡自己處理 SMTP 用到的幾個指令；不支援 STARTTLS 與登入。
 """
-import email, email.policy, html, json, socketserver, sys, threading, time
+import base64, email, email.policy, hashlib, hmac, html, json, socketserver, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 SMTP_PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8025
 HTTP_PORT = int(sys.argv[2]) if len(sys.argv) > 2 else 8026
-MAILS, LOCK, MODE = [], threading.Lock(), {"reject": False, "rejected": 0}
+MAILS, LOCK, MODE = [], threading.Lock(), {"reject": False, "rejected": 0, "badSignatures": 0}
+ACS_TEST_KEY = base64.b64encode(b"fomo-mail-sink-test-key-32bytes!").decode()   # 只給本機測試的假金鑰
 
 
 def address(arg):
@@ -103,7 +108,29 @@ class Http(BaseHTTPRequestHandler):
         with LOCK: n = len(MAILS); MAILS.clear()
         self.send(200, {"cleared": n})
 
+    def acs(self):
+        """假的 Azure 寄信 API：照 Microsoft〈Sign an HTTP request〉驗簽章，再把信存起來"""
+        raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        h = self.headers
+        content_hash = base64.b64encode(hashlib.sha256(raw).digest()).decode()
+        sts = f"POST\n{self.path}\n{h.get('x-ms-date')};{h.get('Host')};{content_hash}"
+        sig = base64.b64encode(hmac.digest(base64.b64decode(ACS_TEST_KEY), sts.encode(), "sha256")).decode()
+        if content_hash != h.get("x-ms-content-sha256") or h.get("Authorization") != f"HMAC-SHA256 SignedHeaders=x-ms-date;host;x-ms-content-sha256&Signature={sig}":
+            MODE["badSignatures"] += 1
+            return self.send(401, {"error": {"code": "Denied", "message": "bad signature"}})
+        if MODE["reject"]:
+            MODE["rejected"] += 1
+            return self.send(503, {"error": {"code": "ServiceUnavailable", "message": "sink is rejecting"}})
+        b = json.loads(raw)
+        to = [r["address"] for r in b.get("recipients", {}).get("to", [])]
+        with LOCK:
+            MAILS.append({"from": b.get("senderAddress"), "to": to, "subject": b.get("content", {}).get("subject", ""), "headerFrom": b.get("senderAddress"),
+                          "headerTo": ", ".join(to), "text": b.get("content", {}).get("plainText", ""), "contentType": "text/plain", "charset": "utf-8",
+                          "multipart": False, "headers": {}, "bytes": len(raw), "at": time.time(), "via": "acs"})
+        self.send(202, {"id": str(len(MAILS)), "status": "Running"})
+
     def do_POST(self):
+        if self.path.startswith("/emails:send"): return self.acs()
         if self.path != "/__mode": return self.send(404, {"error": "not found"})
         try: body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
         except ValueError: return self.send(400, {"error": "bad json"})
@@ -122,6 +149,6 @@ if __name__ == "__main__":
     smtp = Server(("127.0.0.1", SMTP_PORT), Smtp)
     threading.Thread(target=smtp.serve_forever, daemon=True).start()
     http = ThreadingHTTPServer(("127.0.0.1", HTTP_PORT), Http)
-    print(f"mail sink：SMTP 127.0.0.1:{SMTP_PORT}，查看 http://127.0.0.1:{HTTP_PORT}/__mails", flush=True)
+    print(f"mail sink：SMTP 127.0.0.1:{SMTP_PORT}，Azure 寄信 API http://127.0.0.1:{HTTP_PORT}/emails:send，查看 http://127.0.0.1:{HTTP_PORT}/__mails", flush=True)
     try: http.serve_forever()
     except KeyboardInterrupt: pass

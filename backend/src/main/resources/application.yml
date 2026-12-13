@@ -49,6 +49,7 @@ app:
     starttls: ${APP_MAIL_STARTTLS:true}           # 587 埠用 STARTTLS（對方不支援就不寄，不會退回明文）
     ssl: ${APP_MAIL_SSL:false}                    # 465 埠請設 true
     message-gap-minutes: ${APP_MAIL_MESSAGE_GAP:30}   # 新訊息提醒信：同一個人的同一個對話，這段時間內只寄一封；0 = 每則都寄
+    acs-connection-string: ${APP_MAIL_ACS_CONNECTION_STRING:}   # 改用 Azure Communication Services 的 REST API 寄信（連線字串，不需要 Entra 應用程式）；有填就不走 SMTP，寄件人 APP_MAIL_FROM 必填
   crawl:                                          # 比賽抓取（D108 至 D111）：管理頁的總開關預設關；這裡是對外連線的規矩
     contact: ${APP_CRAWL_CONTACT:}                # 寫進 User-Agent 的聯絡方式（Email 或網址）；沒有設定就不對外抓取
     user-agent: ${APP_CRAWL_USER_AGENT:CampusMatchBot/3.1 (student project; competition list)}
