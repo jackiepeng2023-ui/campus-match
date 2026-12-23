@@ -1,5 +1,5 @@
 {
- "version": "2026-12-13",
+ "version": "2026-12-23",
  "operator": {
   "name": "Jack Peng",
   "email": "jackiepeng2023@outlook.com"
@@ -79,7 +79,8 @@
         "list": [
          "存到你刪除帳號為止。你在「帳號設定」刪除帳號時，個人資料立即去識別化並刪除。",
          "畢業後（依你的預計畢業日）3 個月去識別化、6 個月刪除（個人資料保護法第 11 條第 3 項）。",
-         "刪除後還留著的：你在對話裡傳出的訊息仍留在對方的對話紀錄裡，名字顯示成「已離開的成員」；隊伍與合作互評的標籤留著，但不連到你的名字，互評的留言會刪掉；操作紀錄與同意紀錄留著（只連到已去識別化的帳號編號），用來處理爭議；AI 用量紀錄不再連到你。",
+         "站內訊息：隊伍結束（比賽結束、解散，或報名截止前沒有成隊）90 天後，洽談與隊伍群組的訊息內容，以及申請、邀請時附的那句話會清空，不能復原；只留下時間與誰傳的。有人檢舉、還沒處理完的那一則，處理完才清空。",
+         "刪除帳號後還留著的：你在對話裡傳出的訊息，在上面的期限之前仍留在對方的對話紀錄裡，名字顯示成「已離開的成員」；隊伍與合作互評的標籤留著，但不連到你的名字，互評的留言會刪掉；操作紀錄與同意紀錄留著（只連到已去識別化的帳號編號），用來處理爭議；AI 用量紀錄不再連到你。",
          "檢舉與停權的紀錄（誰處理、什麼時候、結果）留著，用來處理爭議；你刪除帳號時，你寫的檢舉補充說明、以及別人檢舉你的訊息副本會清空，封鎖名單會刪除。",
          "存放地區：營運者管理的伺服器。目前是測試環境，正式上線前會在這裡寫明伺服器所在地區。使用 AI 助理時，另外在境外（Anthropic）處理。"
         ]
@@ -241,7 +242,8 @@
         "list": [
          "Until you delete your account. When you delete your account in “Account settings”, your personal data is de-identified and deleted immediately.",
          "After graduation (based on your expected graduation date): de-identified after 3 months and deleted after 6 months (Personal Data Protection Act, Article 11(3)).",
-         "What remains after deletion: messages you sent stay in the other members’ chat history, shown under the name “已離開的成員” (“former member”); teams and peer-review tags remain but are no longer linked to your name, and review comments are deleted; activity and consent records remain (linked only to the de-identified account number) to resolve disputes; AI usage records are no longer linked to you.",
+         "Messages: 90 days after a team ends (the competition is over, the team is disbanded, or it did not form before the registration deadline), the content of its one-to-one and group messages, and the note attached to an application or invitation, is cleared and cannot be restored. Only the time and the sender remain. A message that has been reported is cleared after the report is handled.",
+         "What remains after you delete your account: until the date above, messages you sent stay in the other members’ chat history, shown under the name “已離開的成員” (“former member”); teams and peer-review tags remain but are no longer linked to your name, and review comments are deleted; activity and consent records remain (linked only to the de-identified account number) to resolve disputes; AI usage records are no longer linked to you.",
          "Records of reports and suspensions (who handled them, when, and the outcome) are kept to handle disputes. When you delete your account, the details you wrote in reports and copies of your messages that others reported are cleared, and your block list is deleted.",
          "Where: servers managed by the operator. This is currently a test environment; the server’s location will be stated here before the official launch. When you use the AI assistant, data is also processed outside Taiwan (Anthropic)."
         ]

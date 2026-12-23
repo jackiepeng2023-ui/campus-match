@@ -127,11 +127,13 @@ public class ChatEventHandler {
     public void on(TeamEnded e) {
         Integer team = chat.teamOf(e.caseId());
         if (team == null) return;
+        int days = chat.retentionDays();
         chat.system(team, switch (e.status()) {
             case "CANCELLED" -> "隊長解散了隊伍，這個群組改成唯讀。";
             case "EXPIRED" -> "報名截止前沒有成隊，這個群組改成唯讀。";
             default -> "比賽結束了，這個群組改成唯讀。辛苦了！";
         }, null);
+        if (days > 0) chat.system(team, "這裡的訊息會在 " + days + " 天後清空，需要的內容請先存下來。", null);
         chat.close(team);
         chat.push(chat.members(team), "type", "conversation.updated", "conversationId", team, "readOnly", true);
         chat.push(chat.members(team), "type", "team.updated", "caseId", e.caseId(), "conversationId", team, "status", e.status());

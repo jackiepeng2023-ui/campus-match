@@ -16,7 +16,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.*;
 
-/** M4 結案（D34、D35）與雙盲互評（D39、D40） */
+/** 比賽結束後自動結束隊伍，以及雙盲互評（D39、D40）。2.0 的結案投票已經移除 */
 @Service
 public class ReviewService {
     private final Db db;
@@ -32,73 +32,10 @@ public class ReviewService {
 
     private int param(String k, int d) { Integer v = db.scalar(Integer.class, "SELECT value FROM system_params WHERE key = :k", "k", k); return v == null ? d : v; }
 
-    // ---------- 結案 ----------
-    public record CloseIn(String result) {}
-
-    @Transactional
-    public Map<String, Object> requestClose(int caseId, int uid, CloseIn in) {
-        var c = db.required("SELECT id, owner_id, status, title FROM cases WHERE id = :id FOR NO KEY UPDATE", "找不到案件", "id", caseId);
-        if (Db.i(c.get("owner_id")) != uid) throw ApiException.forbidden("只有發案方可以提出結案");
-        if (!Set.of("FORMED", "IN_PROGRESS").contains((String) c.get("status"))) throw ApiException.conflict("INVALID_STATE", "成案後才能結案");
-        if (!Set.of("COMPLETED", "INCOMPLETE").contains(in.result())) throw ApiException.badRequest("result 須為 COMPLETED（完成）或 INCOMPLETE（未完成）");
-        Instant now = clock.instant();
-        Instant due = now.plusSeconds(param("close_vote_hours", 72) * 3600L);
-        int reqId = db.insertReturningId("INSERT INTO close_requests (case_id, result, auto, status, requested_at, due_at) VALUES (:c, :r, FALSE, 'OPEN', :n, :d) RETURNING id",
-                "c", caseId, "r", in.result(), "n", Db.ts(now), "d", Db.ts(due));
-        db.exec("UPDATE cases SET status = 'CLOSING' WHERE id = :c", "c", caseId);
-        List<Integer> voters = voters(caseId);
-        for (int v : voters) notify.notify(v, "CLOSE_VOTE", "請確認結案", "「" + c.get("title") + "」發案方提出結案（" + ("COMPLETED".equals(in.result()) ? "完成" : "未完成") + "），72 小時內未回應視為同意", "/cases/" + caseId);
-        notify.log(uid, "case", caseId, "CLOSE_REQUEST", "{\"result\":\"" + in.result() + "\"}");
-        if (voters.isEmpty()) finalizeClose(caseId, in.result(), now, reqId);
-        else evaluate(reqId, false);
-        return cases.detail(caseId, uid, false);
-    }
-
-    private List<Integer> voters(int caseId) {
-        return db.list("SELECT user_id FROM case_members WHERE case_id = :c AND NOT is_owner", "c", caseId).stream().map(r -> Db.i(r.get("user_id"))).toList();
-    }
-
-    public record VoteIn(Boolean agree) {}
-
-    @Transactional
-    public Map<String, Object> vote(int reqId, int uid, VoteIn in) {
-        var req = db.required("SELECT id, case_id, status FROM close_requests WHERE id = :id FOR UPDATE", "找不到結案申請", "id", reqId);
-        if (!"OPEN".equals(req.get("status"))) throw ApiException.conflict("INVALID_STATE", "此結案申請已結束");
-        int caseId = Db.i(req.get("case_id"));
-        if (!voters(caseId).contains(uid)) throw ApiException.forbidden("只有本案成員（發案方除外）可以確認");
-        if (in.agree() == null) throw ApiException.badRequest("agree 為必填");
-        db.exec("INSERT INTO close_votes VALUES (:r, :u, :a, :t) ON CONFLICT (close_request_id, user_id) DO UPDATE SET agree = :a, voted_at = :t",
-                "r", reqId, "u", uid, "a", in.agree(), "t", Db.ts(clock.instant()));
-        evaluate(reqId, false);
-        return cases.detail(caseId, uid, false);
-    }
-
-    /** 過半成員同意即成立；逾時未投票視為同意（D34） */
-    private void evaluate(int reqId, boolean timeout) {
-        var req = db.required("SELECT id, case_id, result, status FROM close_requests WHERE id = :id", "找不到結案申請", "id", reqId);
-        if (!"OPEN".equals(req.get("status"))) return;
-        int caseId = Db.i(req.get("case_id"));
-        int n = voters(caseId).size();
-        int agree = db.count("SELECT count(*) FROM close_votes WHERE close_request_id = :r AND agree", "r", reqId);
-        int disagree = db.count("SELECT count(*) FROM close_votes WHERE close_request_id = :r AND NOT agree", "r", reqId);
-        int needed = n / 2 + 1;
-        if (timeout) agree += n - agree - disagree;
-        Instant now = clock.instant();
-        if (agree >= needed) {
-            db.exec("UPDATE close_requests SET status = 'PASSED', decided_at = :t WHERE id = :id", "t", Db.ts(now), "id", reqId);
-            finalizeClose(caseId, (String) req.get("result"), now, reqId);
-        } else if (n - disagree < needed) {
-            db.exec("UPDATE close_requests SET status = 'REJECTED', decided_at = :t WHERE id = :id", "t", Db.ts(now), "id", reqId);
-            db.exec("UPDATE cases SET status = 'IN_PROGRESS' WHERE id = :c", "c", caseId);
-            var c = db.one("SELECT owner_id, title FROM cases WHERE id = :c", "c", caseId);
-            notify.notify(Db.i(c.get("owner_id")), "CLOSE_REJECTED", "結案未獲同意", "「" + c.get("title") + "」成員不同意結案，案件回到執行中", "/cases/" + caseId);
-        }
-    }
-
+    // ---------- 隊伍結束 ----------
     /** CLOSED：建立每一對成員的互評列，72 小時內完成，雙盲公開 */
-    void finalizeClose(int caseId, String result, Instant now, Integer reqId) {
+    private void finalizeClose(int caseId, String result, Instant now) {
         db.exec("UPDATE cases SET status = 'CLOSED', close_result = :r, closed_at = :t WHERE id = :c", "r", result, "t", Db.ts(now), "c", caseId);
-        if (reqId != null) db.exec("UPDATE close_requests SET status = 'PASSED', decided_at = coalesce(decided_at, :t) WHERE id = :id", "t", Db.ts(now), "id", reqId);
         List<Integer> members = db.list("SELECT user_id FROM case_members WHERE case_id = :c", "c", caseId).stream().map(r -> Db.i(r.get("user_id"))).toList();
         Instant due = now.plusSeconds(param("review_hours", 72) * 3600L);
         for (int a : members) for (int b : members) if (a != b)
@@ -210,13 +147,6 @@ public class ReviewService {
 
     // ---------- 排程 ----------
     @Transactional
-    public int closeVoteTimeout() {
-        var rows = db.list("SELECT id FROM close_requests WHERE status = 'OPEN' AND due_at <= :t", "t", Db.ts(clock.instant()));
-        for (var r : rows) evaluate(Db.i(r.get("id")), true);
-        return rows.size();
-    }
-
-    @Transactional
     public int autoClose() {
         int days = param("auto_close_days", 7);
         LocalDate today = LocalDate.now(clock);
@@ -228,9 +158,9 @@ public class ReviewService {
             int caseId = Db.i(r.get("id"));
             Instant now = clock.instant();
             String result = r.get("competition_id") == null || r.get("registered_at") != null ? "COMPLETED" : "INCOMPLETE";
-            int reqId = db.insertReturningId("INSERT INTO close_requests (case_id, result, auto, status, requested_at, due_at, decided_at) VALUES (:c, :r, TRUE, 'PASSED', :t, :t, :t) RETURNING id",
+            db.exec("INSERT INTO close_requests (case_id, result, auto, status, requested_at, due_at, decided_at) VALUES (:c, :r, TRUE, 'PASSED', :t, :t, :t)",
                     "c", caseId, "r", result, "t", Db.ts(now));
-            finalizeClose(caseId, result, now, reqId);
+            finalizeClose(caseId, result, now);
         }
         return rows.size();
     }

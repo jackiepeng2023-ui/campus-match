@@ -3,6 +3,7 @@ package tw.edu.fcu.campus.profile;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tw.edu.fcu.campus.common.ApiException;
+import tw.edu.fcu.campus.common.Checks;
 import tw.edu.fcu.campus.common.Db;
 import tw.edu.fcu.campus.config.DemoClock;
 
@@ -350,7 +351,7 @@ public class SkillProfileService {
 
     @Transactional
     public int addCredential(int uid, CredentialIn in) {
-        if (!Set.of("CERTIFICATE", "PORTFOLIO", "SELF").contains(in.type())) throw ApiException.badRequest("type 須為 CERTIFICATE（證照）／PORTFOLIO（作品集）／SELF（自我評估）");
+        if (!Checks.oneOf(in.type(), "CERTIFICATE", "PORTFOLIO", "SELF")) throw ApiException.badRequest("type 須為 CERTIFICATE（證照）／PORTFOLIO（作品集）／SELF（自我評估）");
         Bands bands = bands();
         int maxSkills = Math.max(1, param("max_skills_per_evidence", 5));
         String title = in.title(), issuer = in.issuer();

@@ -330,6 +330,8 @@
  "報名截止 {0}": "register by {0}",
  "報名截止 {0}（還有 {1} 天）": "register by {0} ({1} {1|day|days} left)",
  "報名截止前沒有成隊，這個群組改成唯讀。": "The team did not form before the registration deadline. This group chat is now read-only.",
+ "這裡的訊息會在 {0} 天後清空，需要的內容請先存下來。": "Messages here will be cleared in {0} days. Save anything you need before then.",
+ "（這則訊息已過保存期限）": "(This message is past its retention period)",
  "報名截止日的格式是 YYYY-MM-DD": "The registration deadline must be in the format YYYY-MM-DD",
  "報名截止，以目前名單成隊": "Registration closed. Team formed with the current roster",
  "報名截止，隊伍以目前的名單成隊。": "Registration closed. The team formed with the current roster.",

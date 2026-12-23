@@ -22,7 +22,7 @@
     <jacoco.version>0.8.12</jacoco.version>
     <pitest.version>1.17.3</pitest.version>
     <pmd.plugin.version>3.26.0</pmd.plugin.version>
-    <gate.unit.branch>0.20</gate.unit.branch>
+    <gate.unit.branch>0.29</gate.unit.branch>
   </properties>
   <dependencies>
     <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-web</artifactId></dependency>

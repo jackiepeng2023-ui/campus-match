@@ -30,6 +30,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 /**
  * AI 助理入口（Agentic）：理解目標 → 拆解步驟 → 依序呼叫能力盤點模組與三個媒合 Agent → 依中間結果決定下一步 → 產生待確認動作。
@@ -363,27 +364,41 @@ public class AssistantService {
     static final Pattern P_DRAFT = Pattern.compile("建立|開隊|開案|發邀請|邀請|成立|發布|(?i)\\b(create|set up|invit\\w+|publish)\\b|\\b(open|start|form) (a|my|the) team\\b");
     static final Pattern P_COMP = Pattern.compile("競賽|比賽|推薦|適合|(?i)\\b(competitions?|contests?|hackathons?|recommend\\w*|suitable)\\b");
 
+    /** 比賽的英文名稱裡常見的一般單字：出現在問題裡不代表在講那一場比賽 */
+    private static final Set<String> COMMON_WORDS = Set.of("data", "science", "net", "zero", "tech", "international", "national", "global", "young", "pin", "design", "award", "awards", "student", "students",
+            "innovation", "challenge", "cup", "open", "smart", "digital", "the", "and", "for", "with");
+
+    /** 英數的名稱要整個字相符（pin 不能命中 shopping）；中文用包含判斷 */
+    private static boolean mentions(String lowerText, String word) {
+        return word.matches("[\\x00-\\x7f]+") ? Pattern.compile("(?<![a-z0-9])" + Pattern.quote(word) + "(?![a-z0-9])").matcher(lowerText).find() : lowerText.contains(word);
+    }
+
+    /**
+     * 使用者點名了哪一場比賽？全名或簡稱相符；否則看訊息裡有沒有「只屬於一場比賽」的名稱片段（例如 Coding101、金矽獎）。都沒有就是 null。
+     * 一般單字與問法本身的字（contest、recommend）不算點名：英文介面的「recommend a contest」是要推薦，不是在講某一場（缺陷報告 DEF-008）。
+     */
+    static Integer namedCompetition(String text, List<Map<String, Object>> comps) {
+        String lower = text.toLowerCase();
+        for (var c : comps) {
+            String n = (String) c.get("name"), sn = (String) c.get("short_name");
+            if (mentions(lower, n.toLowerCase()) || (sn != null && sn.length() >= 3 && mentions(lower, sn.toLowerCase()))) return Db.i(c.get("id"));
+        }
+        Map<String, Set<Integer>> owners = new HashMap<>();
+        for (var c : comps)
+            for (String tok : (c.get("name") + " " + c.get("short_name")).toLowerCase().split("[\\s（）()「」：:，,、－─\\-—·]+"))
+                if (tok.length() >= 3 && !tok.matches("\\d+") && !tok.matches("第?[\\d一二三四五六七八九十]+屆|\\d+\\s*年度?") && !COMMON_WORDS.contains(tok)
+                        && Stream.of(P_FULL, P_TEAM, P_TEACHER, P_PROFILE, P_DRAFT, P_COMP).noneMatch(p -> p.matcher(tok).matches()))
+                    owners.computeIfAbsent(tok, k -> new HashSet<>()).add(Db.i(c.get("id")));
+        return owners.entrySet().stream().filter(e -> e.getValue().size() == 1 && mentions(lower, e.getKey()))
+                .max(Comparator.<Map.Entry<String, Set<Integer>>>comparingInt(e -> e.getKey().length()).thenComparing(Map.Entry::getKey))
+                .map(e -> e.getValue().iterator().next()).orElse(null);
+    }
+
     // i18n:on
     private String[] ruleMode(Turn turn, int sid, int botMsgId, String text, Meter meter) {
         ObjectNode none = json.createObjectNode();
         StringBuilder sb = new StringBuilder();
-        // 使用者點名了某個競賽？全名或簡稱相符；否則看訊息裡有沒有「只屬於一個競賽」的名稱片段（例如 Coding101、金矽獎）
-        Integer named = null;
-        String lower = text.toLowerCase();
-        var comps = db.list("SELECT id, name, short_name FROM competitions WHERE approved ORDER BY length(name) DESC");
-        for (var c : comps) {
-            String n = (String) c.get("name"), sn = (String) c.get("short_name");
-            if (lower.contains(n.toLowerCase()) || (sn != null && sn.length() >= 3 && lower.contains(sn.toLowerCase()))) { named = Db.i(c.get("id")); break; }
-        }
-        if (named == null) {
-            Map<String, Set<Integer>> owners = new HashMap<>();
-            for (var c : comps)
-                for (String tok : (c.get("name") + " " + c.get("short_name")).toLowerCase().split("[\\s（）()「」：:，,、－─\\-—·]+"))
-                    if (tok.length() >= 3 && !tok.matches("\\d+") && !tok.matches("第?[\\d一二三四五六七八九十]+屆|\\d+\\s*年度?")) owners.computeIfAbsent(tok, k -> new HashSet<>()).add(Db.i(c.get("id")));      // i18n:skip
-            int best = 0;
-            for (var e : owners.entrySet())
-                if (e.getValue().size() == 1 && e.getKey().length() > best && lower.contains(e.getKey())) { best = e.getKey().length(); named = e.getValue().iterator().next(); }
-        }
+        Integer named = namedCompetition(text, db.list("SELECT id, name, short_name FROM competitions WHERE approved ORDER BY length(name) DESC"));
         boolean full = P_FULL.matcher(text).find(), team = P_TEAM.matcher(text).find(), teacher = P_TEACHER.matcher(text).find(),
                 prof = P_PROFILE.matcher(text).find(), draft = P_DRAFT.matcher(text).find(), comp = P_COMP.matcher(text).find();
         if (!full && !team && !teacher && !prof && !draft && !comp && named == null) {

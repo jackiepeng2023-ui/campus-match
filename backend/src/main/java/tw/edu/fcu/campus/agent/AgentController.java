@@ -97,7 +97,7 @@ public class AgentController {
     // ----- 學生 Agent -----
     /** 推薦互補隊友：互補原因、團隊缺口、建議組合 */
     @PostMapping("/agents/teammates")
-    public Map<String, Object> teammates(@RequestBody StudentAgent.Req req) { requireListed(req.competitionId()); return studentAgent.recommend(Current.id(), req); }
+    public Map<String, Object> teammates(@RequestBody StudentAgent.Req req) { requireListed(req.competitionId()); return StudentAgent.forStudents(studentAgent.recommend(Current.id(), req)); }
 
     // ----- 教師 Agent -----
     /** 推薦指導老師：專長契合原因、待確認條件 */

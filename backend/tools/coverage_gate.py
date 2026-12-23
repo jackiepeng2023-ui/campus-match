@@ -2,9 +2,9 @@
 """
 讀 JaCoCo 的 CSV，印出行與分支涵蓋率，低於門檻就以結束碼 1 結束。
 
-  python3 tools/coverage_gate.py target/api-suite/merged.csv --branch 69 [--top 8]
+  python3 tools/coverage_gate.py target/api-suite/merged.csv --branch 80 [--top 8]
 
-門檻是「只升不降」：填目前量到的水準，補了測試之後往上調，不往下調。
+門檻是課程要求的分支 80%。低於門檻時補測試或刪掉沒有在用的程式，不調低門檻。
 """
 import argparse, collections, csv, sys
 

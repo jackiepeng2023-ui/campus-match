@@ -1,5 +1,7 @@
 package tw.edu.fcu.campus.notify;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -32,6 +34,7 @@ public class ApnsSender {
     private static final Logger log = LoggerFactory.getLogger(ApnsSender.class);
     private final String keyPath, keyContent, keyId, teamId, bundleId;
     private final boolean sandbox;
+    private static final ObjectMapper JSON = new ObjectMapper();
     private PrivateKey key;
     private String cachedJwt;
     private long jwtIssuedAt;
@@ -56,18 +59,26 @@ public class ApnsSender {
 
     public void send(String deviceToken, String title, String body, String link) {
         if (!configured()) { log.debug("APNs 未設定，略過推播：{} / {}", title, body); return; }
-        try {
-            String host = sandbox ? "https://api.sandbox.push.apple.com" : "https://api.push.apple.com";
-            String payload = "{\"aps\":{\"alert\":{\"title\":" + q(title) + ",\"body\":" + q(body) + "},\"sound\":\"default\"},\"link\":" + q(link == null ? "" : link) + "}";
-            HttpRequest req = HttpRequest.newBuilder(URI.create(host + "/3/device/" + deviceToken))
-                    .header("authorization", "bearer " + jwt())
-                    .header("apns-topic", bundleId).header("apns-push-type", "alert").header("apns-priority", "10")
-                    .POST(HttpRequest.BodyPublishers.ofString(payload, StandardCharsets.UTF_8)).build();
-            HttpResponse<String> res = http.send(req, HttpResponse.BodyHandlers.ofString());
-            if (res.statusCode() != 200) log.warn("APNs 回應 {}：{}", res.statusCode(), res.body());
-        } catch (Exception e) {
-            log.warn("APNs 發送失敗：{}", e.toString());
-        }
+        try { post(request(deviceToken, title, body, link)); } catch (Exception e) { log.warn("APNs 發送失敗：{}", e.toString()); }
+    }
+
+    /** 組出送給 Apple 的請求。內容用 JSON 函式庫組，通知文字裡有引號、換行或其他控制字元都不會變成壞掉的 JSON */
+    HttpRequest request(String deviceToken, String title, String body, String link) throws Exception {
+        ObjectNode payload = JSON.createObjectNode();
+        ObjectNode aps = payload.putObject("aps");
+        aps.putObject("alert").put("title", title).put("body", body);
+        aps.put("sound", "default");
+        payload.put("link", link == null ? "" : link);
+        return HttpRequest.newBuilder(URI.create((sandbox ? "https://api.sandbox.push.apple.com" : "https://api.push.apple.com") + "/3/device/" + deviceToken))
+                .timeout(Duration.ofSeconds(20)).header("authorization", "bearer " + jwt())
+                .header("apns-topic", bundleId).header("apns-push-type", "alert").header("apns-priority", "10")
+                .POST(HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(payload), StandardCharsets.UTF_8)).build();
+    }
+
+    /** 真正送出；測試換成替身，不會連到 Apple */
+    void post(HttpRequest req) throws Exception {
+        HttpResponse<String> res = http.send(req, HttpResponse.BodyHandlers.ofString());
+        if (res.statusCode() != 200) log.warn("APNs 回應 {}：{}", res.statusCode(), res.body());
     }
 
     private synchronized String jwt() throws Exception {
@@ -113,5 +124,4 @@ public class ApnsSender {
 
     private static String b64(String s) { return Base64.getUrlEncoder().withoutPadding().encodeToString(s.getBytes(StandardCharsets.UTF_8)); }
 
-    private static String q(String s) { return "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", " ") + "\""; }
 }

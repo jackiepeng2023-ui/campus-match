@@ -35,9 +35,9 @@
 > 帳號精簡與信箱驗證、排序新定義與權重調整器、檢舉與停權也已完成（見 `docs/3.1/實作紀錄-功能需求補齊.md`）。還沒做的列在需求追溯矩陣第 3 節。
 >
 > 和 2.0 不同、啟動前要知道的事：
-> 1. 專題、短期支援、研究協作已停用；成長儀表板與知識圖譜的畫面已移除（AI 成長建議 Prompt 搬到個人頁）。
+> 1. 專題、短期支援、研究協作已停用；成長儀表板、知識圖譜與結案投票的程式已刪除（AI 成長建議在個人頁）。
 > 2. 正式模式（`APP_SEED_MODE=reference`）必須設 `APP_JWT_SECRET`、`APP_DEMO_CLOCK=false`、`APP_RESET_ON_START=false`，否則拒絕啟動。
-> 3. 整套系統測試一個指令跑完：`cd backend && ./mvnw verify && bash tools/api_suite.sh`（加 `UI=1` 連網頁一起測；目前的項數見測試總結報告）。個別的測試是 `backend/tools/fomo_e2e.py`（主線，277 項）、`web/tools/fomo_ui.cjs`（網頁，164 項）、`backend/tools/notify_e2e.py`（通知開關與 Email，67 項，要先啟動收信替身 `mail_sink.py`）
+> 3. 整套系統測試一個指令跑完：`cd backend && ./mvnw verify && bash tools/api_suite.sh`（加 `UI=1` 連網頁一起測；目前的項數見測試總結報告）。個別的測試是 `backend/tools/fomo_e2e.py`（主線，305 項）、`web/tools/fomo_ui.cjs`（網頁，164 項）、`backend/tools/notify_e2e.py`（通知開關與 Email，67 項，要先啟動收信替身 `mail_sink.py`）
 >    與 `web/tools/advice_ui.cjs`（成長建議的確認視窗與 AI 總開關，27 項，要先啟動 Claude API 的測試替身 `mock_anthropic.py`）；
 >    比賽抓取是 `backend/tools/crawl_e2e.py`（124 項）與 `web/tools/crawl_ui.cjs`（38 項），要先啟動假來源站 `mock_sources.py`；英文介面是 `web/tools/i18n_ui.cjs`（29 項）；2.0 的 `demo_e2e.py`、`ui_smoke.cjs` 已移除。
 > 4. 示範模式的系統日期從基準日起算（`APP_DEMO_TODAY`，預設 `2026-12-08`），不一定是真實的今天：示範隊伍掛在真實的比賽上，這樣資料與測試才不會隨真實日期過期。
@@ -129,7 +129,7 @@
 6. [案件閉環：推薦排序、狀態機、結案互評](#6-案件閉環推薦排序狀態機結案互評)
 7. [資料模型](#7-資料模型)
 8. [資料來源](#8-資料來源)
-9. [成長儀表板：知識圖譜與 Obsidian 匯出](#9-成長儀表板知識圖譜與-obsidian-匯出)
+9. [AI 成長建議](#9-ai-成長建議)
 10. [API 一覽](#10-api-一覽)
 11. [模型版本、啟動模式與環境變數](#11-模型版本啟動模式與環境變數)
 12. [安裝與本機啟動](#12-安裝與本機啟動)
@@ -164,7 +164,7 @@
 | 教師 Agent | 學生需求 × 教師專長 × 研究方向 × 指導經驗 → 推薦教師、契合原因、待確認條件 | `backend/…/agent/TeacherAgent.java` |
 | 共用 Skill 資料庫 | 57 個 Skill ID（9 類）。學生技能、教師專長、競賽需求、案件條件、證照對照都參照同一套 ID；**各自的分數不存在同一筆資料** | `skills` 及各對照表 |
 | AI 擷取 | 課綱 → 1–5 個技能；競賽簡章 → 草稿。信心未達門檻者由管理員核准 | `backend/…/llm/` |
-| 案件閉環 | 案件狀態機、推薦排序、結案投票、雙盲互評、成長儀表板、排程、通知 | `cases/ ranking/ review/ growth/ admin/ notify/` |
+| 案件閉環 | 案件狀態機、推薦排序、自動結束、互評、成長建議、排程、通知 | `cases/ ranking/ review/ growth/ admin/ notify/` |
 
 | 層 | 技術 | 目錄 |
 |---|---|---|
@@ -501,21 +501,20 @@ python3 ref_napai.py
 
 ---
 
-## 9. 成長儀表板：知識圖譜與 Obsidian 匯出
+## 9. AI 成長建議
 
-| 區塊 | 內容 |
+2.0 的成長儀表板、知識圖譜與 Obsidian 匯出在 3.1 停用，程式與 API 已在 2026-12-23 刪除。留下來的是個人頁的 AI 成長建議，有兩種用法：
+
+| 用法 | 內容 |
 |---|---|
-| 知識圖譜 | 本人的 **證據（科目、證照與作品、得獎、結案案件）→ 技能 → 分類**；力導向圖（自製），拖曳、縮放、點選聚焦、依類型顯示／隱藏 |
-| 技能雷達 | 9 類技能的平均分數（0–100） |
-| 成長時間軸 | 技能分數變動（附原因）、加入／發起／結案案件、得獎、公開後的評價 |
-| AI 成長建議 Prompt | 這個功能不呼叫外部 AI：由系統組出只含本人彙總資料的 Prompt（不含隊友姓名、評語、案件名稱），學生預覽後貼到自己選的 AI（D31–D33）。想讓平台直接規劃競賽與組隊，用 AI 助理（D56） |
-| 匯出 Obsidian Vault | `GET /me/growth/obsidian`（zip）：分類／技能／科目／證照與作品／得獎／案件各一個 .md，以 `[[…]]` 互連，Graph view 即為同一張圖 |
+| 自己複製去貼 | 系統組出只含本人彙總資料的 Prompt（不含隊友姓名、評語、隊伍名稱），學生預覽、刪改後，貼到自己選的 AI。平台不送出任何東西（D31–D33） |
+| 請 AI 回答 | 平台送出階級版的內容。學生先看到這一次會送什麼，按「同意並送出」才送（D106） |
 
 ---
 
 ## 10. API 一覽
 
-Base URL `/api/v1`；除註冊、登入、`/meta`、`/health` 外皆需 `Authorization: Bearer <JWT>`；`/admin/**`、`/analytics/**` 需 ADMIN。錯誤格式 `{code, message, reasons[]}`。完整規格：`/swagger-ui.html`（OpenAPI 共 104 個操作）。
+Base URL `/api/v1`；除註冊、登入、`/meta`、`/health` 外皆需 `Authorization: Bearer <JWT>`；`/admin/**`、`/analytics/**` 需 ADMIN。錯誤格式 `{code, message, reasons[]}`。完整規格：`/swagger-ui.html`（OpenAPI 共 164 個操作，2026-12-23 計算）。
 
 | 模組 | 端點 |
 |---|---|
@@ -530,8 +529,8 @@ Base URL `/api/v1`；除註冊、登入、`/meta`、`/health` 外皆需 `Authori
 | 案件 | `POST /cases`、`PUT /cases/{id}`、`GET /cases`、`GET /cases/{id}`、`POST /cases/{id}/publish`、`/cancel`、`/start`、`GET /cases/{id}/engagements` |
 | 申請／邀請 | `POST /roles/{roleId}/engagements`、`GET /me/engagements`、`POST /engagements/{id}/accept`、`/decline`、`/withdraw` |
 | 推薦 | `GET /roles/{roleId}/recommendations`、`GET /me/recommended-cases` |
-| 結案與互評 | `POST /cases/{id}/close-requests`、`POST /close-requests/{id}/votes`、`GET /cases/{id}/reviews/pending`、`POST /cases/{id}/reviews`、`GET /me/reviews` |
-| 成長 | `GET /me/growth`、`GET /me/growth/graph`、`GET /me/growth/obsidian`、`POST /me/growth-prompt`；3.1 第 3 批：`GET /me/growth-advice/status`、`POST /me/growth-advice/preview`、`POST /me/growth-advice`（請 AI 回答：先預覽、同意才送） |
+| 互評 | `GET /cases/{id}/reviews/pending`、`POST /cases/{id}/reviews`、`GET /me/reviews` |
+| 成長建議 | `POST /me/growth-prompt`；3.1 第 3 批：`GET /me/growth-advice/status`、`POST /me/growth-advice/preview`、`POST /me/growth-advice`（請 AI 回答：先預覽、同意才送） |
 | 想參加的比賽、投稿比賽（3.1 第 3 批） | `GET /me/wanted-competitions`、`PUT`／`DELETE /me/wanted-competitions/{competitionId}`；`GET`／`POST /me/competition-submissions`、`DELETE /me/competition-submissions/{id}`；管理員 `PUT /admin/competitions/{id}/reject`；AI 功能總開關 `GET`／`PUT /admin/ai` |
 | 比賽來源（3.1 第 4 批，ADMIN） | `GET /admin/crawl`、`PUT /admin/crawl/switch`；來源 `POST /admin/crawl/sources`、`PUT`／`DELETE /admin/crawl/sources/{id}`、`POST …/{id}/consent`、`PUT …/{id}/enabled`、`PUT …/{id}/auto`、`POST …/{id}/fetch`；候選 `GET /admin/crawl/candidates`、`POST /admin/crawl/candidates/{id}/draft`、`PUT /admin/crawl/candidates/{id}`；貼網址 `POST /admin/crawl/paste` |
 | 語言（3.1 第 5 批） | `GET /meta/i18n/en`（不用登入）：伺服器文字的英文字典（中文句型 → 英文句型），英文介面啟動時拿一次；`PUT /me/locale`（`{ "locale": "zh-TW" }` 或 `"en"`）把介面語言存進帳號；`GET /me` 與登入的回應多一個 `locale`（還沒選過是 `null`）。API 回傳的文字一律是中文，不看語言 |

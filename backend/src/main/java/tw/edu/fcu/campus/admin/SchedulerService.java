@@ -6,6 +6,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import tw.edu.fcu.campus.cases.CaseService;
 import tw.edu.fcu.campus.cases.TeamService;
+import tw.edu.fcu.campus.chat.ChatService;
 import tw.edu.fcu.campus.common.Db;
 import tw.edu.fcu.campus.config.DbInit;
 import tw.edu.fcu.campus.config.DemoClock;
@@ -18,7 +19,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.IntSupplier;
 
-/** 九個排程工作（D21、D24、D27–D29、D34、D40，加上 3.1 的報名提醒與比賽自動抓取）；每分鐘執行，也可由 /admin/clock 立即觸發 */
+/** 九個排程工作（D21、D24、D27–D29、D40、D71，加上 3.1 的報名提醒與比賽自動抓取）；每分鐘執行，也可由 /admin/clock 立即觸發 */
 @Service
 public class SchedulerService {
     private static final Logger log = LoggerFactory.getLogger(SchedulerService.class);
@@ -31,11 +32,12 @@ public class SchedulerService {
     private final DemoClock clock;
     private final DbInit dbInit;
     private final tw.edu.fcu.campus.crawl.CrawlService crawl;
+    private final ChatService chat;
 
     public SchedulerService(CaseService cases, TeamService teams, ReviewService reviews, UserService users, NotificationService notify, Db db, DemoClock clock, DbInit dbInit,
-                            tw.edu.fcu.campus.crawl.CrawlService crawl) {
+                            tw.edu.fcu.campus.crawl.CrawlService crawl, ChatService chat) {
         this.cases = cases; this.teams = teams; this.reviews = reviews; this.users = users; this.notify = notify; this.db = db; this.clock = clock; this.dbInit = dbInit;
-        this.crawl = crawl;
+        this.crawl = crawl; this.chat = chat;
     }
 
     private boolean started;
@@ -53,10 +55,10 @@ public class SchedulerService {
         out.put("expire", safe("expire", cases::expireDue));
         out.put("unjoinable", safe("unjoinable", cases::sweepUnjoinable));
         out.put("registrationReminder", safe("registrationReminder", teams::registrationReminders));
-        out.put("closeVoteTimeout", safe("closeVoteTimeout", reviews::closeVoteTimeout));
         out.put("autoClose", safe("autoClose", reviews::autoClose));
         out.put("reviewTimeout", safe("reviewTimeout", reviews::reviewTimeout));
         out.put("graduation", safe("graduation", this::graduationLifecycle));
+        out.put("messageRetention", safe("messageRetention", chat::clearExpired));      // 隊伍結束滿 90 天：清空訊息內容
         out.put("crawl", safe("crawl", crawl::autoFetchDue));                   // 比賽抓取：開了自動抓取的來源，到間隔就抓一次（總開關關著時不動）
         out.put("now", clock.instant().toString());
         return out;

@@ -1003,6 +1003,47 @@ s, out = call("POST", "/cases", team_in, D); ok("報名截止當天還可以開�
 call("POST", "/admin/clock", {"hours": 24}, admin, 200)
 s, out = call("POST", "/cases", team_in, E); ok("隔天就不能開隊", days() == -1 and s == 409 and code(out) == "COMPETITION_CLOSED", out.get("message", ""))
 
+step(18, "訊息保存期限：隊伍結束滿 90 天清空內容（FR-25；缺陷報告 DEF-004 的回歸測試）")
+call("POST", "/admin/reset", {}, admin, 200)
+admin = login_admin(); B, C, D = (login(m["id"]) for m in (meB, meC, meD))
+team = call("POST", "/cases", team_in, B, 200)[1]; tid, role = team["id"], team["roles"][0]["id"]
+eC = call("POST", f"/roles/{role}/engagements", {"direction": "APPLY", "message": "我會畫圖表"}, C, 200)[1]["id"]
+eD = call("POST", f"/roles/{role}/engagements", {"direction": "APPLY", "message": "我想一起參加"}, D, 200)[1]["id"]
+talk_of = lambda tok, e: next(c for c in call("GET", "/conversations", None, tok, 200)[1] if c["kind"] == "TALK" and c["engagement"]["id"] == e)
+group_of = lambda tok: next(c for c in call("GET", "/conversations", None, tok, 200)[1] if c["kind"] == "TEAM" and c["team"]["id"] == tid)
+tC, tD = talk_of(C, eC)["id"], talk_of(D, eD)["id"]
+bad = call("POST", f"/conversations/{tD}/messages", {"body": "這一則會被檢舉"}, D, 200)[1]
+call("POST", f"/messages/{bad['id']}/report", {"reason": "SPAM"}, B, 200)
+call("POST", f"/engagements/{eC}/accept", {}, B, 200); call("POST", f"/engagements/{eD}/decline", {}, B, 200)
+G = group_of(C)["id"]; call("POST", f"/conversations/{G}/messages", {"body": "群組裡的討論內容"}, B, 200)
+call("POST", f"/cases/{tid}/cancel", {}, B, 200)
+def relogin():
+    global admin, B, C, D
+    admin = login_admin(); B, C, D = (login(m["id"]) for m in (meB, meC, meD))
+end = messages(C, G); unread0 = group_of(C)["unread"]
+ok("隊伍結束時先預告幾天後清空", any(m["kind"] == "SYSTEM" and "90 天後清空" in m["body"] for m in end) and unread0 > 0, end[-1]["body"])
+call("POST", "/admin/clock", {"hours": 24 * 90 - 1}, admin, 200); relogin()
+ok("89 天又 23 小時：內容都還在", [m["body"] for m in messages(C, G)] == [m["body"] for m in end] and "我會畫圖表" in [m["body"] for m in messages(C, tC)] and not any(m["deleted"] for m in messages(D, tD)))
+call("POST", "/admin/clock", {"hours": 2}, admin, 200); relogin()
+now_g, now_c, now_d = messages(C, G), messages(C, tC), messages(D, tD)
+ok("滿 90 天：群組與洽談的內容都清空，編號、時間、誰傳的留著",
+   all(m["deleted"] for m in now_g + now_c) and [(m["id"], m["createdAt"], m["senderId"]) for m in now_g] == [(m["id"], m["createdAt"], m["senderId"]) for m in end]
+   and all(m["body"] == ("" if m["kind"] == "TEXT" else "（這則訊息已過保存期限）") for m in now_g + now_c), f"群組 {len(now_g)} 則、洽談 {len(now_c)} 則")
+g = group_of(C)
+ok("對話列表也看不到內容，清空的訊息不再算未讀", g["lastMessage"]["deleted"] and g["lastMessage"]["body"] == "" and g["unread"] == 0)
+ok("申請時附的那句話一起清空", all(e["message"] == "" for e in call("GET", f"/cases/{tid}", None, B, 200)[1]["engagements"]))
+ok("被檢舉、還沒處理的那一則先不清", [m["body"] for m in now_d if not m["deleted"]] == ["這一則會被檢舉"])
+s, out = call("POST", f"/messages/{now_c[-1]['id']}/report", {"reason": "SPAM"}, B)
+s2, _ = call("POST", f"/messages/{next(m['id'] for m in now_g if m['kind'] == 'TEXT')}/report", {"reason": "SPAM"}, C)
+ok("已經清空的訊息不能再檢舉", s in (400, 409) and s2 == 409)
+rep = next(r for r in call("GET", "/admin/reports", None, admin, 200)[1] if r["messageBody"] == "這一則會被檢舉")
+call("POST", f"/admin/reports/{rep['id']}/resolve", {"action": "DISMISS"}, admin, 200); n = call("POST", "/admin/run-jobs", {}, admin, 200)[1]["messageRetention"]
+ok("檢舉處理完，下一次排程就清空", n == 1 and all(m["deleted"] for m in messages(D, tD)))
+ok("其他隊伍（結束不到 90 天）的對話不受影響", any(not m["deleted"] for c in call("GET", "/conversations", None, login(1), 200)[1] for m in messages(login(1), c["id"])))
+call("PUT", "/admin/params", {"params": {"message_retention_days": 0}}, admin, 200); call("POST", "/admin/clock", {"hours": 24 * 200}, admin, 200); relogin()
+ok("保存天數設成 0：不清空（刪掉救不回來，設錯時寧可不刪）", call("POST", "/admin/run-jobs", {}, admin, 200)[1]["messageRetention"] == 0
+   and any(not m["deleted"] for c in call("GET", "/conversations", None, login(1), 200)[1] for m in messages(login(1), c["id"])))
+
 step("最後", "同時按兩次重置（缺陷報告 DEF-002 的回歸測試）")
 with concurrent.futures.ThreadPoolExecutor(2) as ex: twice = list(ex.map(lambda _: call("POST", "/admin/reset", {}, admin), range(2)))
 ok("一次成功、一次回 409 說明正在重置，不會鎖死也不會 500", sorted(s for s, _ in twice) == [200, 409] and any(code(o) == "RESET_IN_PROGRESS" for _, o in twice), str([s for s, _ in twice]))

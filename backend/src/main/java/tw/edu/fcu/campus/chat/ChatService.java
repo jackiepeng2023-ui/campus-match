@@ -24,6 +24,7 @@ import java.util.*;
  * 2. 新成員只看得到加入之後的訊息（since_message_id），看不到加入前隊伍內部的討論。
  * 3. 寫入前先鎖住對話列：同一個對話的寫入排隊，訊息編號的順序就等於提交順序，用編號補漏才不會漏。
  * 4. 訊息內容不送給任何 AI 功能；這個模組沒有呼叫 llm、assistant、agent。
+ * 5. 隊伍結束 90 天後清空內容，只留編號與時間（{@link #clearExpired}，FR-25）。
  */
 @Service
 public class ChatService {
@@ -53,7 +54,7 @@ public class ChatService {
                        cp.id comp_id, coalesce(nullif(cp.short_name, ''), cp.name) comp_name, cp.apply_deadline comp_deadline,
                        cm.last_read_message_id,
                        lm.kind last_kind, lm.body last_body, lm.sender_id last_sender, lu.name last_sender_name, lm.created_at last_at, lm.deleted_at last_deleted, lm.removed_at last_removed,
-                       (SELECT count(*) FROM messages m WHERE m.conversation_id = v.id AND m.id > greatest(cm.last_read_message_id, cm.since_message_id)
+                       (SELECT count(*) FROM messages m WHERE m.conversation_id = v.id AND m.deleted_at IS NULL AND m.id > greatest(cm.last_read_message_id, cm.since_message_id)
                              AND (m.sender_id IS NULL OR m.sender_id <> :u)) unread,
                        (SELECT count(*) FROM conversation_members x WHERE x.conversation_id = v.id AND x.left_at IS NULL) member_count,
                        e.direction, e.status eng_status, e.due_at, e.user_id joiner_id, e.case_role_id
@@ -152,7 +153,8 @@ public class ChatService {
 
     // ---------- 訊息 ----------
     private static final String MESSAGE = """
-            SELECT m.id, m.conversation_id "conversationId", m.kind, CASE WHEN m.deleted_at IS NULL AND m.removed_at IS NULL THEN m.body ELSE '' END body,
+            SELECT m.id, m.conversation_id "conversationId", m.kind, CASE WHEN m.deleted_at IS NOT NULL AND m.kind = 'SYSTEM' THEN '（這則訊息已過保存期限）'
+                        WHEN m.deleted_at IS NULL AND m.removed_at IS NULL THEN m.body ELSE '' END body,
                    (m.deleted_at IS NOT NULL) deleted, (m.removed_at IS NOT NULL) removed, m.sender_id "senderId", u.name "senderName", m.client_id "clientId", m.created_at "createdAt"
             FROM messages m LEFT JOIN users u ON u.id = m.sender_id\s""";
 
@@ -221,7 +223,7 @@ public class ChatService {
     public int unreadTotal(int uid) {
         return db.count("""
                 SELECT count(*) FROM conversation_members cm JOIN messages m ON m.conversation_id = cm.conversation_id
-                WHERE cm.user_id = :u AND cm.left_at IS NULL AND m.id > greatest(cm.last_read_message_id, cm.since_message_id)
+                WHERE cm.user_id = :u AND cm.left_at IS NULL AND m.deleted_at IS NULL AND m.id > greatest(cm.last_read_message_id, cm.since_message_id)
                   AND (m.sender_id IS NULL OR m.sender_id <> :u)""", "u", uid);
     }
 
@@ -244,6 +246,34 @@ public class ChatService {
     private void markReadUpTo(int convId, int userId, long messageId) {
         db.exec("UPDATE conversation_members SET last_read_message_id = greatest(last_read_message_id, :m) WHERE conversation_id = :c AND user_id = :u",
                 "m", messageId, "c", convId, "u", userId);
+    }
+
+    // ---------- 保存期限（FR-25、D71） ----------
+    /** 隊伍結束後訊息保留幾天；0 以下表示不清空（刪掉救不回來，設錯數字時寧可不刪） */
+    int retentionDays() {
+        Integer v = db.scalar(Integer.class, "SELECT value FROM system_params WHERE key = 'message_retention_days'");
+        return v == null ? 90 : v;
+    }
+
+    /**
+     * 排程：隊伍結束滿保存期限，清空洽談與群組的訊息內容，還有申請、邀請時附的那句話；編號、時間、誰傳的留著，對話的順序才不會亂。
+     * 結束的時間：比賽結束的隊伍看 closed_at；解散與截止未成隊的沒有這個時間，用對話的最後一則訊息（那時候系統寫的「改成唯讀」）。
+     * 被檢舉、還沒處理完的那一則先不清，處理完之後下一次排程再清。
+     */
+    @Transactional
+    public int clearExpired() {
+        int days = retentionDays();
+        if (days <= 0) return 0;
+        Instant now = clock.instant();
+        String ended = """
+                SELECT c.id FROM cases c WHERE c.status IN ('CLOSED','CANCELLED','EXPIRED')
+                  AND coalesce(c.closed_at, (SELECT max(x.last_message_at) FROM conversations x WHERE x.case_id = c.id)) <= :before""";
+        var before = Db.ts(now.minus(days, ChronoUnit.DAYS));
+        db.exec("UPDATE engagements SET message = '' WHERE message <> '' AND case_role_id IN (SELECT r.id FROM case_roles r WHERE r.case_id IN (" + ended + "))", "before", before);
+        return db.exec("""
+                UPDATE messages m SET body = '', deleted_at = :now FROM conversations v
+                WHERE v.id = m.conversation_id AND m.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM message_reports p WHERE p.message_id = m.id AND p.status = 'OPEN')
+                  AND v.case_id IN (""" + ended + ")", "now", Db.ts(now), "before", before);
     }
 
     // ---------- 給事件處理用（同一個套件） ----------

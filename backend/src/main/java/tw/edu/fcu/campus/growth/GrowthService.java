@@ -8,7 +8,7 @@ import tw.edu.fcu.campus.user.StatsService;
 
 import java.util.*;
 
-/** M5 成長儀表板（D30）與 AI Prompt（D31–D33） */
+/** AI 成長建議的 Prompt（D31–D33、D84）。2.0 的成長儀表板與知識圖譜已經移除 */
 @Service
 public class GrowthService {
     private final Db db;
@@ -20,50 +20,6 @@ public class GrowthService {
     private static final String REASON = """
             CASE h.reason WHEN 'COURSE' THEN '課程成績' WHEN 'CERTIFICATE' THEN '證照' WHEN 'PORTFOLIO' THEN '作品集' WHEN 'SELF' THEN '自我評估'
                           WHEN 'COMPETITION' THEN '競賽得獎' WHEN 'CASE' THEN '結案驗證' WHEN 'VERIFIED' THEN '已驗證' ELSE h.reason END""";
-
-    public Map<String, Object> growth(int uid) {
-        Map<String, Object> m = new LinkedHashMap<>();
-        var bands = profile.bands();
-        m.put("levelBands", bands.list());
-        m.put("radar", db.list("""
-                SELECT s.category, round(avg(us.score), 1) "avgScore", max(us.score) "maxScore", count(*) n,
-                       count(*) FILTER (WHERE us.trust = 'VERIFIED') verified
-                FROM user_skills us JOIN skills s ON s.id = us.skill_id WHERE us.user_id = :u GROUP BY s.category ORDER BY s.category""", "u", uid));
-        List<Map<String, Object>> skills = profile.ownerSkills(uid);
-        Map<Integer, Integer> changes = new HashMap<>();
-        for (var r : db.list("SELECT skill_id, count(*) n FROM skill_level_history WHERE user_id = :u GROUP BY 1", "u", uid)) changes.put(Db.i(r.get("skill_id")), Db.i(r.get("n")));
-        for (var sk : skills) sk.put("changes", changes.getOrDefault(Db.i(sk.get("skillId")), 0));
-        m.put("skills", skills);
-        m.put("timeline", db.list("""
-                SELECT * FROM (
-                  SELECT h.changed_at ts, 'SKILL' kind, s.name || '：' ||
-                         CASE WHEN h.reason = 'VERIFIED' THEN h.new_score || ' 分，由隊友互評或審核確認' ELSE coalesce(h.old_score::text, '—') || ' → ' || h.new_score END ||
-                         '（' || """ + REASON + " || '）' AS text,\n" + """
-                         NULL::int AS ref
-                  FROM skill_level_history h JOIN skills s ON s.id = h.skill_id WHERE h.user_id = :u
-                  UNION ALL
-                  SELECT m.joined_at, 'CASE_JOINED', '加入「' || c.title || '」' || coalesce('（' || r.role_name || '）', ''), c.id
-                  FROM case_members m JOIN cases c ON c.id = m.case_id LEFT JOIN case_roles r ON r.id = m.case_role_id WHERE m.user_id = :u AND NOT m.is_owner
-                  UNION ALL
-                  SELECT c.created_at, 'CASE_OWNED', '發起「' || c.title || '」', c.id FROM cases c WHERE c.owner_id = :u AND c.status <> 'DRAFT'
-                  UNION ALL
-                  SELECT c.closed_at, 'CASE_CLOSED', '「' || c.title || '」結案（' || CASE c.close_result WHEN 'COMPLETED' THEN '完成' ELSE '未完成' END || '）', c.id
-                  FROM case_members m JOIN cases c ON c.id = m.case_id WHERE m.user_id = :u AND c.status = 'CLOSED'
-                  UNION ALL
-                  SELECT a.award_date::timestamptz, 'AWARD', a.competition || ' ' || CASE a.rank WHEN 'FIRST' THEN '第一名' WHEN 'TOP3' THEN '前三名' WHEN 'HONORABLE' THEN '佳作' ELSE '入圍' END, a.id
-                  FROM user_awards a WHERE a.user_id = :u
-                  UNION ALL
-                  SELECT max(r.revealed_at), 'REVIEW', '「' || c.title || '」隊友評價 ' || round(avg((r.satisfaction + r.on_time + r.communication) / 3.0), 1) || '／5，相符度 ' || round(avg(r.match_score), 1), c.id
-                  FROM reviews r JOIN cases c ON c.id = r.case_id WHERE r.reviewee_id = :u AND r.revealed_at IS NOT NULL AND r.submitted_at IS NOT NULL
-                    AND (SELECT count(*) FROM case_members cm WHERE cm.case_id = c.id) >= 3
-                  GROUP BY c.id
-                ) t WHERE ts IS NOT NULL ORDER BY ts DESC LIMIT 100""", "u", uid));
-        m.put("stats", stats.of(uid).toMap());
-        m.put("semesters", db.list("""
-                SELECT to_char(h.changed_at AT TIME ZONE 'Asia/Taipei', 'YYYY-MM') AS month, s.category, max(h.new_score) AS score
-                FROM skill_level_history h JOIN skills s ON s.id = h.skill_id WHERE h.user_id = :u GROUP BY 1, 2 ORDER BY 1, 2""", "u", uid));
-        return m;
-    }
 
     public record PromptIn(String goal, String question) {}
 

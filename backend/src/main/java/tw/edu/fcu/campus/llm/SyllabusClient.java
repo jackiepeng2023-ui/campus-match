@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -45,11 +46,27 @@ public class SyllabusClient {
 
     private final boolean enabled;
     private final ObjectMapper json = new ObjectMapper();
-    private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).followRedirects(HttpClient.Redirect.NEVER).proxy(ProxySelector.getDefault()).build();
+    private final Transport transport;
+    private final long gapMs;
+
+    /** 一次請求的回應：狀態碼、內容、Location（沒有就是空字串） */
+    record Reply(int status, String body, String location) {}
+    /** 真正送出請求的地方。測試換成替身，不會連到學校的網站 */
+    @FunctionalInterface interface Transport { Reply send(HttpRequest request) throws Exception; }
+
+    private static final HttpClient HTTP = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).followRedirects(HttpClient.Redirect.NEVER).proxy(ProxySelector.getDefault()).build();
     private long last = 0;
     private String node;
 
-    public SyllabusClient(@Value("${app.syllabus-fetch}") boolean enabled) { this.enabled = enabled; }
+    @Autowired
+    public SyllabusClient(@Value("${app.syllabus-fetch}") boolean enabled) {
+        this(enabled, 600, request -> {
+            HttpResponse<String> r = HTTP.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            return new Reply(r.statusCode(), r.body(), r.headers().firstValue("Location").orElse(""));
+        });
+    }
+
+    SyllabusClient(boolean enabled, long gapMs, Transport transport) { this.enabled = enabled; this.gapMs = gapMs; this.transport = transport; }
 
     public boolean enabled() { return enabled; }
 
@@ -58,20 +75,20 @@ public class SyllabusClient {
     public static class Blocked extends RuntimeException { public Blocked(String m) { super(m); } }
 
     /** 兩個請求之間至少 0.6 秒（全系統共用一個節流點） */
-    private synchronized HttpResponse<String> send(HttpRequest.Builder b) throws Exception {
-        long wait = last + 600 - System.currentTimeMillis();
+    private synchronized Reply send(HttpRequest.Builder b) throws Exception {
+        long wait = last + gapMs - System.currentTimeMillis();
         if (wait > 0) Thread.sleep(wait);
         last = System.currentTimeMillis();
-        HttpResponse<String> r = http.send(b.timeout(Duration.ofSeconds(20)).header("User-Agent", "Mozilla/5.0 (campus-match syllabus importer)").build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-        if (r.statusCode() == 401 || r.statusCode() == 403 || r.statusCode() == 429) throw new Blocked("站方拒絕（HTTP " + r.statusCode() + "）");
+        Reply r = transport.send(b.timeout(Duration.ofSeconds(20)).header("User-Agent", "Mozilla/5.0 (campus-match syllabus importer)").build());
+        if (r.status() == 401 || r.status() == 403 || r.status() == 429) throw new Blocked("站方拒絕（HTTP " + r.status() + "）");
         return r;
     }
 
     private JsonNode postJson(String url, ObjectNode body) throws Exception {
-        HttpResponse<String> r = send(HttpRequest.newBuilder(URI.create(url)).header("Content-Type", "application/json; charset=utf-8").header("Accept", "application/json")
+        Reply r = send(HttpRequest.newBuilder(URI.create(url)).header("Content-Type", "application/json; charset=utf-8").header("Accept", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body), StandardCharsets.UTF_8)));
         JsonNode n;
-        try { n = json.readTree(r.body()); } catch (Exception e) { throw new Blocked("預期 JSON 卻收到其他內容（HTTP " + r.statusCode() + "）"); }
+        try { n = json.readTree(r.body()); } catch (Exception e) { throw new Blocked("預期 JSON 卻收到其他內容（HTTP " + r.status() + "）"); }
         if (n.has("d")) n = n.get("d");                              // ASP.NET 可能包一層 {"d": …}
         return n.isTextual() ? json.readTree(n.asText()) : n;
     }
@@ -128,8 +145,8 @@ public class SyllabusClient {
                 if (best == null || bestKey < 30) continue;          // 只接受編碼相符（≥100）、同名（40）或同名加序號（30）
                 String courseId = "" + term[0] + term[1] + best.path("scr_selcode").asText();
                 String url = PAGE + "?courseid=" + courseId + "&lang=cht";
-                HttpResponse<String> page = send(HttpRequest.newBuilder(URI.create(url)).GET());
-                String loc = page.headers().firstValue("Location").orElse("");
+                Reply page = send(HttpRequest.newBuilder(URI.create(url)).GET());
+                String loc = page.location();
                 Matcher tk = Pattern.compile("[?&]token=([^&#]+)").matcher(loc);       // Location 形如 …?token=<JWT>#!/fullVer/cht，片段不屬於 token
                 if (!tk.find()) { if (loc.contains("noCourse")) continue; throw new Blocked("教學大綱頁沒有發出公開 token"); }
                 ObjectNode req = json.createObjectNode(); req.put("access_token", URLDecoder.decode(tk.group(1), StandardCharsets.UTF_8));

@@ -4,6 +4,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tw.edu.fcu.campus.common.ApiException;
+import tw.edu.fcu.campus.common.Checks;
 import tw.edu.fcu.campus.common.Commitments;
 import tw.edu.fcu.campus.common.Db;
 import tw.edu.fcu.campus.common.Messages;
@@ -62,7 +63,7 @@ public class UserService {
         if (blank(in.studentNo()) || blank(in.name()) || blank(in.email()) || blank(in.password())) throw ApiException.badRequest("學號、姓名、Email、密碼為必填");
         String email = in.email().trim().toLowerCase();
         if (!EMAIL.matcher(email).matches()) throw ApiException.badRequest("Email 格式不正確");          // 通知會寄到這個信箱（D93）
-        if (!Set.of("BACHELOR", "MASTER", "PHD").contains(in.degree())) throw ApiException.badRequest("學制須為 BACHELOR／MASTER／PHD");
+        if (!Checks.oneOf(in.degree(), "BACHELOR", "MASTER", "PHD")) throw ApiException.badRequest("學制須為 BACHELOR／MASTER／PHD");
         if (in.year() == null || in.year() < 1 || in.year() > 7) throw ApiException.badRequest("年級須介於 1–7");
         if (in.departmentId() == null || db.count("SELECT count(*) FROM departments WHERE id = :d", "d", in.departmentId()) == 0) throw ApiException.badRequest("系所不存在");
         int entryYear = in.entryYear() == null ? currentAcademicYear() - (in.year() - 1) : in.entryYear();   // 未填則由年級推算
@@ -256,7 +257,7 @@ public class UserService {
 
     @Transactional
     public Map<String, Object> addAward(int uid, AwardIn in) {
-        if (blank(in.competition()) || !Set.of("CAMPUS", "NATIONAL", "INTERNATIONAL").contains(in.level()) || !Set.of("FIRST", "TOP3", "HONORABLE", "FINALIST").contains(in.rank()))
+        if (blank(in.competition()) || !Checks.oneOf(in.level(), "CAMPUS", "NATIONAL", "INTERNATIONAL") || !Checks.oneOf(in.rank(), "FIRST", "TOP3", "HONORABLE", "FINALIST"))
             throw ApiException.badRequest("競賽名稱、層級（CAMPUS／NATIONAL／INTERNATIONAL）、名次（FIRST／TOP3／HONORABLE／FINALIST）為必填");
         LocalDate date;
         try { date = LocalDate.parse(in.awardDate()); } catch (Exception e) { throw ApiException.badRequest("得獎日期格式須為 YYYY-MM-DD"); }
@@ -310,7 +311,7 @@ public class UserService {
             LocalDate d;
             try { d = LocalDate.parse(in.expectedGraduation()); } catch (Exception e) { throw ApiException.badRequest("請提供新的預計畢業日"); }
             if ("CONTINUING".equals(in.status())) {
-                if (!Set.of("MASTER", "PHD").contains(in.degree())) throw ApiException.badRequest("升學須指定新學制 MASTER／PHD");
+                if (!Checks.oneOf(in.degree(), "MASTER", "PHD")) throw ApiException.badRequest("升學須指定新學制 MASTER／PHD");
                 db.exec("UPDATE users SET expected_graduation = :d, degree = :g, year = 1, grad_reminded_at = NULL WHERE id = :u", "d", d, "g", in.degree(), "u", uid);
             } else db.exec("UPDATE users SET expected_graduation = :d, grad_reminded_at = NULL WHERE id = :u", "d", d, "u", uid);
         } else throw ApiException.badRequest("status 須為 GRADUATED／EXTENDED／CONTINUING");

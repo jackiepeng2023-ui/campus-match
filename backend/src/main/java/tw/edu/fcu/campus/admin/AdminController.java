@@ -1,6 +1,7 @@
 package tw.edu.fcu.campus.admin;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import tw.edu.fcu.campus.common.ApiException;
 import tw.edu.fcu.campus.common.Db;
@@ -57,44 +58,84 @@ public class AdminController {
     public record ParamsIn(Map<String, Double> weights, Map<String, Double> credibility, Map<String, Integer> params, Map<String, Double> awardMatrix,
                            List<BandIn> levelBands) {}
 
+    /** 百分比的參數；其他參數是次數、天數、小時數 */
+    private static final Set<String> PERCENT_PARAMS = Set.of("self_declared_cap", "llm_auto_approve_pct");
+    private static final int MAX_PARAM = 10_000;
+
+    /** 全部檢查過才開始寫：有一項不對就整批退回，什麼都不改（缺陷報告 DEF-006） */
+    @Transactional
     @PutMapping("/params")
     public Map<String, Object> update(@RequestBody ParamsIn in) {
         // 權重改由權重調整器存（FR-26）：要寫原因、有變更紀錄、可以先預覽名次的變化
         if (in.weights() != null) throw ApiException.badRequest("排序權重請用「權重調整器」儲存（要填寫原因）");
-        if (in.credibility() != null) for (var e : in.credibility().entrySet()) db.exec("UPDATE credibility_coefficients SET coefficient = :v WHERE match_level = :k", "v", e.getValue(), "k", Integer.parseInt(e.getKey()));
-        boolean reprofile = false;
-        if (in.params() != null) for (var e : in.params().entrySet()) {
-            if ("ai_enabled".equals(e.getKey()) || "crawl_enabled".equals(e.getKey())) continue;
-            db.exec("UPDATE system_params SET value = :v WHERE key = :k", "v", e.getValue(), "k", e.getKey());
-            reprofile |= PROFILE_PARAMS.contains(e.getKey());
-        }
-        if (in.awardMatrix() != null) for (var e : in.awardMatrix().entrySet()) {
-            String[] rl = e.getKey().split("/");
-            db.exec("UPDATE award_matrix SET score = :v WHERE rank = :r AND level = :l", "v", e.getValue(), "r", rl[0], "l", rl[1]);
-            reprofile = true;
-        }
-        if (in.levelBands() != null && !in.levelBands().isEmpty()) {      // 等級三階的門檻（教師討論後可調）：須遞增且落在 1–100
-            Map<String, int[]> next = new LinkedHashMap<>();
-            for (var r : db.list("SELECT degree_group, tier, min_score FROM level_bands"))
-                next.computeIfAbsent((String) r.get("degree_group"), k -> new int[4])[Db.i(r.get("tier"))] = Db.i(r.get("min_score"));
-            for (BandIn b : in.levelBands()) {
-                if (b.degreeGroup() == null || !next.containsKey(b.degreeGroup()) || b.tier() == null || b.tier() < 1 || b.tier() > 3 || b.minScore() == null)
-                    throw ApiException.badRequest("levelBands 須含 degreeGroup（BACHELOR／GRADUATE）、tier（1–3）、minScore");
-                next.get(b.degreeGroup())[b.tier()] = b.minScore();
-            }
-            for (var e : next.entrySet()) {
-                int[] v = e.getValue();
-                if (v[1] < 1 || v[3] > 100 || v[1] >= v[2] || v[2] >= v[3]) throw ApiException.badRequest("等級門檻須遞增且介於 1–100（初階 < 中階 < 進階）");
-            }
-            for (BandIn b : in.levelBands()) {
-                db.exec("UPDATE level_bands SET min_score = :m WHERE degree_group = :g AND tier = :t", "m", b.minScore(), "g", b.degreeGroup(), "t", b.tier());
-                if (b.name() != null && !b.name().isBlank()) db.exec("UPDATE level_bands SET name = :n WHERE degree_group = :g AND tier = :t", "n", b.name().trim(), "g", b.degreeGroup(), "t", b.tier());
-            }
-            reprofile = true;
+        Map<Integer, Double> credibility = credibility(in.credibility());
+        Map<String, Integer> params = systemParams(in.params());
+        Map<String[], Double> awards = awardScores(in.awardMatrix());
+        List<BandIn> bands = in.levelBands() == null ? List.of() : in.levelBands();
+        checkBands(bands);
+
+        credibility.forEach((k, v) -> db.exec("UPDATE credibility_coefficients SET coefficient = :v WHERE match_level = :k", "v", v, "k", k));
+        params.forEach((k, v) -> db.exec("UPDATE system_params SET value = :v WHERE key = :k", "v", v, "k", k));
+        awards.forEach((k, v) -> db.exec("UPDATE award_matrix SET score = :v WHERE rank = :r AND level = :l", "v", v, "r", k[0], "l", k[1]));
+        for (BandIn b : bands) {
+            db.exec("UPDATE level_bands SET min_score = :m WHERE degree_group = :g AND tier = :t", "m", b.minScore(), "g", b.degreeGroup(), "t", b.tier());
+            if (b.name() != null && !b.name().isBlank()) db.exec("UPDATE level_bands SET name = :n WHERE degree_group = :g AND tier = :t", "n", b.name().trim(), "g", b.degreeGroup(), "t", b.tier());
         }
         Map<String, Object> out = params();
+        boolean reprofile = !awards.isEmpty() || !bands.isEmpty() || params.keySet().stream().anyMatch(PROFILE_PARAMS::contains);
         if (reprofile) out.put("reprofiledStudents", profile.rebuildAll(true));
         return out;
+    }
+
+    private static boolean ratio(Double v) { return v != null && v >= 0 && v <= 1; }
+
+    private Map<Integer, Double> credibility(Map<String, Double> in) {
+        Map<Integer, Double> out = new LinkedHashMap<>();
+        if (in != null) for (var e : in.entrySet()) {
+            if (!e.getKey().matches("[0-5]") || !ratio(e.getValue())) throw ApiException.badRequest("可信度係數須是相符度 0–5 對應 0–1 的數字");
+            out.put(Integer.parseInt(e.getKey()), e.getValue());
+        }
+        return out;
+    }
+
+    private Map<String, Integer> systemParams(Map<String, Integer> in) {
+        Map<String, Integer> out = new LinkedHashMap<>();
+        if (in != null) for (var e : in.entrySet()) {
+            String k = e.getKey();
+            if ("ai_enabled".equals(k) || "crawl_enabled".equals(k)) continue;      // 兩個總開關有自己的按鈕與紀錄
+            if (db.count("SELECT count(*) FROM system_params WHERE key = :k", "k", k) == 0) throw ApiException.badRequest("沒有這個參數：" + k);
+            int max = PERCENT_PARAMS.contains(k) ? 100 : MAX_PARAM;
+            if (e.getValue() == null || e.getValue() < 0 || e.getValue() > max) throw ApiException.badRequest("參數 " + k + " 須介於 0–" + max);
+            out.put(k, e.getValue());
+        }
+        return out;
+    }
+
+    /** 鍵是「名次/層級」，例如 FIRST/CAMPUS */
+    private Map<String[], Double> awardScores(Map<String, Double> in) {
+        Map<String[], Double> out = new LinkedHashMap<>();
+        if (in != null) for (var e : in.entrySet()) {
+            String[] rl = e.getKey().split("/");
+            if (rl.length != 2 || !ratio(e.getValue()) || db.count("SELECT count(*) FROM award_matrix WHERE rank = :r AND level = :l", "r", rl[0], "l", rl[1]) == 0)
+                throw ApiException.badRequest("得獎分數須是「名次/層級」對應 0–1 的數字，例如 FIRST/CAMPUS");
+            out.put(rl, e.getValue());
+        }
+        return out;
+    }
+
+    /** 等級三階的門檻（教師討論後可調）：和沒有要改的那幾階合在一起看，須遞增而且落在 1–100 */
+    private void checkBands(List<BandIn> bands) {
+        if (bands.isEmpty()) return;
+        Map<String, int[]> next = new LinkedHashMap<>();
+        for (var r : db.list("SELECT degree_group, tier, min_score FROM level_bands"))
+            next.computeIfAbsent((String) r.get("degree_group"), k -> new int[4])[Db.i(r.get("tier"))] = Db.i(r.get("min_score"));
+        for (BandIn b : bands) {
+            if (b.degreeGroup() == null || !next.containsKey(b.degreeGroup()) || b.tier() == null || b.tier() < 1 || b.tier() > 3 || b.minScore() == null)
+                throw ApiException.badRequest("levelBands 須含 degreeGroup（BACHELOR／GRADUATE）、tier（1–3）、minScore");
+            next.get(b.degreeGroup())[b.tier()] = b.minScore();
+        }
+        for (int[] v : next.values())
+            if (v[1] < 1 || v[3] > 100 || v[1] >= v[2] || v[2] >= v[3]) throw ApiException.badRequest("等級門檻須遞增且介於 1–100（初階 < 中階 < 進階）");
     }
 
     // ----- 證據驗證（自述 → 已驗證）：證照、作品集、得獎 -----
@@ -142,7 +183,7 @@ public class AdminController {
         if (in.name() == null || in.name().isBlank() || in.score() == null || in.score() < 1 || in.score() > 100) throw ApiException.badRequest("name、score（1–100）為必填");
         if (in.skillIds() == null || in.skillIds().isEmpty() || in.skillIds().size() > max) throw ApiException.badRequest("請對應 1–" + max + " 個技能");
         Integer id = db.scalar(Integer.class, "INSERT INTO certificate_catalog (name, issuer, score, note) VALUES (:n, :i, :s, :no) ON CONFLICT (name) DO NOTHING RETURNING id",
-                "n", in.name().trim(), "i", in.issuer(), "s", in.score(), "no", in.note());
+                "n", in.name().trim(), "i", in.issuer(), "s", in.score(), "no", in.note() == null ? "" : in.note());
         if (id == null) throw ApiException.conflict("DUPLICATE", "對照表已有同名證照");
         for (Integer sk : in.skillIds()) db.exec("INSERT INTO certificate_catalog_skills VALUES (:c, :s) ON CONFLICT DO NOTHING", "c", id, "s", sk);
         return Map.of("id", id);

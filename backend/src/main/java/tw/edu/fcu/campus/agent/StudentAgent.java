@@ -92,6 +92,20 @@ public class StudentAgent {
         return picks;
     }
 
+    /**
+     * 可以回給學生的版本：拿掉每個人的排序分數與分項（裡面有互評、回應率、可信度係數），理由也只留可以給其他同學看的。
+     * 規格書第 10 節「學生端不顯示他人的分數」、第 12 節「技能分數只有本人」；畫面不顯示還不夠，回應裡就不能有（缺陷報告 DEF-007）。
+     */
+    @SuppressWarnings("unchecked")
+    public static Map<String, Object> forStudents(Map<String, Object> out) {
+        for (String k : List.of("candidates", "blocked")) for (var m : (List<Map<String, Object>>) out.get(k)) {
+            m.remove("score"); m.remove("breakdown");
+            m.put("reasons", RankingService.publicReasons((List<String>) m.get("reasons")));
+        }
+        ((List<Map<String, Object>>) ((Map<String, Object>) out.get("suggestedTeam")).get("picks")).forEach(p -> p.remove("score"));
+        return out;
+    }
+
     private record Ctx(String type, Integer id, String title, List<Need> needs, Set<Integer> team, LocalDate start, LocalDate end, int hours, int seats) {}
 
     private Ctx context(int uid, Req req) {

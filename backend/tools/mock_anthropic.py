@@ -18,6 +18,7 @@ Claude Messages API 的測試替身（test double）— 只供開發與自動化
   規劃／參加比賽 → get_my_skill_profile + recommend_competitions（同一輪兩個工具）→ recommend_teammates → recommend_teachers → draft_team_case → 總結
   隊友 → recommend_teammates；老師 → recommend_teachers；邀請／建立／開隊 → draft_team_case
   error-test → 故意用不存在的 competition_id，收到 is_error 後改用 search_competitions（驗證錯誤修正）
+  tool-test <工具> <JSON> → 用指定的輸入呼叫指定的工具一次（檢查後端怎麼處理模型給的各種輸入）
   loop-test → 不停呼叫工具（驗證輪數上限）；refuse-test → stop_reason=refusal；429-test → 第一次回 429；500-test → 一律回 500
   bad-number-test → 回覆裡放一個工具結果沒有的分數與日期，還用了系統內部的名詞（驗證輸出檢核，以及後端把內部用語換成白話的最後一道）
   成長建議「請 AI 回答」（system 提示是生涯與技能發展顧問）→ 固定的四行純文字建議；empty-test → 只有 thinking 沒有文字；long-test → stop_reason=max_tokens
@@ -146,6 +147,10 @@ def plan(body):
         return [think, {"type": "text", "text": "\n".join(lines)}], "end_turn"
     if "refuse-test" in user: return [], "refusal"
     if "loop-test" in user: return [think, use("get_my_skill_profile")], "tool_use"
+    m = re.search(r"tool-test (\w+) (\{.*\})", user, re.S)
+    if m:                                          # 測試指定工具與輸入：檢查後端怎麼處理模型給的各種輸入
+        if n == 0: return [use(m.group(1), **json.loads(m.group(2)))], "tool_use"
+        return say("工具沒有成功，請換個方式。" if last_error else "工具執行完成。")
     if "error-test" in user:
         if n == 0: return [use("get_competition", competition_id=999999)], "tool_use"
         if n == 1 and last_error: return [{"type": "text", "text": "找不到這個編號，改用關鍵字搜尋。"}, use("search_competitions", keyword="AI")], "tool_use"

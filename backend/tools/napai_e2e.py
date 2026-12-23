@@ -256,7 +256,7 @@ det = call("GET", f"/competitions/{rc['recommended'][0]['id']}", None, T5, 200)[
 ok("競賽詳情含來源與查證日", det["sourceUrl"] and det["checkedAt"] and "fit" in det)
 rt = call("POST", "/agents/teammates", {"skills": [{"skillId": s["id"], "minLevel": 2} for s in call("GET", "/meta", expect=200)[1]["skills"] if s["name"] in ("Python", "資料視覺化")]}, T5, 200)[1]
 ok("學生 Agent（自訂需求）", rt["agent"] == "STUDENT" and "gaps" in rt and "suggestedTeam" in rt)
-ok("候選人不含分數（D16）", "score" in rt["candidates"][0] and all("score" not in json.dumps(c["fills"]) for c in rt["candidates"]))
+ok("回應裡沒有其他同學的分數、分項與互評得出的理由（D16；缺陷報告 DEF-007 的回歸測試）", rt["candidates"] and not re.search(r'"score"|"breakdown"|合作標籤|可信度係數|得獎加成|互評', json.dumps([rt["candidates"], rt["blocked"], rt["suggestedTeam"]], ensure_ascii=False)))
 rh = call("POST", "/agents/teachers", {"topic": "深度學習 醫療影像", "limit": 3}, T5, 200)[1]
 ok("教師 Agent（主題關鍵字）", rh["agent"] == "TEACHER" and rh["teachers"] and all(t["sourceUrl"] for t in rh["teachers"]), rh["teachers"][0]["name"])
 tj = json.dumps(call("GET", "/teachers", None, T5, 200)[1], ensure_ascii=False)

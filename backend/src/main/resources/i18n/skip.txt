@@ -4,7 +4,6 @@
 # 啟動、示範資料、匯出檔、統計用的 SQL
 config/DbInit.java
 config/DemoClock.java
-growth/GraphService.java          # 成長地圖匯出檔（給 Obsidian 用的 Markdown）：內容是本人的資料，維持中文
 growth/GrowthController.java
 growth/GrowthService.java         # 自己複製去貼的 Prompt：內容是本人的資料，維持中文
 user/StatsService.java

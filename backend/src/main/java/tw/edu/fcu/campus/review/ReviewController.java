@@ -13,8 +13,6 @@ public class ReviewController {
 
     public ReviewController(ReviewService svc) { this.svc = svc; }
 
-    @PostMapping("/cases/{id}/close-requests") public Map<String, Object> close(@PathVariable int id, @RequestBody ReviewService.CloseIn in) { return svc.requestClose(id, Current.id(), in); }
-    @PostMapping("/close-requests/{id}/votes") public Map<String, Object> vote(@PathVariable int id, @RequestBody ReviewService.VoteIn in) { return svc.vote(id, Current.id(), in); }
     @GetMapping("/cases/{id}/reviews/pending") public Map<String, Object> pending(@PathVariable int id) { return svc.pending(id, Current.id()); }
     @PostMapping("/cases/{id}/reviews") public Map<String, Object> submit(@PathVariable int id, @RequestBody List<ReviewService.ReviewIn> in) { return svc.submit(id, Current.id(), in); }
     @GetMapping("/me/reviews") public Map<String, Object> received() { return svc.received(Current.id()); }

@@ -47,6 +47,8 @@ ui() { [ "${UI:-0}" = 1 ] || return 0; local name=$1; shift; run "$name" node ".
 # 1 主線、Cucumber、負載：沒有金鑰、沒有寄信主機
 start main
 run fomo_e2e python3 tools/fomo_e2e.py "$BASE"
+run validation_e2e python3 tools/validation_e2e.py "$BASE"
+run ai_inputs_rule python3 tools/ai_inputs_e2e.py "$BASE" rule
 run cucumber env SQA_BASE_URL="$BASE" ./mvnw -q -B test -Dtest=SystemFeaturesIT -Djacoco.skip=true
 if command -v k6 >/dev/null; then
   run k6 k6 run --quiet --summary-export="$OUT/k6.json" -e BASE_URL="$BASE" -e DEMO_PASSWORD="$APP_DEMO_PASSWORD" -e PROFILE="${K6_PROFILE:-smoke}" ../perf/load_test.js
@@ -60,6 +62,7 @@ helper python3 tools/mock_anthropic.py 8089
 helper python3 tools/mock_sources.py 8090 8091 8092 8093
 start ai APP_ANTHROPIC_BASE_URL=http://localhost:8089 APP_ANTHROPIC_API_KEY=local-stand-in APP_CRAWL_CONTACT=crawl-test@campus.test \
   APP_CRAWL_ALLOW_HOSTS=localhost:8090,localhost:8091,localhost:8092,localhost:8093 APP_CRAWL_GAP_MS=300 APP_CRAWL_TIMEOUT=3 APP_CRAWL_MAX_BYTES=262144
+run ai_inputs_llm python3 tools/ai_inputs_e2e.py "$BASE" llm
 run napai_e2e python3 tools/napai_e2e.py "$BASE" http://localhost:8089
 run crawl_e2e python3 tools/crawl_e2e.py "$BASE" http://localhost:8090 http://localhost:8089
 ui advice_ui "$BASE" http://localhost:8089 "$OUT/screenshots"
@@ -83,6 +86,6 @@ stop
 # 5 涵蓋率：系統測試單獨一份，和單元測試合併一份
 java -jar "$CLI" report "$OUT/system.exec" --classfiles target/classes --csv "$OUT/system.csv" >/dev/null 2>&1
 java -jar "$CLI" report "$OUT/system.exec" target/jacoco.exec --classfiles target/classes --sourcefiles src/main/java --csv "$OUT/merged.csv" --html "$OUT/coverage" --name "Fomo鬆 單元＋系統測試" >/dev/null 2>&1
-python3 tools/coverage_gate.py "$OUT/merged.csv" --branch "${GATE_MERGED_BRANCH:-69}" || FAILED=1
+python3 tools/coverage_gate.py "$OUT/merged.csv" --branch "${GATE_MERGED_BRANCH:-80}" || FAILED=1
 [ $FAILED = 0 ] && echo "全部通過" || echo "有項目沒過，見上面"
 exit $FAILED
