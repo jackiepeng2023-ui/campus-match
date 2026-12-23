@@ -2,6 +2,23 @@
 
 這台放的是**示範資料**：50 位虛構學生，每次重新啟動都回到初始狀態，給老師、評審、TestFlight 測試的人試用。不要拿來收真實同學的資料（正式上線見 [`docs/3.1/上線前清單.md`](../../docs/3.1/上線前清單.md)）。
 
+## 更新已經在跑的示範主機（最常用）
+
+`campus-match-9800-4d2c19` 這台已經建好了，只要換程式時用 [`redeploy.sh`](redeploy.sh)。它不動網站設定、金鑰與資料庫，也不會問密碼，大約 5～10 分鐘。
+
+打開 https://shell.azure.com ，用學校帳號登入，選 **Bash**，貼上：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/jackiepeng2023-ui/campus-match/ui-five-tabs/deploy/azure/redeploy.sh -o redeploy.sh
+bash redeploy.sh
+```
+
+最後看到「完成」就是換好了。只想先檢查、不上傳：`DRY_RUN=1 bash redeploy.sh`。要退回 2026-12-13 的版本：`REF=e569a86 bash redeploy.sh`。
+
+如果 `APP_RESET_ON_START` 不是 `false`，腳本會先停下來，因為重新啟動會把註冊過的帳號清掉。
+
+下面的方法 A、B 是**第一次建立主機**用的，會建另一組資源（`fomo-demo-rg`），不要拿來更新這台。
+
 ## 方法 A：Azure Cloud Shell（不用在 Mac 裝任何東西）
 
 需要兩個檔案放在同一個資料夾：`deploy-demo.sh`（這個資料夾裡的腳本）和 `app.jar`（編譯好的後端，網頁已經包在裡面；從原始碼編譯：專案根目錄執行 `docker compose --profile app build backend`，再從映像檔 `campus-match-backend` 的 `/app/app.jar` 複製出來）。
@@ -44,7 +61,7 @@
 
 ### 1. 先把網站上的後端更新到 2026-12-13 之後的版本
 
-照上面方法 A 或 B 再部署一次。舊版只會從檔案路徑（`APNS_KEY_PATH`）讀推播金鑰，App Service 上沒地方放這個檔案；新版也可以從設定值 `APNS_KEY` 讀金鑰內容。
+照上面「更新已經在跑的示範主機」再部署一次。舊版只會從檔案路徑（`APNS_KEY_PATH`）讀推播金鑰，App Service 上沒地方放這個檔案；新版也可以從設定值 `APNS_KEY` 讀金鑰內容。
 
 ### 2. Apple 推播金鑰
 
