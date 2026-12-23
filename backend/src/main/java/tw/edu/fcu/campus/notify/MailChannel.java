@@ -157,7 +157,7 @@ public class MailChannel {
         if (!enabled()) return;
         try {
             var to = recipient(userId);
-            if (to != null) enqueue(userId, to[1], compose(to[0], title, body, link, baseUrl, english(to)));
+            if (to != null) enqueue(userId, to.email(), compose(to.name(), title, body, link, baseUrl, english(to)));
         } catch (RuntimeException e) { failed(userId, e); }
     }
 
@@ -166,7 +166,7 @@ public class MailChannel {
         if (!enabled()) return;
         try {
             var to = recipient(userId);
-            if (to != null && allow(userId, conversationId, System.currentTimeMillis())) enqueue(userId, to[1], composeMessage(to[0], conversationId, baseUrl, gapMinutes, english(to)));
+            if (to != null && allow(userId, conversationId, System.currentTimeMillis())) enqueue(userId, to.email(), composeMessage(to.name(), conversationId, baseUrl, gapMinutes, english(to)));
         } catch (RuntimeException e) { failed(userId, e); }
     }
 
@@ -182,7 +182,7 @@ public class MailChannel {
         try {
             var to = recipient(userId);
             if (to == null) return false;
-            enqueue(userId, to[1], composeVerification(to[0], url(baseUrl, "/verify?token=" + token), hours, english(to)));
+            enqueue(userId, to.email(), composeVerification(to.name(), url(baseUrl, "/verify?token=" + token), hours, english(to)));
             return true;
         } catch (RuntimeException e) { failed(userId, e); return false; }
     }
@@ -205,15 +205,17 @@ public class MailChannel {
     }
 
     /** 收件人的語言是英文時回傳英文字典，否則 null（寫中文） */
-    private Messages english(String[] to) { return Messages.english(to[2]) ? messages : null; }      // messages 是 null（測試）時一樣寫中文
+    private Messages english(Recipient to) { return Messages.english(to.locale()) ? messages : null; }      // messages 是 null（測試）時一樣寫中文
 
-    /** 回傳 [姓名, 信箱, 語言]；已去識別化、沒有信箱，或信箱不是真的信箱（示範帳號）而寄信主機不是本機時回傳 null */
-    private String[] recipient(int userId) {
+    private record Recipient(String name, String email, String locale) {}
+
+    /** 已去識別化、沒有信箱，或信箱不是真的信箱（示範帳號）而寄信主機不是本機時回傳 null */
+    private Recipient recipient(int userId) {
         var u = db.one("SELECT name, email, locale FROM users WHERE id = :u AND deidentified_at IS NULL", "u", userId);
         if (u == null || u.get("email") == null) return null;
         String email = ((String) u.get("email")).strip();
         if (email.isEmpty() || (!loopback && placeholder(email))) return null;
-        return new String[]{(String) u.get("name"), email, (String) u.get("locale")};
+        return new Recipient((String) u.get("name"), email, (String) u.get("locale"));
     }
 
     static boolean placeholder(String email) { return PLACEHOLDER.matcher(email).matches(); }

@@ -9,7 +9,7 @@ Fomo鬆 3.1 主線端到端測試：選比賽 → 開隊 → 推薦／找隊 →
 測試開始與結束都會重置示範資料（POST /admin/reset），只能對 Demo 模式的環境執行。
 只用 Python 標準函式庫；WebSocket 用戶端是下面那個小類別（RFC 6455 的文字訊框）。
 """
-import base64, datetime, json, os, queue, re, socket, struct, sys, threading, time, urllib.error, urllib.parse, urllib.request
+import base64, concurrent.futures, datetime, json, os, queue, re, socket, struct, sys, threading, time, urllib.error, urllib.parse, urllib.request
 
 ROOT = sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8080"
 BASE = ROOT + "/api/v1"
@@ -937,5 +937,9 @@ ok("開與關都有操作紀錄", "AI_SWITCH_OFF" in acts and "AI_SWITCH_ON" in 
 ok("同意條款版本是 v2.1（選填的 AI 同意多了成長建議的告知）", call("GET", "/meta", None, None, 200)[1]["termsVersion"] == "v2.1")
 
 for w in (wsA, bad, silent): w.close()
-call("POST", "/admin/reset", {}, admin, 200)
+
+step("最後", "同時按兩次重置（缺陷報告 DEF-002 的回歸測試）")
+with concurrent.futures.ThreadPoolExecutor(2) as ex: twice = list(ex.map(lambda _: call("POST", "/admin/reset", {}, admin), range(2)))
+ok("一次成功、一次回 409 說明正在重置，不會鎖死也不會 500", sorted(s for s, _ in twice) == [200, 409] and any(code(o) == "RESET_IN_PROGRESS" for _, o in twice), str([s for s, _ in twice]))
+ok("重置後資料完整，可以再重置一次", len(call("GET", "/competitions", None, login(1), 200)[1]) > 0 and call("POST", "/admin/reset", {}, admin)[0] == 200)
 print(f"\n全部通過：{len(PASSED)} 項")

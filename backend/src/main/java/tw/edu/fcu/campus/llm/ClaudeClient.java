@@ -54,7 +54,7 @@ public class ClaudeClient {
         }
         this.extraBody = extra;
         this.http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).proxy(ProxySelector.getDefault()).build();
-        log.info("Claude API：{}（endpoint={}，model={}，fast={}，version={}）", hasKey() ? "已設定金鑰" : "未設定金鑰 → AI 助理與 AI 擷取以規則模式運作", this.baseUrl, model, fastModel, version);
+        log.info("Claude API：{}（endpoint={}，model={}，fast={}，version={}）", !this.apiKey.isEmpty() ? "已設定金鑰" : "未設定金鑰 → AI 助理與 AI 擷取以規則模式運作", this.baseUrl, model, fastModel, version);
     }
 
     /**

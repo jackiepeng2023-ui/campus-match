@@ -189,8 +189,7 @@ public class AdminController {
     @PostMapping("/reset")
     public Map<String, Object> reset() throws Exception {
         if (!demoClock) throw ApiException.forbidden("正式環境不允許重置");
-        clock.reset();
-        dbInit.reload();
+        dbInit.reload();                         // 時鐘也在裡面歸零；已經有一次在跑就回 409，什麼都不動
         mail.reset();
         accounts.clear();                        // 使用者編號會重新發，帳號狀態的暫存跟著清掉
         return Map.of("ok", true, "now", clock.instant().toString());

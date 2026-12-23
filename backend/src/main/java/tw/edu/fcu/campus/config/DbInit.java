@@ -8,6 +8,7 @@ import org.springframework.beans.factory.InitializingBean;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
+import tw.edu.fcu.campus.common.ApiException;
 import tw.edu.fcu.campus.common.Db;
 import tw.edu.fcu.campus.profile.SkillProfileService;
 
@@ -16,6 +17,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * 資料初始化。以 InitializingBean 執行，確保在 Tomcat 開放連線之前完成（避免啟動瞬間登入失敗）。
@@ -87,8 +89,16 @@ public class DbInit implements InitializingBean {
 
     public boolean isReference() { return !isDemo(); }
 
-    /** 重建 schema 與資料（Demo 彩排之間亦由 /admin/reset 呼叫） */
+    /** 同一時間只能有一次重建：兩次同時進行會互相鎖死，或把同一批種子資料寫兩次（缺陷報告 DEF-002） */
+    private final AtomicBoolean reloading = new AtomicBoolean();
+
+    /** 重建 schema 與資料（Demo 彩排之間亦由 /admin/reset 呼叫）。已經有一次在跑時回 409，不排隊等 */
     public void reload() throws Exception {
+        if (!reloading.compareAndSet(false, true)) throw ApiException.conflict("RESET_IN_PROGRESS", "示範資料正在重置，請等它跑完再試");
+        try { clock.reset(); rebuild(); } finally { reloading.set(false); }       // 示範資料的日期照系統時鐘算，要先把快轉的時間歸零
+    }
+
+    private void rebuild() throws Exception {
         ready = false;                                                    // 重建期間排程先停（資料表會暫時回到 2.0 的樣子）
         log.info("重建 schema（seed-mode={}）…", seedMode);
         db.jdbc.getJdbcOperations().execute(read("db/reset-3.sql"));     // 3.x 遷移新增的資料表與遷移紀錄：先刪，才能回到 2.0 基準版

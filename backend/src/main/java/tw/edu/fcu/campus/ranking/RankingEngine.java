@@ -44,6 +44,8 @@ public final class RankingEngine {
     public record Result(int userId, boolean passed, List<String> blockedBy, double score,
                          Map<String, Double> breakdown, List<String> reasons, int activeCases) {}
 
+    /** 區域變數用 S、T、R、P、C，和規格書第 8 節的公式同名，方便逐項對照 */
+    @SuppressWarnings("PMD.LocalVariableNamingConventions")
     public Result evaluate(Role role, Candidate c, Weights w) {
         List<String> blocked = new ArrayList<>();
         List<String> reasons = new ArrayList<>();

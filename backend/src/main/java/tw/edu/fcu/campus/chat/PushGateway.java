@@ -131,7 +131,7 @@ public class PushGateway extends TextWebSocketHandler {
 
     private void write(WebSocketSession s, Object payload) {
         try { s.sendMessage(new TextMessage(json.writeValueAsString(payload))); }
-        catch (Exception e) { log.debug("WebSocket 送出失敗，關閉連線：{}", e.toString()); close(s, CloseStatus.SERVER_ERROR); }
+        catch (Exception e) { log.debug("WebSocket 送出失敗，關閉連線", e); close(s, CloseStatus.SERVER_ERROR); }
     }
 
     /** 停權提交之後：這個人所有的即時連線立刻斷開（之後重新連線也會被擋） */
@@ -164,7 +164,7 @@ public class PushGateway extends TextWebSocketHandler {
             }
             TextMessage frame = new TextMessage(text);
             for (WebSocketSession s : mine) {
-                try { s.sendMessage(frame); } catch (Exception e) { log.debug("WebSocket 送出失敗，關閉連線：{}", e.toString()); close(s, CloseStatus.SERVER_ERROR); }
+                try { s.sendMessage(frame); } catch (Exception e) { log.debug("WebSocket 送出失敗，關閉連線", e); close(s, CloseStatus.SERVER_ERROR); }
             }
         }
     }

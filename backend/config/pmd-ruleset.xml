@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Fomo鬆 後端的靜態分析規則（PMD 7）。執行：./mvnw pmd:check
+  門檻：優先級 1、2（最嚴重的兩級）0 個，超過就讓建置失敗；優先級 3 以下只列在報告（target/pmd.xml），逐步處理。
+  沒有收「文件」與大部分「程式碼風格」規則：那兩類幾乎都是排版與註解長度，2026-12-23 全開時占 9,109 個裡的 7,508 個。
+  每一個排除或改設定的規則都寫理由；沒有理由的不排除。
+-->
+<ruleset name="Fomo" xmlns="http://pmd.sourceforge.net/ruleset/2.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://pmd.sourceforge.net/ruleset/2.0.0 https://pmd.sourceforge.io/ruleset_2_0_0.xsd">
+  <description>安全、易錯、多執行緒、效能、最佳實務、設計，加上命名</description>
+
+  <rule ref="category/java/security.xml"/>
+  <rule ref="category/java/errorprone.xml">
+    <!-- 命中的都是「失敗就 continue 換下一個、成功就 return」的搜尋與重試迴圈（AI 工具迴圈、句型比對、轉址、課綱），return 放在最後是本意 -->
+    <exclude name="AvoidBranchingStatementAsLastInLoop"/>
+    <!-- SQL 片段與欄位名稱重複是刻意的：抽成常數反而看不出查的是什麼 -->
+    <exclude name="AvoidDuplicateLiterals"/>
+  </rule>
+  <rule ref="category/java/multithreading.xml">
+    <!-- 三處都是「一個執行緒寫、其他執行緒讀」的旗標與時鐘位移，volatile 就是正確的做法；重建資料另外用 AtomicBoolean 防止同時進行 -->
+    <exclude name="AvoidUsingVolatile"/>
+  </rule>
+  <rule ref="category/java/performance.xml"/>
+  <rule ref="category/java/bestpractices.xml">
+    <exclude name="GuardLogStatement"/>
+    <!-- 課程的 LabDemo 規則檔也排除這一條；命中的是「先把 null 換成空字串或預設值」這種一行整理 -->
+    <exclude name="AvoidReassigningParameters"/>
+  </rule>
+  <!-- info 以上的紀錄在正式環境一定開著，加判斷沒有效果；debug、trace 才需要先判斷 -->
+  <rule ref="category/java/bestpractices.xml/GuardLogStatement">
+    <properties><property name="logLevels" value="trace,debug"/><property name="guardsMethods" value="isTraceEnabled,isDebugEnabled"/></properties>
+  </rule>
+  <rule ref="category/java/design.xml">
+    <!-- 物件之間取值的層數：record 與 Map 的讀取都會命中，沒有參考價值 -->
+    <exclude name="LawOfDemeter"/>
+  </rule>
+
+  <rule ref="category/java/codestyle.xml/ClassNamingConventions"/>
+  <rule ref="category/java/codestyle.xml/MethodNamingConventions"/>
+  <rule ref="category/java/codestyle.xml/LocalVariableNamingConventions"/>
+  <!-- 紀錄器照 SLF4J 的慣例叫 log，不用大寫 -->
+  <rule ref="category/java/codestyle.xml/FieldNamingConventions">
+    <properties><property name="constantPattern" value="[A-Z][A-Z_0-9]*|log"/></properties>
+  </rule>
+</ruleset>

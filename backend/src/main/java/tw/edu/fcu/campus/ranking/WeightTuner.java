@@ -53,9 +53,10 @@ public class WeightTuner {
         int sum = 0;
         for (String k : KEYS) {
             Object v = in.get(k);
-            if (!(v instanceof Number n) || n.doubleValue() != Math.rint(n.doubleValue())) throw ApiException.badRequest("權重須為 0–100 的整數（百分比）");
+            // 範圍要在轉成 int 之前檢查：2^32 + 40 轉成 int 只剩 40，先轉再查會混過去（缺陷報告 DEF-001）
+            if (!(v instanceof Number n) || !(n.doubleValue() >= 0 && n.doubleValue() <= 100) || n.doubleValue() != Math.rint(n.doubleValue()))
+                throw ApiException.badRequest("權重須為 0–100 的整數（百分比）");
             int x = n.intValue();
-            if (x < 0 || x > 100) throw ApiException.badRequest("權重須為 0–100 的整數（百分比）");
             out.put(k, x);
             sum += x;
         }
