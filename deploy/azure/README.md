@@ -13,6 +13,12 @@ curl -fsSL https://raw.githubusercontent.com/jackiepeng2023-ui/campus-match/ui-f
 bash redeploy.sh
 ```
 
+已經有編譯好的程式檔（例如 Claude 給的 `fomo-app-20261223.jar`）時，把它和 `redeploy.sh` 用工具列「管理檔案」→「上傳」放上去，改執行下面這行，就不會再抓原始碼和編譯：
+
+```bash
+bash redeploy.sh fomo-app-20261223.jar
+```
+
 最後看到「完成」就是換好了。只想先檢查、不上傳：`DRY_RUN=1 bash redeploy.sh`。要退回 2026-12-13 的版本：`REF=e569a86 bash redeploy.sh`。
 
 如果 `APP_RESET_ON_START` 不是 `false`，腳本會先停下來，因為重新啟動會把註冊過的帳號清掉。
