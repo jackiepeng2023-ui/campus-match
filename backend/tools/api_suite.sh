@@ -42,6 +42,8 @@ run() {   # run <名稱> <指令…>
   else FAILED=1; echo "✗ $name　$((SECONDS - t0)) 秒"; tail -25 "$OUT/$name.txt"; fi
 }
 
+ui() { [ "${UI:-0}" = 1 ] || return 0; local name=$1; shift; run "$name" node "../web/tools/$name.cjs" "$@"; }      # 網頁測試
+
 # 1 主線、Cucumber、負載：沒有金鑰、沒有寄信主機
 start main
 run fomo_e2e python3 tools/fomo_e2e.py "$BASE"
@@ -49,7 +51,8 @@ run cucumber env SQA_BASE_URL="$BASE" ./mvnw -q -B test -Dtest=SystemFeaturesIT 
 if command -v k6 >/dev/null; then
   run k6 k6 run --quiet --summary-export="$OUT/k6.json" -e BASE_URL="$BASE" -e DEMO_PASSWORD="$APP_DEMO_PASSWORD" -e PROFILE="${K6_PROFILE:-smoke}" ../perf/load_test.js
 else echo "－ k6　沒有安裝，略過"; fi
-[ "${UI:-0}" = 1 ] && run fomo_ui node ../web/tools/fomo_ui.cjs "$BASE" "$OUT/screenshots"
+ui fomo_ui "$BASE" "$OUT/screenshots"
+ui i18n_ui "$BASE" "$OUT/screenshots"
 stop
 
 # 2 AI 助理與比賽抓取：接本機的 Claude API 替身與假的比賽來源站，不會連到任何真的網站
@@ -59,6 +62,8 @@ start ai APP_ANTHROPIC_BASE_URL=http://localhost:8089 APP_ANTHROPIC_API_KEY=loca
   APP_CRAWL_ALLOW_HOSTS=localhost:8090,localhost:8091,localhost:8092,localhost:8093 APP_CRAWL_GAP_MS=300 APP_CRAWL_TIMEOUT=3 APP_CRAWL_MAX_BYTES=262144
 run napai_e2e python3 tools/napai_e2e.py "$BASE" http://localhost:8089
 run crawl_e2e python3 tools/crawl_e2e.py "$BASE" http://localhost:8090 http://localhost:8089
+ui advice_ui "$BASE" http://localhost:8089 "$OUT/screenshots"
+ui crawl_ui "$BASE" http://localhost:8090 http://localhost:8089 "$OUT/screenshots"
 stop
 
 # 3 通知信、信箱驗證、檢舉與封鎖：接本機的收信替身
@@ -66,6 +71,7 @@ helper python3 tools/mail_sink.py 8025 8026
 start mail APP_MAIL_HOST=localhost APP_MAIL_PORT=8025 APP_MAIL_STARTTLS=false APP_BASE_URL="$BASE"
 run notify_e2e python3 tools/notify_e2e.py "$BASE" http://localhost:8026
 run safety_e2e python3 tools/safety_e2e.py "$BASE" http://localhost:8026
+ui safety_ui "$BASE" "$OUT/screenshots" http://localhost:8026
 stop
 
 # 4 正式模式
@@ -77,6 +83,6 @@ stop
 # 5 涵蓋率：系統測試單獨一份，和單元測試合併一份
 java -jar "$CLI" report "$OUT/system.exec" --classfiles target/classes --csv "$OUT/system.csv" >/dev/null 2>&1
 java -jar "$CLI" report "$OUT/system.exec" target/jacoco.exec --classfiles target/classes --sourcefiles src/main/java --csv "$OUT/merged.csv" --html "$OUT/coverage" --name "Fomo鬆 單元＋系統測試" >/dev/null 2>&1
-python3 tools/coverage_gate.py "$OUT/merged.csv" --branch "${GATE_MERGED_BRANCH:-68}" || FAILED=1
+python3 tools/coverage_gate.py "$OUT/merged.csv" --branch "${GATE_MERGED_BRANCH:-69}" || FAILED=1
 [ $FAILED = 0 ] && echo "全部通過" || echo "有項目沒過，見上面"
 exit $FAILED

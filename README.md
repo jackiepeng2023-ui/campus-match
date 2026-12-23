@@ -26,17 +26,18 @@
 > | [`docs/3.1/實作紀錄-隱私與條款.md`](docs/3.1/實作紀錄-隱私與條款.md) | 隱私權政策、服務條款、營運者資訊、開源授權與素材來源（網頁 `/privacy`、`/terms`、`/licenses`，App「關於」），依個資法逐條對照程式；上線前請學校或法務確認 |
 > | [`docs/3.1/上線前清單.md`](docs/3.1/上線前清單.md) | 從 Demo 換成正式上線與送 TestFlight 前要做的事：伺服器設定（哪些沒改會拒絕啟動）、政策還要補的、App 的 Bundle ID、隱私清單、網路安全、App Store Connect 要填的 |
 > | [`docs/3.1/接入AI-API.md`](docs/3.1/接入AI-API.md) | 接上 Claude API 的步驟：建立金鑰、環境變數、總開關、三個功能各送什麼資料、用量與費用、沒有金鑰怎麼測、上線前要確認的事 |
+> | [`docs/3.1/測試/`](docs/3.1/測試/測試計畫.md) | 測試計畫、[需求追溯矩陣](docs/3.1/測試/需求追溯矩陣.md)、[排序引擎的測試規格](docs/3.1/測試/測試規格-排序引擎.md)、[缺陷報告](docs/3.1/測試/缺陷報告.md)、[測試總結報告](docs/3.1/測試/測試總結報告.md)；推上 GitHub 時自動檢查：[![品質門檻](https://github.com/jackiepeng2023-ui/campus-match/actions/workflows/ci.yml/badge.svg?branch=ui-five-tabs)](https://github.com/jackiepeng2023-ui/campus-match/actions/workflows/ci.yml) |
 > | [`docs/3.1/screenshots/`](docs/3.1/screenshots) | 目前的畫面（72 張；`AI` 開頭的 5 張是接本機測試替身拍的成長建議與總開關，`C` 開頭的 10 張是接本機假來源站拍的比賽來源，`L` 開頭的 10 張是英文介面） |
 >
 > 已完成：M0（遷移工具、啟動檢查）、M1（只做比賽、開隊、隊伍牆）、M3（即時通訊）、M4 核心（提前成隊、退出與請離、報名追蹤）、新的網頁；
 > 五頁介面（找老師的完整排序、找同學與開放被邀請、個人履歷與合作偏好、標籤式互評、通知中心、個人管理中心）。
 > iOS App（2026-12-10）：學生端的畫面都更新到 3.1，外觀和網頁版在手機寬度的樣子相同；在 Xcode 建置、在模擬器上逐頁和網頁對照過，模擬器連真的後端把主線走過（2026-12-11，15 步全部通過）。實機、TestFlight、推播還沒測。
-> 還沒做：帳號精簡與信箱驗證、排序新定義與權重調整器進管理頁、檢舉與停權。
+> 帳號精簡與信箱驗證、排序新定義與權重調整器、檢舉與停權也已完成（見 `docs/3.1/實作紀錄-功能需求補齊.md`）。還沒做的列在需求追溯矩陣第 3 節。
 >
 > 和 2.0 不同、啟動前要知道的事：
 > 1. 專題、短期支援、研究協作已停用；成長儀表板與知識圖譜的畫面已移除（AI 成長建議 Prompt 搬到個人頁）。
 > 2. 正式模式（`APP_SEED_MODE=reference`）必須設 `APP_JWT_SECRET`、`APP_DEMO_CLOCK=false`、`APP_RESET_ON_START=false`，否則拒絕啟動。
-> 3. 測試改成 `backend/tools/fomo_e2e.py`（主線，277 項）、`web/tools/fomo_ui.cjs`（網頁，164 項）、`backend/tools/notify_e2e.py`（通知開關與 Email，67 項，要先啟動收信替身 `mail_sink.py`）
+> 3. 整套系統測試一個指令跑完：`cd backend && ./mvnw verify && bash tools/api_suite.sh`（加 `UI=1` 連網頁一起測；目前的項數見測試總結報告）。個別的測試是 `backend/tools/fomo_e2e.py`（主線，277 項）、`web/tools/fomo_ui.cjs`（網頁，164 項）、`backend/tools/notify_e2e.py`（通知開關與 Email，67 項，要先啟動收信替身 `mail_sink.py`）
 >    與 `web/tools/advice_ui.cjs`（成長建議的確認視窗與 AI 總開關，27 項，要先啟動 Claude API 的測試替身 `mock_anthropic.py`）；
 >    比賽抓取是 `backend/tools/crawl_e2e.py`（124 項）與 `web/tools/crawl_ui.cjs`（38 項），要先啟動假來源站 `mock_sources.py`；英文介面是 `web/tools/i18n_ui.cjs`（29 項）；2.0 的 `demo_e2e.py`、`ui_smoke.cjs` 已移除。
 > 4. 示範模式的系統日期從基準日起算（`APP_DEMO_TODAY`，預設 `2026-12-08`），不一定是真實的今天：示範隊伍掛在真實的比賽上，這樣資料與測試才不會隨真實日期過期。

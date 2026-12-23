@@ -676,6 +676,17 @@ ok("隊長把每隊人數更正成 2 人，隊上剛好 2 人：缺額收掉，�
 for team, capt in ((X, P), (Y, R), (Z1, V1), (Z2, V2)): call("POST", f"/cases/{team['id']}/cancel", {}, capt, 200)
 ok("解散後每週時數全部釋出", all(hours_of(t)[1] == 0 for t in (P, R, Q, W, S, U, V1, V2)))
 
+step("10c", "媒合成效的 5 個指標（FR-23）")
+KPI = ("overview", "skill-gap", "funnel", "network", "recommendation-quality")
+ok("5 個指標都只有管理員看得到", all(call("GET", f"/analytics/{k}", None, A)[0] == 403 for k in KPI))
+ov, gap, fun, net, qual = (call("GET", f"/analytics/{k}", None, admin, 200)[1] for k in KPI)
+fun = {x["stage"]: x["n"] for x in fun}
+ok("總覽：50 位學生，隊伍依狀態加總等於漏斗的「發布」加草稿", ov["students"] == 50 and sum(x["n"] for x in ov["casesByStatus"] if x["status"] != "DRAFT") == fun["發布"], f"{fun['發布']} 支隊伍")
+ok("技能缺口：每項技能一列，需求大的在前", len(gap) == len(skills) and [x["demand"] for x in gap] == sorted((x["demand"] for x in gap), reverse=True) and gap[0]["demand"] > 0, f"最缺 {gap[0]['skill']}：缺 {gap[0]['demand']} 位")
+ok("漏斗：後一階段不會比前一階段多", fun["發布"] >= fun["有申請或邀請"] >= fun["有成立"] > 0 and fun["發布"] >= fun["成案"] >= fun["結案"] > 0, " → ".join(str(n) for n in fun.values()))
+ok("跨系合作：每一組學院只出現一次，有跨學院的合作", len({(x["a"], x["b"]) for x in net}) == len(net) and any(x["a"] != x["b"] for x in net), f"{len(net)} 種組合")
+ok("推薦品質：被接受的人對得上當時的名單", 0 < qual["inSnapshot"] <= qual["accepted"] and qual["top5"] <= qual["inSnapshot"] and float(qual["avgRank"]) >= 1, f"{qual['accepted']} 筆裡對得上 {qual['inSnapshot']} 筆、平均第 {qual['avgRank']} 名")
+
 step(11, "排程：報名提醒、截止、比賽結束（快轉時鐘）")
 call("POST", f"/engagements/{app_d['id']}/accept", {}, C, 200)
 G2 = call("GET", f"/cases/{T2}/conversation", None, C, 200)[1]["conversationId"]
@@ -937,6 +948,60 @@ ok("開與關都有操作紀錄", "AI_SWITCH_OFF" in acts and "AI_SWITCH_ON" in 
 ok("同意條款版本是 v2.1（選填的 AI 同意多了成長建議的告知）", call("GET", "/meta", None, None, 200)[1]["termsVersion"] == "v2.1")
 
 for w in (wsA, bad, silent): w.close()
+
+step(16, "互評逾期（FR-17）、本人刪除自己填的資料（FR-02）、畢業後去識別化與刪除（FR-25）")
+call("POST", "/admin/reset", {}, admin, 200)
+A, B, admin = login(1), login(2), login("admin@example.edu")
+me0 = call("GET", "/me", None, A, 200)[1]
+rv = next(c["id"] for c in call("GET", "/cases?member=true", None, A, 200)[1] if c["status"] == "CLOSED" and c["pendingReviews"])
+items = lambda: call("GET", f"/cases/{rv}/reviews/pending", None, A, 200)[1]["items"]
+due = min(datetime.datetime.fromisoformat(i["dueAt"]) for i in items())
+hours_left = (due - datetime.datetime.strptime(call("GET", "/meta", None, None, 200)[1]["now"][:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=datetime.timezone.utc)).total_seconds() / 3600
+call("POST", "/admin/clock", {"hours": int(hours_left) - 1}, admin, 200)
+ok("期限前 1 小時多：還可以給回饋，隊長先送的還沒公開", all(not i["missed"] for i in items()) and resume_tags(me0["id"], B) == {})
+call("POST", "/admin/clock", {"hours": 3}, admin, 200)
+s, out = call("POST", f"/cases/{rv}/reviews", [{"revieweeId": items()[0]["revieweeId"], "tags": ["RELIABLE"], "matchScore": 5}], A)
+ok("過了 72 小時：不能再給；隊長已經送出的照樣公開", all(i["missed"] for i in items()) and s == 409 and sum(resume_tags(me0["id"], B).values()) == 3, out["message"])
+sk = skills["簡報設計"]
+aw = call("POST", "/me/awards", {"competition": "測試用競賽", "level": "CAMPUS", "rank": "TOP3", "awardDate": "2026-05-01", "skillIds": [sk]}, A, 200)[1]["awards"]
+aid = next(x["id"] for x in aw if x["competition"] == "測試用競賽")
+cr = call("POST", "/me/credentials", {"type": "PORTFOLIO", "title": "測試用作品", "tier": 2, "proofUrl": "https://example.edu/x", "skillIds": [sk]}, A, 200)[1]["credentials"]
+cid = next(x["id"] for x in cr if x["title"] == "測試用作品")
+call("DELETE", f"/me/awards/{aid}", None, B); call("DELETE", f"/me/credentials/{cid}", None, B)
+mine = call("GET", "/me", None, A, 200)[1]
+ok("別人刪不掉我的得獎與作品", any(x["id"] == aid for x in mine["awards"]) and any(x["id"] == cid for x in mine["credentials"]))
+call("DELETE", f"/me/awards/{aid}", None, A, 200); call("DELETE", f"/me/credentials/{cid}", None, A, 200)
+gid = me0["grades"][0]["id"]; call("DELETE", f"/me/grades/{gid}", None, A, 200)
+mine = call("GET", "/me", None, A, 200)[1]
+ok("本人可以刪除得獎、作品、修課成績", all(x["id"] != aid for x in mine["awards"]) and all(x["id"] != cid for x in mine["credentials"]) and all(x["id"] != gid for x in mine["grades"]))
+students = lambda: call("GET", "/analytics/overview", None, login_admin(), 200)[1]["students"]
+def login_admin(): return login("admin@example.edu")
+seniors = [n for n in range(1, 51) if call("GET", "/me", None, login(n), 200)[1]["expectedGraduation"] <= "2027-07-31"]      # 大四、碩二等這個夏天畢業的
+senior = call("GET", "/me", None, login(seniors[0]), 200)[1]
+before = students()
+call("POST", "/admin/clock", {"hours": 24 * 330}, login_admin(), 200)          # 2026-12-08 + 330 天 = 2027-11-03：6 月底畢業滿 3 個月、未滿 6 個月
+gone = call("GET", f"/users/{senior['id']}", None, login_admin(), 200)[1]
+s, _ = call("POST", "/auth/login", {"account": f"student{seniors[0]:03d}@example.edu", "password": PW})
+ok("畢業滿 3 個月：姓名與信箱去識別化，不能再登入", gone["name"] == "已離開的成員" and s == 401 and students() == before - len(seniors), f"{before} → {students()} 位學生（{len(seniors)} 位今年夏天畢業）")
+ok("還沒畢業的同學不受影響", call("GET", "/me", None, login(next(n for n in range(1, 51) if n not in seniors)), 200)[1]["name"] != "已離開的成員")
+call("POST", "/admin/clock", {"hours": 24 * 60}, login_admin(), 200)           # 2028-01-02：滿 6 個月
+ok("畢業滿 6 個月：技能等個人資料也刪除", call("GET", f"/users/{senior['id']}", None, login_admin(), 200)[1]["skills"] == [])
+admin = login_admin()
+
+step(17, "期限的接縫：邀請逾時才計入回應紀錄（FR-10）、報名截止當天與隔天（FR-04）")
+call("POST", "/admin/reset", {}, admin, 200)
+admin = login_admin(); B, C, D, E = (login(m["id"]) for m in (meB, meC, meD, meE))
+team = call("POST", "/cases", team_in, B, 200)[1]
+call("POST", f"/roles/{team['roles'][0]['id']}/engagements", {"direction": "INVITE", "userId": meC["id"]}, B, 200)
+r0 = resp_of(C)
+call("POST", "/admin/clock", {"hours": 71}, admin, 200); r71 = resp_of(C)
+call("POST", "/admin/clock", {"hours": 2}, admin, 200); r73 = resp_of(C)
+ok("邀請 71 小時沒回：還不算；73 小時：記一筆未回應", r71 == r0 and r73 == (r0[0], r0[1] + 1), f"（已回應, 未回應）{r0} → {r71} → {r73}")
+days = lambda: call("GET", f"/competitions/{comp['id']}", None, D, 200)[1]["daysLeft"]
+call("POST", "/admin/clock", {"hours": 24 * days()}, admin, 200)
+s, out = call("POST", "/cases", team_in, D); ok("報名截止當天還可以開隊", days() == 0 and s == 200, out.get("message", ""))
+call("POST", "/admin/clock", {"hours": 24}, admin, 200)
+s, out = call("POST", "/cases", team_in, E); ok("隔天就不能開隊", days() == -1 and s == 409 and code(out) == "COMPETITION_CLOSED", out.get("message", ""))
 
 step("最後", "同時按兩次重置（缺陷報告 DEF-002 的回歸測試）")
 with concurrent.futures.ThreadPoolExecutor(2) as ex: twice = list(ex.map(lambda _: call("POST", "/admin/reset", {}, admin), range(2)))

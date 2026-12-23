@@ -154,9 +154,9 @@ public class RankingService {
         return out;
     }
 
-    /** 排序：分數高的在前；同分時手上隊伍少的在前 */
+    /** 排序：分數高的在前；同分時手上隊伍少的在前；再同分依會員編號。最後一關不能省：少了它，名次會跟著資料庫讀出來的先後變（缺陷報告 DEF-003） */
     public static final Comparator<RankingEngine.Result> ORDER = Comparator.comparingDouble(RankingEngine.Result::score).reversed()
-            .thenComparingInt(RankingEngine.Result::activeCases);
+            .thenComparingInt(RankingEngine.Result::activeCases).thenComparingInt(RankingEngine.Result::userId);
 
     /** 一個職缺的完整排序。passed：通過門檻的全部人（已排好）；blocked：被擋下的（已排好，不含「自己」「已是隊員」這類） */
     public record Ranked(RoleCtx ctx, List<RankingEngine.Result> passed, List<RankingEngine.Result> blocked, Map<Integer, UserRow> byId,
@@ -293,7 +293,7 @@ public class RankingService {
                 WHERE c.status = 'OPEN' AND c.owner_id <> :u AND cr.filled_count < cr.headcount
                   AND NOT EXISTS (SELECT 1 FROM case_members m WHERE m.case_id = c.id AND m.user_id = :u)
                   AND NOT EXISTS (SELECT 1 FROM users o WHERE o.id = c.owner_id AND o.suspended_at IS NOT NULL)
-                  AND NOT """ + Blocks.sql("c.owner_id", ":u"), "u", userId)) {
+                  AND NOT """ + Blocks.sql("c.owner_id", ":u") + " ORDER BY cr.id", "u", userId)) {
             int roleId = Db.i(r.get("id"));
             RoleCtx ctx = loadRole(roleId);
             var res = engine.evaluate(ctx.role(), candidate(u, levels, st, ctx, members(ctx.caseId()), pendingForRole(roleId)), w);

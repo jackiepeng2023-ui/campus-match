@@ -25,6 +25,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '17', cache: maven }
+      - name: 需求追溯矩陣沒有過期
+        run: python3 tools/rtm_check.py
       - name: 單元測試與涵蓋率門檻（JUnit 5、jqwik、Mockito、Cucumber、JaCoCo）
         run: ./mvnw -B -ntp verify
       - name: 靜態分析：最嚴重的兩級必須是 0（PMD）

@@ -175,7 +175,7 @@ public class StudentAgent {
             if (r.passed()) { ok.add(m); fillsOf.put(u.id(), f); scoreOf.put(u.id(), r.score()); }
             else { m.put("blockedBy", r.blockedBy()); blocked.add(m); }
         }
-        Comparator<Map<String, Object>> order = Comparator.<Map<String, Object>>comparingDouble(m -> -(double) m.get("score")).thenComparingInt(m -> (int) m.get("activeCases"));
+        Comparator<Map<String, Object>> order = Comparator.<Map<String, Object>>comparingDouble(m -> -(double) m.get("score")).thenComparingInt(m -> (int) m.get("activeCases")).thenComparingInt(m -> (int) m.get("userId"));
         ok.sort(order); blocked.sort(order);
         int limit = req.limit() == null ? 8 : Math.max(1, Math.min(req.limit(), 30));
 

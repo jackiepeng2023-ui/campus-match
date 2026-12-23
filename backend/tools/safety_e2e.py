@@ -161,6 +161,17 @@ ok("同一封信點第二次：仍然顯示成功", s == 200 and out["verified"]
 ok("帳號變成已驗證", call("GET", "/me", None, N, 200)[1]["emailVerified"] is True)
 s, out = call("POST", f"/roles/{ROLE}/engagements", {"direction": "APPLY", "message": "想加入"}, N)
 ok("驗證之後：不再被信箱驗證擋（是否符合條件由排序引擎決定）", code(out) != "EMAIL_NOT_VERIFIED", f"{s} {code(out)}")
+L3 = login(3)                                                                     # 另一支隊伍：一定要會簡報設計，至少中階
+must = call("POST", "/cases", {"competitionId": comp["id"], "title": "自評也可以", "need": 2, "intro": "檢查只填技能自評能不能申請。",
+                               "skills": [{"skillId": skills["簡報設計"], "required": True, "minLevel": 2}]}, L3, 200)[1]
+apply = lambda: call("POST", f"/roles/{must['roles'][0]['id']}/engagements", {"direction": "APPLY", "message": "想加入"}, N)
+s1, out1 = apply()
+call("PUT", "/me/skills", [{"skillId": skills["簡報設計"], "level": 2, "note": "做過社團成果發表的簡報"}], N, 200)
+s2, out2 = apply()
+ok("只填技能自評（沒有成績、證照、得獎）就能申請要求中階的隊伍（FR-02）", s1 == 422 and s2 == 200, f"填之前 {s1}、填之後 {s2}")
+page = call("GET", f"/people?skillId={skills['簡報設計']}&size=100", None, A, 200)[1]
+ok("只填技能自評，以技能找人就找得到（FR-02）", any(p["name"] == "驗證測試生" for p in page["items"]))
+call("POST", f"/cases/{must['id']}/cancel", {}, L3, 200)                          # 收掉這支隊伍，後面的步驟不受影響
 s, out = call("POST", "/me/verify-email", {}, N)
 ok("已驗證再按重新寄送：不寄", s == 200 and out["verified"] is True and out["sent"] is False)
 take()
